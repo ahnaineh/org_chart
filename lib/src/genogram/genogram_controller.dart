@@ -28,6 +28,11 @@ class GenogramController<E> extends BaseGraphController<E> {
   /// Returns an empty list if the item has no spouses
   List<String>? Function(E data) spousesProvider;
 
+  /// Optional function to extract a list of additional parent IDs from an item
+  /// Use this to represent step parents, adoptive parents, or other parental relationships
+  /// beyond the primary father and mother. Returns null or empty list if not applicable.
+  List<String>? Function(E data)? additionalParentsProvider;
+
   /// Function to determine the gender of an item
   /// - 0 represents male
   /// - 1 represents female
@@ -53,6 +58,7 @@ class GenogramController<E> extends BaseGraphController<E> {
   /// [fatherProvider]: Function to extract the father's ID from a data item
   /// [motherProvider]: Function to extract the mother's ID from a data item
   /// [spousesProvider]: Function to extract spouse IDs from a data item
+  /// [additionalParentsProvider]: Optional function to extract additional parent IDs (e.g. step parents)
   /// [genderProvider]: Function to determine gender (0=male, 1=female) of a data item
   /// [orientation]: Initial layout orientation (default: topToBottom)
   GenogramController({
@@ -66,6 +72,7 @@ class GenogramController<E> extends BaseGraphController<E> {
     required this.motherProvider,
     required this.spousesProvider,
     required this.genderProvider,
+    this.additionalParentsProvider,
   }) {
     // Calculate initial positions after construction
     calculatePosition();
@@ -117,7 +124,9 @@ class GenogramController<E> extends BaseGraphController<E> {
   List<Node<E>> get roots => nodes
       .where((node) =>
           fatherProvider(node.data) == null &&
-          motherProvider(node.data) == null)
+          motherProvider(node.data) == null &&
+          (additionalParentsProvider == null ||
+              (additionalParentsProvider!(node.data)?.isEmpty ?? true)))
       .toList();
 
   /// Convenience method to check if a data item represents a male
@@ -139,12 +148,16 @@ class GenogramController<E> extends BaseGraphController<E> {
     // Extract IDs from the parent nodes
     final nodeIds = nodes.map((e) => idProvider(e.data));
 
-    // Return all nodes whose father or mother ID matches any parent ID
+    // Return all nodes whose father, mother, or additional parent ID matches any parent ID
     return this
         .nodes
         .where((element) =>
             nodeIds.contains(fatherProvider(element.data)) ||
-            nodeIds.contains(motherProvider(element.data)))
+            nodeIds.contains(motherProvider(element.data)) ||
+            (additionalParentsProvider != null &&
+                (additionalParentsProvider!(element.data)
+                        ?.any(nodeIds.contains) ??
+                    false)))
         .toList();
   }
 
@@ -163,15 +176,17 @@ class GenogramController<E> extends BaseGraphController<E> {
       return _parentsCache[nodeId]!;
     }
 
-    // Extract the father and mother IDs from the child data
+    // Extract the father, mother, and additional parent IDs from the child data
     final fatherId = fatherProvider(node.data);
     final motherId = motherProvider(node.data);
+    final additionalIds = additionalParentsProvider?.call(node.data) ?? [];
 
-    // Find nodes that match either father or mother ID
+    // Find nodes that match father, mother, or any additional parent ID
     final result = nodes
         .where((element) =>
             idProvider(element.data) == fatherId ||
-            idProvider(element.data) == motherId)
+            idProvider(element.data) == motherId ||
+            additionalIds.contains(idProvider(element.data)))
         .toList();
 
     // Cache the result for future calls
@@ -237,9 +252,12 @@ class GenogramController<E> extends BaseGraphController<E> {
     int level = 1;
     final String? fatherId = fatherProvider(node.data);
     final String? motherId = motherProvider(node.data);
+    final List<String> additionalIds =
+        additionalParentsProvider?.call(node.data) ?? [];
 
     int fatherLevel = 0;
     int motherLevel = 0;
+    int maxAdditionalLevel = 0;
 
     if (fatherId != null) {
       try {
@@ -261,8 +279,16 @@ class GenogramController<E> extends BaseGraphController<E> {
       }
     }
 
-    if (fatherLevel > 0 || motherLevel > 0) {
-      level = 1 + max(fatherLevel, motherLevel);
+    for (final additionalId in additionalIds) {
+      try {
+        final additionalNode =
+            nodes.firstWhere((n) => idProvider(n.data) == additionalId);
+        maxAdditionalLevel = max(maxAdditionalLevel, getLevel(additionalNode));
+      } catch (_) {}
+    }
+
+    if (fatherLevel > 0 || motherLevel > 0 || maxAdditionalLevel > 0) {
+      level = 1 + max(max(fatherLevel, motherLevel), maxAdditionalLevel);
     }
 
     _levelCache[nodeId] = level;
@@ -306,11 +332,15 @@ class GenogramController<E> extends BaseGraphController<E> {
       // Extract IDs from all parents in the couple group
       final parentIds = parents.map((p) => idProvider(p.data)).toSet();
 
-      // Return all nodes whose father or mother ID is in the parent set
+      // Return all nodes whose father, mother, or additional parent ID is in the parent set
       return nodes
           .where((child) =>
               parentIds.contains(fatherProvider(child.data)) ||
-              parentIds.contains(motherProvider(child.data)))
+              parentIds.contains(motherProvider(child.data)) ||
+              (additionalParentsProvider != null &&
+                  (additionalParentsProvider!(child.data)
+                          ?.any(parentIds.contains) ??
+                      false)))
           .toList();
     }
 
