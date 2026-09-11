@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:org_chart/org_chart.dart';
+import 'package:dgramz/dgramz.dart';
 
 class TestEmployee {
   final String id;
@@ -10,8 +10,8 @@ class TestEmployee {
 }
 
 void main() {
-  group('OrgChartController Tests', () {
-    late OrgChartController<TestEmployee> controller;
+  group('DiagramController Tests', () {
+    late DiagramController<TestEmployee> controller;
     late List<TestEmployee> employees;
 
     setUp(() {
@@ -23,10 +23,10 @@ void main() {
         TestEmployee(id: '5', name: 'Finance Lead', managerId: '3'),
       ];
 
-      controller = OrgChartController<TestEmployee>(
+      controller = DiagramController<TestEmployee>.fromParents(
         items: employees,
         idProvider: (emp) => emp.id,
-        toProvider: (emp) => emp.managerId,
+        parentIdProvider: (emp) => emp.managerId,
       );
     });
 
@@ -45,11 +45,12 @@ void main() {
       final ceoNode = controller.nodes.firstWhere(
         (n) => controller.idProvider(n.data) == '1',
       );
-      final subnodes = controller.getSubNodes(ceoNode);
+      final subnodes = controller.childrenOf(ceoNode);
 
       expect(subnodes.length, equals(2));
-      final subnodeIds =
-          subnodes.map((n) => controller.idProvider(n.data)).toSet();
+      final subnodeIds = subnodes
+          .map((n) => controller.idProvider(n.data))
+          .toSet();
       expect(subnodeIds, equals({'2', '3'}));
     });
 
@@ -78,13 +79,13 @@ void main() {
         managerId: '4',
       );
 
-      controller.addItem(newEmployee, recalculatePosition: false);
+      controller.upsertItem(newEmployee, recalculatePosition: false);
 
       expect(controller.nodes.length, equals(6));
       final newNode = controller.nodes.firstWhere(
         (n) => controller.idProvider(n.data) == '6',
       );
-      expect(controller.toProvider(newNode.data), equals('4'));
+      expect(newNode.data.managerId, equals('4'));
     });
 
     test('Add item with existing ID replaces item', () {
@@ -94,7 +95,7 @@ void main() {
         managerId: '1',
       );
 
-      controller.addItem(updatedEmployee, recalculatePosition: false);
+      controller.upsertItem(updatedEmployee, recalculatePosition: false);
 
       expect(controller.nodes.length, equals(5));
       final updatedNode = controller.nodes.firstWhere(
@@ -110,74 +111,53 @@ void main() {
         TestEmployee(id: '8', name: 'Dev 3', managerId: '4'),
       ];
 
-      controller.addItems(newEmployees, recalculatePosition: false);
+      controller.upsertItems(newEmployees, recalculatePosition: false);
 
       expect(controller.nodes.length, equals(8));
     });
 
     test('Remove item - unlinkDescendants', () {
-      controller = OrgChartController<TestEmployee>(
+      controller = DiagramController<TestEmployee>.fromParents(
         items: employees,
         idProvider: (emp) => emp.id,
-        toProvider: (emp) => emp.managerId,
-        toSetter: (emp, newManagerId) => TestEmployee(
-          id: emp.id,
-          name: emp.name,
-          managerId: newManagerId,
-        ),
+        parentIdProvider: (emp) => emp.managerId,
       );
 
-      controller.removeItem(
-        '2',
-        ActionOnNodeRemoval.unlinkDescendants,
-        recalculatePosition: false,
-      );
+      controller.removeNodes({'2'}, policy: NodeRemovalPolicy.detach);
 
       // CTO removed, Dev Lead should now have no manager
       expect(controller.nodes.length, equals(4));
       final devLeadNode = controller.nodes.firstWhere(
         (n) => controller.idProvider(n.data) == '4',
       );
-      expect(controller.toProvider(devLeadNode.data), isNull);
+      expect(controller.parentsOf(devLeadNode), isEmpty);
     });
 
     test('Remove item - connectDescendantsToParent', () {
-      controller = OrgChartController<TestEmployee>(
+      controller = DiagramController<TestEmployee>.fromParents(
         items: employees,
         idProvider: (emp) => emp.id,
-        toProvider: (emp) => emp.managerId,
-        toSetter: (emp, newManagerId) => TestEmployee(
-          id: emp.id,
-          name: emp.name,
-          managerId: newManagerId,
-        ),
+        parentIdProvider: (emp) => emp.managerId,
       );
 
-      controller.removeItem(
-        '2',
-        ActionOnNodeRemoval.connectDescendantsToParent,
-        recalculatePosition: false,
-      );
+      controller.removeNodes({'2'}, policy: NodeRemovalPolicy.reconnect);
 
       // CTO removed, Dev Lead should now report to CEO
       expect(controller.nodes.length, equals(4));
       final devLeadNode = controller.nodes.firstWhere(
         (n) => controller.idProvider(n.data) == '4',
       );
-      expect(controller.toProvider(devLeadNode.data), equals('1'));
+      expect(controller.parentsOf(devLeadNode).single.data.id, equals('1'));
     });
 
     test('Remove item - removeDescendants', () {
-      controller.removeItem(
-        '2',
-        ActionOnNodeRemoval.removeDescendants,
-        recalculatePosition: false,
-      );
+      controller.removeNodes({'2'}, policy: NodeRemovalPolicy.descendants);
 
       // CTO and Dev Lead should both be removed
       expect(controller.nodes.length, equals(3));
-      final remainingIds =
-          controller.nodes.map((n) => controller.idProvider(n.data)).toSet();
+      final remainingIds = controller.nodes
+          .map((n) => controller.idProvider(n.data))
+          .toSet();
       expect(remainingIds, equals({'1', '3', '5'}));
     });
 
@@ -194,12 +174,18 @@ void main() {
         (n) => controller.idProvider(n.data) == '4',
       );
 
-      expect(controller.isSubNode(ceoNode, devLeadNode), isTrue);
-      expect(controller.isSubNode(devLeadNode, ceoNode), isFalse);
+      expect(
+        controller.isReachable(ceoNode.data.id, devLeadNode.data.id),
+        isTrue,
+      );
+      expect(
+        controller.isReachable(devLeadNode.data.id, ceoNode.data.id),
+        isFalse,
+      );
     });
 
     test('Orientation change', () {
-      controller.orientation = GraphOrientation.leftToRight;
+      controller.axis = GraphAxis.horizontal;
       expect(controller.orientation, equals(GraphOrientation.leftToRight));
     });
 
@@ -207,10 +193,10 @@ void main() {
       final devLeadNode = controller.nodes.firstWhere(
         (n) => controller.idProvider(n.data) == '4',
       );
-      final parent = controller.getParent(devLeadNode);
+      final parent = controller.parentsOf(devLeadNode).single;
 
       expect(parent, isNotNull);
-      expect(controller.idProvider(parent!.data), equals('2'));
+      expect(controller.idProvider(parent.data), equals('2'));
     });
 
     test('All leaf check', () {
@@ -224,8 +210,11 @@ void main() {
         return id == '1' || id == '2';
       }).toList();
 
-      expect(controller.allLeaf(leafNodes), isTrue);
-      expect(controller.allLeaf(nonLeafNodes), isFalse);
+      expect(leafNodes.every((n) => controller.childrenOf(n).isEmpty), isTrue);
+      expect(
+        nonLeafNodes.every((n) => controller.childrenOf(n).isEmpty),
+        isFalse,
+      );
     });
   });
 }

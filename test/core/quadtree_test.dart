@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
-import 'package:org_chart/src/common/quadtree.dart';
-import 'package:org_chart/src/common/quadtree_constants.dart';
-import 'package:org_chart/src/common/node.dart';
+import 'package:dgramz/src/common/quadtree.dart';
+import 'package:dgramz/src/common/quadtree_constants.dart';
+import 'package:dgramz/src/common/node.dart';
 
 /// Test model for QuadTree testing
 class TestItem {
@@ -42,6 +42,7 @@ void main() {
 
     test('should insert nodes correctly', () {
       final node = Node<TestItem>(
+        size: const Size(100, 50),
         data: TestItem(id: '1', name: 'Test Node'),
         position: const Offset(100, 100),
       );
@@ -55,6 +56,7 @@ void main() {
 
     test('should reject nodes outside bounds', () {
       final node = Node<TestItem>(
+        size: const Size(100, 50),
         data: TestItem(id: '1', name: 'Out of bounds'),
         position: const Offset(-100, -100), // Outside bounds
       );
@@ -69,6 +71,7 @@ void main() {
       // Insert nodes up to capacity
       for (int i = 0; i < QuadTreeConstants.maxNodesPerQuadrant; i++) {
         final node = Node<TestItem>(
+          size: const Size(100, 50),
           data: TestItem(id: i.toString(), name: 'Node $i'),
           position: Offset(50.0 + i * 10, 50.0 + i * 10),
         );
@@ -80,6 +83,7 @@ void main() {
 
       // Insert one more to trigger subdivision
       final extraNode = Node<TestItem>(
+        size: const Size(100, 50),
         data: TestItem(id: 'extra', name: 'Extra Node'),
         position: const Offset(200, 200),
       );
@@ -87,12 +91,15 @@ void main() {
 
       expect(quadTree.isSubdivided, isTrue);
       expect(quadTree.isLeaf, isFalse);
-      expect(quadTree.nodeCount,
-          equals(QuadTreeConstants.maxNodesPerQuadrant + 1));
+      expect(
+        quadTree.nodeCount,
+        equals(QuadTreeConstants.maxNodesPerQuadrant + 1),
+      );
     });
 
     test('should remove nodes correctly', () {
       final node = Node<TestItem>(
+        size: const Size(100, 50),
         data: TestItem(id: '1', name: 'Test Node'),
         position: const Offset(100, 100),
       );
@@ -107,6 +114,7 @@ void main() {
 
     test('should return false when removing non-existent node', () {
       final node = Node<TestItem>(
+        size: const Size(100, 50),
         data: TestItem(id: '1', name: 'Non-existent'),
         position: const Offset(100, 100),
       );
@@ -120,6 +128,7 @@ void main() {
       // Insert multiple nodes
       for (int i = 0; i < 5; i++) {
         final node = Node<TestItem>(
+          size: const Size(100, 50),
           data: TestItem(id: i.toString(), name: 'Node $i'),
           position: Offset(100.0 + i * 50, 100.0),
         );
@@ -136,7 +145,6 @@ void main() {
 
   group('QuadTree Spatial Queries', () {
     late QuadTree<TestItem> quadTree;
-    const nodeSize = Size(50, 30);
     const bounds = Rect.fromLTWH(0, 0, 1000, 800);
 
     setUp(() {
@@ -146,6 +154,7 @@ void main() {
       for (int x = 0; x < 10; x++) {
         for (int y = 0; y < 8; y++) {
           final node = Node<TestItem>(
+            size: const Size(100, 50),
             data: TestItem(id: '${x}_$y', name: 'Node $x,$y'),
             position: Offset(x * 100.0, y * 100.0),
           );
@@ -164,7 +173,8 @@ void main() {
 
       // Verify all results are within range
       for (final node in results) {
-        final nodeCenter = node.position + const Offset(25, 15); // nodeSize/2
+        final nodeCenter =
+            node.position + Offset(node.size.width / 2, node.size.height / 2);
         final distance = (nodeCenter - center).distance;
         expect(distance, lessThanOrEqualTo(radius));
       }
@@ -182,8 +192,8 @@ void main() {
         final nodeRect = Rect.fromLTWH(
           node.position.dx,
           node.position.dy,
-          nodeSize.width,
-          nodeSize.height,
+          node.size.width,
+          node.size.height,
         );
         expect(queryBounds.overlaps(nodeRect), isTrue);
       }
@@ -191,6 +201,7 @@ void main() {
 
     test('should find overlapping nodes for drag detection', () {
       final targetNode = Node<TestItem>(
+        size: const Size(100, 50),
         data: TestItem(id: 'target', name: 'Target'),
         position: const Offset(205, 105), // Slightly overlapping with grid
       );
@@ -219,6 +230,7 @@ void main() {
       // Insert many nodes in a small area
       for (int i = 0; i < QuadTreeConstants.maxQueryResults + 50; i++) {
         final node = Node<TestItem>(
+          size: const Size(100, 50),
           data: TestItem(id: i.toString(), name: 'Dense $i'),
           position: Offset(500.0 + (i % 10) * 5, 400.0 + (i ~/ 10) * 5),
         );
@@ -231,7 +243,9 @@ void main() {
       final results = denseQuadTree.getNodesInRange(center, radius);
 
       expect(
-          results.length, lessThanOrEqualTo(QuadTreeConstants.maxQueryResults));
+        results.length,
+        lessThanOrEqualTo(QuadTreeConstants.maxQueryResults),
+      );
     });
   });
 
@@ -245,6 +259,7 @@ void main() {
 
     test('should update node position correctly', () {
       final node = Node<TestItem>(
+        size: const Size(100, 50),
         data: TestItem(id: '1', name: 'Movable Node'),
         position: const Offset(100, 100),
       );
@@ -270,6 +285,7 @@ void main() {
 
     test('should handle update when old position not found', () {
       final node = Node<TestItem>(
+        size: const Size(100, 50),
         data: TestItem(id: '1', name: 'New Node'),
         position: const Offset(100, 100),
       );
@@ -298,9 +314,12 @@ void main() {
       for (int x = 0; x < gridSize; x++) {
         for (int y = 0; y < gridSize; y++) {
           final node = Node<TestItem>(
+            size: const Size(100, 50),
             data: TestItem(id: '${x}_$y', name: 'Node $x,$y'),
             position: Offset(
-                x * 150.0 + 50, y * 120.0 + 50), // Safe positions within bounds
+              x * 150.0 + 50,
+              y * 120.0 + 50,
+            ), // Safe positions within bounds
           );
           final inserted = quadTree.insert(node);
           expect(inserted, isTrue, reason: 'Node at $x,$y should be inserted');
@@ -320,8 +339,10 @@ void main() {
 
       expect(stats.totalNodes, equals(0));
       expect(stats.maxDepth, equals(0));
-      expect(stats.leafQuadrants,
-          greaterThan(0)); // Root is always a leaf when empty
+      expect(
+        stats.leafQuadrants,
+        greaterThan(0),
+      ); // Root is always a leaf when empty
     });
 
     test('should maintain performance with many nodes', () {
@@ -331,11 +352,9 @@ void main() {
       // Insert many nodes
       for (int i = 0; i < nodeCount; i++) {
         final node = Node<TestItem>(
+          size: const Size(100, 50),
           data: TestItem(id: i.toString(), name: 'Node $i'),
-          position: Offset(
-            (i % 50) * 20.0,
-            (i ~/ 50) * 20.0,
-          ),
+          position: Offset((i % 50) * 20.0, (i ~/ 50) * 20.0),
         );
         quadTree.insert(node);
       }
@@ -353,10 +372,14 @@ void main() {
       stopwatch.stop();
 
       // Performance assertions (generous to account for test environment variability)
-      expect(insertTime,
-          lessThan(1000)); // Should insert 1000 nodes in under 1 second
-      expect(queryTime,
-          lessThan(500)); // Should perform 100 queries in under 0.5 seconds
+      expect(
+        insertTime,
+        lessThan(1000),
+      ); // Should insert 1000 nodes in under 1 second
+      expect(
+        queryTime,
+        lessThan(500),
+      ); // Should perform 100 queries in under 0.5 seconds
 
       expect(quadTree.nodeCount, equals(nodeCount));
     });
@@ -366,13 +389,17 @@ void main() {
     test('should reject invalid bounds', () {
       expect(
         () => QuadTree<TestItem>(
-            level: 0, bounds: const Rect.fromLTWH(0, 0, 0, 100)),
+          level: 0,
+          bounds: const Rect.fromLTWH(0, 0, 0, 100),
+        ),
         throwsAssertionError,
       );
 
       expect(
         () => QuadTree<TestItem>(
-            level: 0, bounds: const Rect.fromLTWH(0, 0, 100, 0)),
+          level: 0,
+          bounds: const Rect.fromLTWH(0, 0, 100, 0),
+        ),
         throwsAssertionError,
       );
     });
@@ -380,7 +407,9 @@ void main() {
     test('should reject negative level', () {
       expect(
         () => QuadTree<TestItem>(
-            level: -1, bounds: const Rect.fromLTWH(0, 0, 100, 100)),
+          level: -1,
+          bounds: const Rect.fromLTWH(0, 0, 100, 100),
+        ),
         throwsAssertionError,
       );
     });
@@ -394,6 +423,7 @@ void main() {
       // Try to insert more nodes than capacity at max depth
       for (int i = 0; i <= QuadTreeConstants.maxNodesPerQuadrant + 5; i++) {
         final node = Node<TestItem>(
+          size: const Size(100, 50),
           data: TestItem(id: i.toString(), name: 'Node $i'),
           position: Offset(i * 5.0, i * 5.0),
         );
@@ -408,13 +438,18 @@ void main() {
     test('should respect minimum quadrant size', () {
       final quadTree = QuadTree<TestItem>(
         level: 0,
-        bounds:
-            const Rect.fromLTWH(0, 0, 30, 30), // Smaller than minQuadrantSize
+        bounds: const Rect.fromLTWH(
+          0,
+          0,
+          30,
+          30,
+        ), // Smaller than minQuadrantSize
       );
 
       // Try to insert more nodes than capacity
       for (int i = 0; i <= QuadTreeConstants.maxNodesPerQuadrant + 2; i++) {
         final node = Node<TestItem>(
+          size: const Size(100, 50),
           data: TestItem(id: i.toString(), name: 'Node $i'),
           position: Offset(i * 2.0, i * 2.0),
         );
@@ -431,6 +466,7 @@ void main() {
 
       // Node exactly at boundary
       final boundaryNode = Node<TestItem>(
+        size: const Size(100, 50),
         data: TestItem(id: 'boundary', name: 'Boundary Node'),
         position: const Offset(100, 100), // Exactly at right-bottom corner
       );
@@ -441,6 +477,7 @@ void main() {
 
       // Node just inside boundary
       final insideNode = Node<TestItem>(
+        size: const Size(100, 50),
         data: TestItem(id: 'inside', name: 'Inside Node'),
         position: const Offset(90, 90),
       );

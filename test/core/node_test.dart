@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:org_chart/src/common/node.dart';
+import 'package:dgramz/src/common/node.dart';
 
 void main() {
   group('Node Tests', () {

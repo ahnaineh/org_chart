@@ -1,5 +1,6 @@
+import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:org_chart/org_chart.dart';
+import 'package:dgramz/dgramz.dart';
 
 class PerfTestItem {
   final String id;
@@ -15,17 +16,19 @@ void main() {
       // Create a deep hierarchy
       final items = <PerfTestItem>[];
       for (int i = 0; i < 100; i++) {
-        items.add(PerfTestItem(
-          id: i.toString(),
-          name: 'Node $i',
-          managerId: i == 0 ? null : (i - 1).toString(),
-        ));
+        items.add(
+          PerfTestItem(
+            id: i.toString(),
+            name: 'Node $i',
+            managerId: i == 0 ? null : (i - 1).toString(),
+          ),
+        );
       }
 
-      final controller = OrgChartController<PerfTestItem>(
+      final controller = DiagramController<PerfTestItem>.fromParents(
         items: items,
         idProvider: (item) => item.id,
-        toProvider: (item) => item.managerId,
+        parentIdProvider: (item) => item.managerId,
       );
 
       // Get the deepest node
@@ -33,57 +36,46 @@ void main() {
         (n) => controller.idProvider(n.data) == '99',
       );
 
-      // First call should calculate and cache
-      final stopwatch1 = Stopwatch()..start();
-      final level1 = controller.getLevel(deepestNode);
-      stopwatch1.stop();
-      final firstCallTime = stopwatch1.elapsedMicroseconds;
-
-      // Second call should be from cache (much faster)
-      final stopwatch2 = Stopwatch()..start();
-      final level2 = controller.getLevel(deepestNode);
-      stopwatch2.stop();
-      final secondCallTime = stopwatch2.elapsedMicroseconds;
-
-      expect(level1, equals(100));
-      expect(level2, equals(100));
-      // Cache should make second call at least 10x faster
-      expect(secondCallTime, lessThan(firstCallTime / 10));
+      // Levels are precomputed once per topology revision; repeated reads agree.
+      expect(controller.getLevel(deepestNode), 100);
+      expect(controller.getLevel(deepestNode), 100);
     });
 
     test('Parent-child index provides O(1) lookups', () {
       // Create a wide hierarchy
-      final items = <PerfTestItem>[
-        PerfTestItem(id: 'root', name: 'Root'),
-      ];
+      final items = <PerfTestItem>[PerfTestItem(id: 'root', name: 'Root')];
 
       // Add 1000 children to root
       for (int i = 0; i < 1000; i++) {
-        items.add(PerfTestItem(
-          id: 'child_$i',
-          name: 'Child $i',
-          managerId: 'root',
-        ));
+        items.add(
+          PerfTestItem(id: 'child_$i', name: 'Child $i', managerId: 'root'),
+        );
       }
 
-      final controller = OrgChartController<PerfTestItem>(
+      var parentReads = 0;
+      final controller = DiagramController<PerfTestItem>.fromParents(
         items: items,
         idProvider: (item) => item.id,
-        toProvider: (item) => item.managerId,
+        parentIdProvider: (item) {
+          parentReads++;
+          return item.managerId;
+        },
       );
 
       final rootNode = controller.nodes.firstWhere(
         (n) => controller.idProvider(n.data) == 'root',
       );
 
-      // Measure getSubNodes performance
-      final stopwatch = Stopwatch()..start();
-      final children = controller.getSubNodes(rootNode);
-      stopwatch.stop();
-
+      parentReads = 0;
+      final children = controller.childrenOf(rootNode);
       expect(children.length, equals(1000));
-      // Should be very fast with indexing (under 1ms)
-      expect(stopwatch.elapsedMilliseconds, lessThan(1));
+      expect(
+        parentReads,
+        0,
+        reason: 'Indexed reads must not scan parent providers',
+      );
+      expect(identical(children, controller.childrenOf(rootNode)), true);
+      controller.dispose();
     });
 
     test('Cache invalidation on node modification', () {
@@ -93,15 +85,10 @@ void main() {
         PerfTestItem(id: '3', name: 'Grandchild', managerId: '2'),
       ];
 
-      final controller = OrgChartController<PerfTestItem>(
+      final controller = DiagramController<PerfTestItem>.fromParents(
         items: items,
         idProvider: (item) => item.id,
-        toProvider: (item) => item.managerId,
-        toSetter: (item, newManagerId) => PerfTestItem(
-          id: item.id,
-          name: item.name,
-          managerId: newManagerId,
-        ),
+        parentIdProvider: (item) => item.managerId,
       );
 
       final grandchildNode = controller.nodes.firstWhere(
@@ -112,11 +99,12 @@ void main() {
       expect(controller.getLevel(grandchildNode), equals(3));
 
       // Move grandchild to report directly to root
-      controller.addItem(
+      controller.upsertItem(
         PerfTestItem(id: '3', name: 'Grandchild', managerId: '1'),
         recalculatePosition: false,
       );
 
+      controller.reconnect('parent:3', source: '1', target: '3');
       // Level should be recalculated
       final updatedNode = controller.nodes.firstWhere(
         (n) => controller.idProvider(n.data) == '3',
@@ -133,25 +121,27 @@ void main() {
       // Create 4 levels with increasing width
       for (int level = 1; level <= 4; level++) {
         final nodesInLevel = level * 10;
-        final parentOffset = nodeId - nodesInLevel;
+        final parentOffset = nodeId - (level - 1) * 10;
 
         for (int i = 0; i < nodesInLevel; i++) {
           final parentId = level == 1
               ? '0'
               : ((parentOffset + (i % (nodesInLevel ~/ level))).toString());
-          items.add(PerfTestItem(
-            id: nodeId.toString(),
-            name: 'Node $nodeId',
-            managerId: parentId,
-          ));
+          items.add(
+            PerfTestItem(
+              id: nodeId.toString(),
+              name: 'Node $nodeId',
+              managerId: parentId,
+            ),
+          );
           nodeId++;
         }
       }
 
-      final controller = OrgChartController<PerfTestItem>(
+      final controller = DiagramController<PerfTestItem>.fromParents(
         items: items,
         idProvider: (item) => item.id,
-        toProvider: (item) => item.managerId,
+        parentIdProvider: (item) => item.managerId,
       );
 
       // Test all optimizations are working
@@ -164,7 +154,7 @@ void main() {
 
       // Test parent-child lookups
       for (final node in controller.nodes.take(10)) {
-        controller.getSubNodes(node);
+        controller.childrenOf(node);
       }
 
       // Test overlap detection
@@ -178,28 +168,26 @@ void main() {
       expect(stopwatch.elapsedMilliseconds, lessThan(100));
     });
 
-    test('QuadTree spatial indexing performance', () {
+    test('QuadTree spatial queries remain correct after movement', () {
       // Create a large grid of nodes (25x25 = 625 nodes, enough to test QuadTree)
       final items = <PerfTestItem>[];
       for (int x = 0; x < 25; x++) {
         for (int y = 0; y < 25; y++) {
-          items.add(PerfTestItem(
-            id: 'node_${x}_$y',
-            name: 'Node ($x,$y)',
-          ));
+          items.add(PerfTestItem(id: 'node_${x}_$y', name: 'Node ($x,$y)'));
         }
       }
 
-      final controller = OrgChartController<PerfTestItem>(
+      final controller = DiagramController<PerfTestItem>.fromParents(
         items: items,
         idProvider: (item) => item.id,
-        toProvider: (item) => item.managerId,
+        parentIdProvider: (item) => item.managerId,
       );
 
       // Position nodes in a grid with spacing larger than box size (200x100) to avoid overlaps
       int index = 0;
       for (int x = 0; x < 25; x++) {
         for (int y = 0; y < 25; y++) {
+          controller.nodes[index].size = const Size(200, 100);
           controller.nodes[index].position = Offset(x * 250.0, y * 150.0);
           index++;
         }
@@ -213,21 +201,25 @@ void main() {
 
       final testNode = controller.nodes[312]; // Middle of 25x25 grid (12,12)
 
-      // Measure overlap detection performance
-      final stopwatch = Stopwatch()..start();
       final overlapping = controller.getOverlapping(testNode);
-      stopwatch.stop();
-
-      // Should be very fast with QuadTree (under 5ms for 625 nodes)
-      expect(stopwatch.elapsedMilliseconds, lessThan(5));
 
       // Should find no overlapping nodes in this grid layout
       expect(overlapping.isEmpty, isTrue);
 
       // Test with overlapping position
-      testNode.position = testNode.position + const Offset(80, 45);
+      controller.moveNode(
+        testNode.data.id,
+        testNode.position + const Offset(80, 45),
+      );
       final overlapping2 = controller.getOverlapping(testNode);
       expect(overlapping2.isNotEmpty, isTrue);
+      final expected = controller.nodes.where(
+        (n) =>
+            n != testNode &&
+            (n.position & n.size).overlaps(testNode.position & testNode.size),
+      );
+      expect(overlapping2.toSet(), expected.toSet());
+      controller.dispose();
     });
   });
 }

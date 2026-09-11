@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:org_chart/org_chart.dart';
+import 'package:dgramz/dgramz.dart';
 
 class WidgetTestItem {
   final String id;
@@ -11,8 +11,8 @@ class WidgetTestItem {
 }
 
 void main() {
-  group('OrgChart Widget Tests', () {
-    late OrgChartController<WidgetTestItem> controller;
+  group('Diagram Widget Tests', () {
+    late DiagramController<WidgetTestItem> controller;
     late List<WidgetTestItem> items;
 
     setUp(() {
@@ -22,26 +22,24 @@ void main() {
         WidgetTestItem(id: '3', name: 'Employee', managerId: '2'),
       ];
 
-      controller = OrgChartController<WidgetTestItem>(
+      controller = DiagramController<WidgetTestItem>.fromParents(
         items: items,
         idProvider: (item) => item.id,
-        toProvider: (item) => item.managerId,
+        parentIdProvider: (item) => item.managerId,
       );
     });
 
-    testWidgets('OrgChart renders all nodes', (WidgetTester tester) async {
+    testWidgets('Diagram renders all nodes', (WidgetTester tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: OrgChart<WidgetTestItem>(
+            body: Diagram<WidgetTestItem>(
               controller: controller,
               builder: (details) => Container(
                 width: 100,
                 height: 50,
                 color: Colors.blue,
-                child: Center(
-                  child: Text(details.item.name),
-                ),
+                child: Center(child: Text(details.item.name)),
               ),
             ),
           ),
@@ -56,14 +54,15 @@ void main() {
       expect(find.text('Employee'), findsOneWidget);
     });
 
-    testWidgets('Node builder receives correct details',
-        (WidgetTester tester) async {
+    testWidgets('Node builder receives correct details', (
+      WidgetTester tester,
+    ) async {
       NodeBuilderDetails<WidgetTestItem>? capturedDetails;
 
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: OrgChart<WidgetTestItem>(
+            body: Diagram<WidgetTestItem>(
               controller: controller,
               builder: (details) {
                 if (details.item.id == '2') {
@@ -98,7 +97,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: OrgChart<WidgetTestItem>(
+            body: Diagram<WidgetTestItem>(
               controller: controller,
               duration: const Duration(milliseconds: 500),
               curve: Curves.easeInOut,
@@ -129,7 +128,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: OrgChart<WidgetTestItem>(
+            body: Diagram<WidgetTestItem>(
               controller: controller,
               builder: (details) => Container(
                 width: 100,
@@ -145,24 +144,25 @@ void main() {
       await tester.pumpAndSettle();
 
       // Change orientation
-      controller.orientation = GraphOrientation.leftToRight;
+      controller.axis = GraphAxis.horizontal;
       await tester.pumpAndSettle();
 
       expect(controller.orientation, equals(GraphOrientation.leftToRight));
     });
 
-    testWidgets('Empty chart renders without error',
-        (WidgetTester tester) async {
-      final emptyController = OrgChartController<WidgetTestItem>(
+    testWidgets('Empty chart renders without error', (
+      WidgetTester tester,
+    ) async {
+      final emptyController = DiagramController<WidgetTestItem>.fromParents(
         items: [],
         idProvider: (item) => item.id,
-        toProvider: (item) => item.managerId,
+        parentIdProvider: (item) => item.managerId,
       );
 
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: OrgChart<WidgetTestItem>(
+            body: Diagram<WidgetTestItem>(
               controller: emptyController,
               builder: (details) => Container(
                 width: 100,
@@ -178,7 +178,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Should render without throwing
-      expect(find.byType(OrgChart<WidgetTestItem>), findsOneWidget);
+      expect(find.byType(Diagram<WidgetTestItem>), findsOneWidget);
     });
 
     testWidgets('Interactive viewer integration', (WidgetTester tester) async {
@@ -187,7 +187,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: OrgChart<WidgetTestItem>(
+            body: Diagram<WidgetTestItem>(
               controller: controller,
               viewerController: viewerController,
               // enableZoom: true,
@@ -207,7 +207,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Pinch to zoom
-      final center = tester.getCenter(find.byType(OrgChart<WidgetTestItem>));
+      final center = tester.getCenter(find.byType(Diagram<WidgetTestItem>));
       final pointer1 = await tester.startGesture(center + const Offset(-50, 0));
       final pointer2 = await tester.startGesture(center + const Offset(50, 0));
 
@@ -220,7 +220,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Chart should still be rendered
-      expect(find.byType(OrgChart<WidgetTestItem>), findsOneWidget);
+      expect(find.byType(Diagram<WidgetTestItem>), findsOneWidget);
     });
   });
 }
