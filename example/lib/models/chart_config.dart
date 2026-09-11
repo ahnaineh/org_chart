@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:org_chart/org_chart.dart';
+import '../utils/chart_utils.dart';
+import 'package:dgramz/dgramz.dart';
 
 /// Configuration class for organization chart settings
 class ChartConfig {
   // Layout settings
-  GraphOrientation orientation;
+  GraphAxis axis;
+  GraphFlow flow;
   double nodeSpacing;
   double levelSpacing;
   double cornerRadius;
@@ -56,7 +58,8 @@ class ChartConfig {
   // Keyboard direction settings
   bool invertArrowKeyDirection;
   ChartConfig({
-    this.orientation = GraphOrientation.topToBottom,
+    this.axis = GraphAxis.vertical,
+    this.flow = GraphFlow.startToEnd,
     this.nodeSpacing = 20.0,
     this.levelSpacing = 40.0,
     this.cornerRadius = 8.0,
@@ -90,8 +93,8 @@ class ChartConfig {
     this.keyboardAnimationCurve = Curves.easeInOut,
     this.keyboardAnimationDuration = const Duration(milliseconds: 300),
     this.invertArrowKeyDirection = false,
-  })  : dashPattern = dashPattern ?? [8.0, 4.0],
-        arrowStyle = arrowStyle ?? const SolidGraphArrow();
+  }) : dashPattern = dashPattern ?? [8.0, 4.0],
+       arrowStyle = arrowStyle ?? const SolidGraphArrow();
 
   /// Get a Paint object for lines based on current settings
   Paint getLinePaint(BuildContext context) {
@@ -114,5 +117,117 @@ class ChartConfig {
     if (dashPattern.length > 2) return 'complex';
     if (dashPattern[0] <= 1.0) return 'dotted';
     return 'simple';
+  }
+
+  Map<String, Object?> toJson() => {
+    'isDraggable': isDraggable,
+    'enableZoom': enableZoom,
+    'enableRotation': enableRotation,
+    'constrainBounds': constrainBounds,
+    'enableDoubleTapZoom': enableDoubleTapZoom,
+    'enableKeyboardControls': enableKeyboardControls,
+    'enableKeyRepeat': enableKeyRepeat,
+    'enableCtrlScrollToScale': enableCtrlScrollToScale,
+    'enableFling': enableFling,
+    'enablePan': enablePan,
+    'animateKeyboardTransitions': animateKeyboardTransitions,
+    'invertArrowKeyDirection': invertArrowKeyDirection,
+    'nodeSpacing': nodeSpacing,
+    'levelSpacing': levelSpacing,
+    'cornerRadius': cornerRadius,
+    'dashThickness': dashThickness,
+    'minScale': minScale,
+    'maxScale': maxScale,
+    'doubleTapZoomFactor': doubleTapZoomFactor,
+    'keyboardPanDistance': keyboardPanDistance,
+    'keyboardZoomFactor': keyboardZoomFactor,
+    'zoomOnNodeScaleFactor': zoomOnNodeScaleFactor,
+    'animationDuration': animationDuration.inMilliseconds,
+    'keyRepeatInitialDelay': keyRepeatInitialDelay.inMilliseconds,
+    'keyRepeatInterval': keyRepeatInterval.inMilliseconds,
+    'keyboardAnimationDuration': keyboardAnimationDuration.inMilliseconds,
+    'animationCurve': ChartUtils.getCurveName(animationCurve),
+    'keyboardAnimationCurve': ChartUtils.getCurveName(keyboardAnimationCurve),
+    'axis': axis.name,
+    'flow': flow.name,
+    'lineEndingType': lineEndingType.name,
+    'leafColumnCount': leafColumnCount,
+    'dashPattern': dashPattern,
+    'dashed': arrowStyle is DashedGraphArrow,
+    'zoomOnNodeId': zoomOnNodeId,
+  };
+
+  factory ChartConfig.fromJson(Map<String, dynamic> json) {
+    double number(String key) {
+      final value = (json[key] as num).toDouble();
+      if (!value.isFinite || value < 0) throw FormatException('Invalid $key');
+      return value;
+    }
+
+    Duration duration(String key) =>
+        Duration(milliseconds: number(key).round());
+    Curve curve(String key) {
+      final name = json[key] as String;
+      final value = ChartUtils.getCurveFromName(name);
+      if (ChartUtils.getCurveName(value) != name) {
+        throw FormatException('Unknown curve $name');
+      }
+      return value;
+    }
+
+    final result = ChartConfig(
+      isDraggable: json['isDraggable'] as bool,
+      enableZoom: json['enableZoom'] as bool,
+      enableRotation: json['enableRotation'] as bool,
+      constrainBounds: json['constrainBounds'] as bool,
+      enableDoubleTapZoom: json['enableDoubleTapZoom'] as bool,
+      enableKeyboardControls: json['enableKeyboardControls'] as bool,
+      enableKeyRepeat: json['enableKeyRepeat'] as bool,
+      enableCtrlScrollToScale: json['enableCtrlScrollToScale'] as bool,
+      enableFling: json['enableFling'] as bool,
+      enablePan: json['enablePan'] as bool,
+      animateKeyboardTransitions: json['animateKeyboardTransitions'] as bool,
+      invertArrowKeyDirection: json['invertArrowKeyDirection'] as bool,
+      nodeSpacing: number('nodeSpacing'),
+      levelSpacing: number('levelSpacing'),
+      cornerRadius: number('cornerRadius'),
+      dashThickness: number('dashThickness'),
+      minScale: number('minScale'),
+      maxScale: number('maxScale'),
+      doubleTapZoomFactor: number('doubleTapZoomFactor'),
+      keyboardPanDistance: number('keyboardPanDistance'),
+      keyboardZoomFactor: number('keyboardZoomFactor'),
+      zoomOnNodeScaleFactor: number('zoomOnNodeScaleFactor'),
+      animationDuration: duration('animationDuration'),
+      keyRepeatInitialDelay: duration('keyRepeatInitialDelay'),
+      keyRepeatInterval: duration('keyRepeatInterval'),
+      keyboardAnimationDuration: duration('keyboardAnimationDuration'),
+      animationCurve: curve('animationCurve'),
+      keyboardAnimationCurve: curve('keyboardAnimationCurve'),
+      axis: GraphAxis.values.byName(json['axis'] as String),
+      flow: GraphFlow.values.byName(json['flow'] as String),
+      lineEndingType: LineEndingType.values.byName(
+        json['lineEndingType'] as String,
+      ),
+      leafColumnCount: json['leafColumnCount'] as int,
+      dashPattern: (json['dashPattern'] as List)
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      zoomOnNodeId: json['zoomOnNodeId'] as String?,
+    );
+    if (result.minScale <= 0 ||
+        result.maxScale < result.minScale ||
+        result.leafColumnCount < 1 ||
+        result.doubleTapZoomFactor <= 0 ||
+        result.keyboardZoomFactor <= 0 ||
+        result.zoomOnNodeScaleFactor <= 0 ||
+        result.dashPattern.isEmpty ||
+        result.dashPattern.any((v) => !v.isFinite || v <= 0)) {
+      throw const FormatException('Invalid fixture appearance settings');
+    }
+    result.arrowStyle = json['dashed'] as bool
+        ? DashedGraphArrow(pattern: result.dashPattern)
+        : const SolidGraphArrow();
+    return result;
   }
 }

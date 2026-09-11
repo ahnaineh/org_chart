@@ -1,6 +1,5 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:org_chart/org_chart.dart';
+import 'package:dgramz/dgramz.dart';
 import 'package:printing/printing.dart';
 import 'dart:math' as math;
 
@@ -8,9 +7,10 @@ import '../models/chart_config.dart';
 import '../utils/chart_utils.dart';
 
 /// Widget that displays a sidebar with all chart configuration options
-class ChartOptionsSidebar extends StatelessWidget {
+class ChartOptionsSidebar<E> extends StatelessWidget {
   final ChartConfig config;
-  final BaseGraphController controller;
+  final BaseGraphController<E> controller;
+  final String Function(E) itemLabel;
   final CustomInteractiveViewerController interactiveViewerController;
   final Function(ChartConfig) onConfigChanged;
   final VoidCallback onAddNodePressed;
@@ -20,6 +20,7 @@ class ChartOptionsSidebar extends StatelessWidget {
     super.key,
     required this.config,
     required this.controller,
+    required this.itemLabel,
     required this.interactiveViewerController,
     required this.onConfigChanged,
     required this.onAddNodePressed,
@@ -62,12 +63,14 @@ class ChartOptionsSidebar extends StatelessWidget {
                     size: 24,
                   ),
                   const SizedBox(width: 12),
-                  Text(
-                    'Chart Options',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          color: colorScheme.onSurface,
-                          fontWeight: FontWeight.bold,
-                        ),
+                  Expanded(
+                    child: Text(
+                      'Chart Options',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: colorScheme.onSurface,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -115,7 +118,7 @@ class ChartOptionsSidebar extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Orientation',
+                'Axis',
                 style: TextStyle(
                   fontWeight: FontWeight.w500,
                   fontSize: 15,
@@ -127,29 +130,29 @@ class ChartOptionsSidebar extends StatelessWidget {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .outlineVariant
-                        .withValues(alpha: 0.5),
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.outlineVariant.withValues(alpha: 0.5),
                   ),
                 ),
                 child: DropdownButtonHideUnderline(
                   child: ButtonTheme(
                     alignedDropdown: true,
-                    child: DropdownButton<GraphOrientation>(
+                    child: DropdownButton<GraphAxis>(
                       isExpanded: true,
-                      value: config.orientation,
+                      value: config.axis,
                       borderRadius: BorderRadius.circular(8),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      items: GraphOrientation.values
+                      items: GraphAxis.values
                           .map(
                             (e) => DropdownMenuItem(
                               value: e,
                               child: Text(
                                 e.name,
                                 style: TextStyle(
-                                  color:
-                                      Theme.of(context).colorScheme.onSurface,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurface,
                                 ),
                               ),
                             ),
@@ -157,8 +160,8 @@ class ChartOptionsSidebar extends StatelessWidget {
                           .toList(),
                       onChanged: (value) {
                         if (value != null) {
-                          controller.switchOrientation(orientation: value);
-                          config.orientation = value;
+                          controller.axis = value;
+                          config.axis = value;
                           onConfigChanged(config);
                         }
                       },
@@ -167,6 +170,28 @@ class ChartOptionsSidebar extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ),
+        ListTile(
+          title: const Text('Flow'),
+          subtitle: DropdownButton<GraphFlow>(
+            value: config.flow,
+            items: [
+              for (final flow in GraphFlow.values)
+                DropdownMenuItem(
+                  value: flow,
+                  child: Text(
+                    flow == GraphFlow.startToEnd
+                        ? 'Start → end'
+                        : 'End → start',
+                  ),
+                ),
+            ],
+            onChanged: (value) {
+              if (value == null) return;
+              controller.flow = config.flow = value;
+              onConfigChanged(config);
+            },
           ),
         ),
         ListTile(
@@ -179,7 +204,7 @@ class ChartOptionsSidebar extends StatelessWidget {
             label: '${config.nodeSpacing.round()}',
             onChanged: (value) {
               controller.spacing = value;
-              controller.calculatePosition();
+              controller.requestLayout();
               config.nodeSpacing = value;
               onConfigChanged(config);
             },
@@ -195,81 +220,85 @@ class ChartOptionsSidebar extends StatelessWidget {
             label: '${config.levelSpacing.round()}',
             onChanged: (value) {
               controller.runSpacing = value;
-              controller.calculatePosition();
+              controller.requestLayout();
               config.levelSpacing = value;
               onConfigChanged(config);
             },
           ),
         ),
-        ListTile(
-          title: Row(
-            children: [
-              const Text('Leaf Column Count'),
-              const SizedBox(width: 4),
-              Tooltip(
-                message:
-                    'Number of columns to use when arranging leaf nodes (nodes without children)',
-                child: Icon(
-                  Icons.info_outline,
-                  size: 16,
-                  color: Theme.of(context).colorScheme.primary,
+        if (controller is DiagramController &&
+            controller.layoutAlgorithm is TreeLayout)
+          ListTile(
+            title: Row(
+              children: [
+                const Flexible(child: Text('Leaf Column Count')),
+                const SizedBox(width: 4),
+                Tooltip(
+                  message:
+                      'Number of columns to use when arranging leaf nodes (nodes without children)',
+                  child: Icon(
+                    Icons.info_outline,
+                    size: 16,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 4, bottom: 8),
-                child: Text(
-                  'Columns: ${config.leafColumnCount}',
-                  style:
-                      TextStyle(color: Theme.of(context).colorScheme.primary),
+              ],
+            ),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 8),
+                  child: Text(
+                    'Columns: ${config.leafColumnCount}',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
                 ),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Slider(
-                      value: config.leafColumnCount.toDouble(),
-                      min: 1,
-                      max: 8,
-                      divisions: 7,
-                      label: '${config.leafColumnCount}',
-                      onChanged: (value) {
-                        // Since leafColumns is final, we need to recreate the controller
-                        config.leafColumnCount = value.toInt();
-                        (controller as OrgChartController).leafColumns =
-                            value.toInt();
+                Row(
+                  children: [
+                    Expanded(
+                      child: Slider(
+                        value: config.leafColumnCount.toDouble(),
+                        min: 1,
+                        max: 8,
+                        divisions: 7,
+                        label: '${config.leafColumnCount}',
+                        onChanged: (value) {
+                          config.leafColumnCount = value.toInt();
+                          (controller as DiagramController).layoutAlgorithm =
+                              TreeLayout(leafColumns: value.toInt());
 
-                        controller.calculatePosition();
-                        onConfigChanged(config);
-                      },
-                    ),
-                  ),
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      '${config.leafColumnCount}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.onPrimaryContainer,
+                          controller.requestLayout();
+                          onConfigChanged(config);
+                        },
                       ),
-                      textAlign: TextAlign.center,
                     ),
-                  ),
-                ],
-              ),
-            ],
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '${config.leafColumnCount}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.onPrimaryContainer,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }
@@ -302,7 +331,9 @@ class ChartOptionsSidebar extends StatelessWidget {
             value: config.arrowStyle is SolidGraphArrow ? 'straight' : 'dashed',
             items: [
               const DropdownMenuItem(
-                  value: 'straight', child: Text('Straight')),
+                value: 'straight',
+                child: Text('Straight'),
+              ),
               const DropdownMenuItem(value: 'dashed', child: Text('Dashed')),
             ],
             onChanged: (value) {
@@ -311,8 +342,9 @@ class ChartOptionsSidebar extends StatelessWidget {
                   config.arrowStyle = const SolidGraphArrow();
                   break;
                 case 'dashed':
-                  config.arrowStyle =
-                      DashedGraphArrow(pattern: config.dashPattern);
+                  config.arrowStyle = DashedGraphArrow(
+                    pattern: config.dashPattern,
+                  );
                   break;
               }
               onConfigChanged(config);
@@ -326,10 +358,7 @@ class ChartOptionsSidebar extends StatelessWidget {
             padding: EdgeInsets.only(left: 16.0, top: 8.0, bottom: 4.0),
             child: Text(
               'Dashed Arrow Options',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
-              ),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
           ),
 
@@ -342,10 +371,13 @@ class ChartOptionsSidebar extends StatelessWidget {
               value: config.getDashPatternType(),
               items: const [
                 DropdownMenuItem(
-                    value: 'simple', child: Text('Simple (Dash-Gap)')),
+                  value: 'simple',
+                  child: Text('Simple (Dash-Gap)'),
+                ),
                 DropdownMenuItem(
-                    value: 'complex',
-                    child: Text('Complex (Multiple Patterns)')),
+                  value: 'complex',
+                  child: Text('Complex (Multiple Patterns)'),
+                ),
                 DropdownMenuItem(value: 'dotted', child: Text('Dotted')),
               ],
               onChanged: (value) {
@@ -386,8 +418,9 @@ class ChartOptionsSidebar extends StatelessWidget {
                     if (value! > config.dashPattern.length) {
                       // Add more elements
                       config.dashPattern = List.from(config.dashPattern)
-                        ..addAll(List.filled(
-                            value - config.dashPattern.length, 4.0));
+                        ..addAll(
+                          List.filled(value - config.dashPattern.length, 4.0),
+                        );
                     } else {
                       // Remove elements
                       config.dashPattern = config.dashPattern.sublist(0, value);
@@ -403,9 +436,11 @@ class ChartOptionsSidebar extends StatelessWidget {
           for (int i = 0; i < config.dashPattern.length; i++)
             ListTile(
               dense: true,
-              title: Text(i % 2 == 0
-                  ? 'Dash ${(i ~/ 2) + 1} Length'
-                  : 'Gap ${(i ~/ 2) + 1} Length'),
+              title: Text(
+                i % 2 == 0
+                    ? 'Dash ${(i ~/ 2) + 1} Length'
+                    : 'Gap ${(i ~/ 2) + 1} Length',
+              ),
               subtitle: Slider(
                 value: config.dashPattern[i],
                 min: i % 2 == 0 ? 1 : 0.5, // Dash min: 1, Gap min: 0.5
@@ -448,12 +483,26 @@ class ChartOptionsSidebar extends StatelessWidget {
                 children: [
                   _buildPatternPresetButton(context, 'Standard', [8.0, 4.0]),
                   _buildPatternPresetButton(context, 'Dots', [1.0, 3.0]),
-                  _buildPatternPresetButton(
-                      context, 'Long-Short', [12.0, 3.0, 4.0, 3.0]),
-                  _buildPatternPresetButton(
-                      context, 'Morse', [2.0, 2.0, 6.0, 2.0, 2.0, 6.0]),
-                  _buildPatternPresetButton(
-                      context, 'Railroad', [10.0, 5.0, 2.0, 5.0]),
+                  _buildPatternPresetButton(context, 'Long-Short', [
+                    12.0,
+                    3.0,
+                    4.0,
+                    3.0,
+                  ]),
+                  _buildPatternPresetButton(context, 'Morse', [
+                    2.0,
+                    2.0,
+                    6.0,
+                    2.0,
+                    2.0,
+                    6.0,
+                  ]),
+                  _buildPatternPresetButton(context, 'Railroad', [
+                    10.0,
+                    5.0,
+                    2.0,
+                    5.0,
+                  ]),
                 ],
               ),
             ],
@@ -487,7 +536,7 @@ class ChartOptionsSidebar extends StatelessWidget {
             config.enableZoom = value;
             onConfigChanged(config);
           },
-        )
+        ),
       ],
     );
   }
@@ -520,18 +569,28 @@ class ChartOptionsSidebar extends StatelessWidget {
             value: ChartUtils.getCurveName(config.animationCurve),
             items: [
               const DropdownMenuItem(
-                  value: 'easeInOut', child: Text('Ease In Out')),
+                value: 'easeInOut',
+                child: Text('Ease In Out'),
+              ),
               const DropdownMenuItem(value: 'easeIn', child: Text('Ease In')),
               const DropdownMenuItem(value: 'easeOut', child: Text('Ease Out')),
               const DropdownMenuItem(value: 'linear', child: Text('Linear')),
               const DropdownMenuItem(
-                  value: 'elasticIn', child: Text('Elastic In')),
+                value: 'elasticIn',
+                child: Text('Elastic In'),
+              ),
               const DropdownMenuItem(
-                  value: 'elasticOut', child: Text('Elastic Out')),
+                value: 'elasticOut',
+                child: Text('Elastic Out'),
+              ),
               const DropdownMenuItem(
-                  value: 'bounceIn', child: Text('Bounce In')),
+                value: 'bounceIn',
+                child: Text('Bounce In'),
+              ),
               const DropdownMenuItem(
-                  value: 'bounceOut', child: Text('Bounce Out')),
+                value: 'bounceOut',
+                child: Text('Bounce Out'),
+              ),
             ],
             onChanged: (value) {
               if (value != null) {
@@ -679,17 +738,9 @@ class ChartOptionsSidebar extends StatelessWidget {
           leading: const Icon(Icons.save),
           title: const Text('Export Chart As PDF'),
           onTap: () async {
-            if (kIsWeb) {
-              await _showWebExportWarning(context);
-            }
-
             final pdf = await controller.exportAsPdf();
             if (pdf != null) {
-              await Printing.layoutPdf(onLayout: (format) async {
-                return await compute((data) async {
-                  return await data.save();
-                }, pdf);
-              });
+              await Printing.layoutPdf(onLayout: (format) => pdf.save());
             }
           },
         ),
@@ -697,27 +748,24 @@ class ChartOptionsSidebar extends StatelessWidget {
           leading: const Icon(Icons.save),
           title: const Text('Export Chart As Image'),
           onTap: () async {
-            if (kIsWeb) {
-              await _showWebExportWarning(context);
-            }
-
             final image = await controller.exportAsImage();
             if (image != null && context.mounted) {
               await showDialog(
-                  context: context,
-                  builder: (c) {
-                    return AlertDialog(
-                      content: Image.memory(image),
-                      actions: [
-                        TextButton(
-                          onPressed: () {
-                            Navigator.of(c).pop();
-                          },
-                          child: const Text('Close'),
-                        ),
-                      ],
-                    );
-                  });
+                context: context,
+                builder: (c) {
+                  return AlertDialog(
+                    content: Image.memory(image),
+                    actions: [
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(c).pop();
+                        },
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  );
+                },
+              );
             }
           },
         ),
@@ -731,30 +779,6 @@ class ChartOptionsSidebar extends StatelessWidget {
   }
 
   /// Shows a warning dialog for web exports which may freeze the UI thread
-  Future<void> _showWebExportWarning(BuildContext context) {
-    return showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.warning_amber_rounded,
-                color: Theme.of(context).colorScheme.error),
-            const SizedBox(width: 8),
-            const Text('Export Warning'),
-          ],
-        ),
-        content: const Text(
-            'On web platforms, the UI thread may temporarily be freezed when exporting.\n\n'
-            'This is expected behavior and the application will be resumed once the export is complete.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
-    );
-  }
 
   /// Node focus section (center on specific nodes)
   Widget _buildNodeFocusSection(BuildContext context) {
@@ -769,10 +793,12 @@ class ChartOptionsSidebar extends StatelessWidget {
             isExpanded: true,
             value: config.zoomOnNodeId,
             items: controller.items
-                .map((node) => DropdownMenuItem(
-                      value: node['id'] as String,
-                      child: Text(node['name'] as String),
-                    ))
+                .map(
+                  (node) => DropdownMenuItem(
+                    value: controller.idProvider(node),
+                    child: Text(itemLabel(node)),
+                  ),
+                )
                 .toList(),
             onChanged: (value) {
               config.zoomOnNodeId = value;
@@ -803,8 +829,10 @@ class ChartOptionsSidebar extends StatelessWidget {
                 onPressed: () {
                   // Use the selected node and zoom level
                   if (config.zoomOnNodeId != null) {
-                    controller.centerNode(config.zoomOnNodeId!,
-                        scale: config.zoomOnNodeScaleFactor);
+                    controller.centerNode(
+                      config.zoomOnNodeId!,
+                      scale: config.zoomOnNodeScaleFactor,
+                    );
                   }
                 },
               ),
@@ -979,8 +1007,9 @@ class ChartOptionsSidebar extends StatelessWidget {
             divisions: 9,
             label: '${config.keyRepeatInitialDelay.inMilliseconds} ms',
             onChanged: (value) {
-              config.keyRepeatInitialDelay =
-                  Duration(milliseconds: value.round());
+              config.keyRepeatInitialDelay = Duration(
+                milliseconds: value.round(),
+              );
               onConfigChanged(config);
             },
           ),
@@ -1007,10 +1036,7 @@ class ChartOptionsSidebar extends StatelessWidget {
           padding: EdgeInsets.only(left: 16.0, top: 8.0, bottom: 8.0),
           child: Text(
             'Keyboard Animation Settings',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 14,
-            ),
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
           ),
         ),
 
@@ -1034,8 +1060,9 @@ class ChartOptionsSidebar extends StatelessWidget {
             label: '${config.keyboardAnimationDuration.inMilliseconds} ms',
             onChanged: config.animateKeyboardTransitions
                 ? (value) {
-                    config.keyboardAnimationDuration =
-                        Duration(milliseconds: value.round());
+                    config.keyboardAnimationDuration = Duration(
+                      milliseconds: value.round(),
+                    );
                     onConfigChanged(config);
                   }
                 : null,
@@ -1049,18 +1076,28 @@ class ChartOptionsSidebar extends StatelessWidget {
             value: ChartUtils.getCurveName(config.keyboardAnimationCurve),
             items: [
               const DropdownMenuItem(
-                  value: 'easeInOut', child: Text('Ease In Out')),
+                value: 'easeInOut',
+                child: Text('Ease In Out'),
+              ),
               const DropdownMenuItem(value: 'easeIn', child: Text('Ease In')),
               const DropdownMenuItem(value: 'easeOut', child: Text('Ease Out')),
               const DropdownMenuItem(value: 'linear', child: Text('Linear')),
               const DropdownMenuItem(
-                  value: 'elasticIn', child: Text('Elastic In')),
+                value: 'elasticIn',
+                child: Text('Elastic In'),
+              ),
               const DropdownMenuItem(
-                  value: 'elasticOut', child: Text('Elastic Out')),
+                value: 'elasticOut',
+                child: Text('Elastic Out'),
+              ),
               const DropdownMenuItem(
-                  value: 'bounceIn', child: Text('Bounce In')),
+                value: 'bounceIn',
+                child: Text('Bounce In'),
+              ),
               const DropdownMenuItem(
-                  value: 'bounceOut', child: Text('Bounce Out')),
+                value: 'bounceOut',
+                child: Text('Bounce Out'),
+              ),
             ],
             onChanged: config.animateKeyboardTransitions
                 ? (value) {
@@ -1079,7 +1116,10 @@ class ChartOptionsSidebar extends StatelessWidget {
 
   /// Helper method to build a preset pattern button
   Widget _buildPatternPresetButton(
-      BuildContext context, String label, List<double> pattern) {
+    BuildContext context,
+    String label,
+    List<double> pattern,
+  ) {
     return ElevatedButton(
       style: ElevatedButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -1103,18 +1143,15 @@ class ChartOptionsSidebar extends StatelessWidget {
     required List<Widget> children,
   }) {
     return Theme(
-      data: Theme.of(context).copyWith(
-        dividerColor: Colors.transparent,
-      ),
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
         leading: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: Theme.of(context)
-                .colorScheme
-                .primaryContainer
-                .withValues(alpha: 0.4),
+            color: Theme.of(
+              context,
+            ).colorScheme.primaryContainer.withValues(alpha: 0.4),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(

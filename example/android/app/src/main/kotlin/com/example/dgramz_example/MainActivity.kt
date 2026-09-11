@@ -1,4 +1,4 @@
-package com.example.org_chart_example
+package com.example.dgramz_example
 
 import io.flutter.embedding.android.FlutterActivity
 
