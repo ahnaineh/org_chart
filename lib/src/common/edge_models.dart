@@ -1,58 +1,108 @@
 import 'package:flutter/material.dart';
-import 'package:org_chart/src/base/base_controller.dart';
-import 'package:org_chart/src/base/edge_painter_utils.dart';
-import 'package:org_chart/src/common/node.dart';
+import 'package:dgramz/src/base/base_controller.dart';
+import 'package:dgramz/src/common/node.dart';
 
 /// Supported edge types across chart variants.
-enum EdgeType {
-  orgChartParentChild,
-  genogramMarriage,
-  genogramParentChild,
+enum EdgeType { diagram, parentChild, genogramMarriage, genogramParentChild }
+
+/// Domain decoration drawn after the shared edge stroke.
+typedef EdgeDecoration =
+    void Function(Canvas canvas, List<Offset> points, Paint paint);
+
+/// Explicit attachment to a relationship junction rather than a node boundary.
+class EdgeJunction {
+  final String id;
+  final Offset position;
+  final List<String> members;
+  EdgeJunction({
+    required this.id,
+    required this.position,
+    required Iterable<String> members,
+  }) : members = List.unmodifiable(members);
+}
+
+/// A stroke shared by logical edges. Its stable ID ensures it is painted once.
+class SharedEdgePath {
+  final String id;
+  final List<Offset> points;
+  final EdgeStyle style;
+  SharedEdgePath({
+    required this.id,
+    required Iterable<Offset> points,
+    this.style = const EdgeStyle(),
+  }) : points = List.unmodifiable(points);
 }
 
 /// Edge metadata shared with painters and label builders.
 class EdgeInfo<E> {
   final String id;
+
+  /// Present only in label-building contexts; physical edges keep canonical IDs.
+  final EdgeLabelSpec? label;
+  final String? ownerId;
+  String get relationshipId => ownerId ?? id;
   final EdgeType type;
   final Node<E> source;
   final Node<E> target;
   final GraphOrientation orientation;
   final List<Offset> points;
-  final ConnectionType? connectionType;
+  final List<Offset>? branchPoints;
+  final List<SharedEdgePath> sharedPaths;
+  final EdgeDecoration? decoration;
+  final EdgeJunction? sourceJunction;
+  final bool drawArrow;
   final EdgeStyle baseStyle;
   final Map<String, Object?> data;
 
   const EdgeInfo({
     required this.id,
     required this.type,
+    this.label,
+    this.ownerId,
     required this.source,
     required this.target,
     required this.orientation,
     required this.points,
     required this.baseStyle,
-    this.connectionType,
+    this.branchPoints,
+    this.sharedPaths = const [],
+    this.decoration,
+    this.sourceJunction,
+    this.drawArrow = true,
     this.data = const {},
   });
 
   EdgeInfo<E> copyWith({
     String? id,
+    EdgeLabelSpec? label,
+    String? ownerId,
     EdgeType? type,
     Node<E>? source,
     Node<E>? target,
     GraphOrientation? orientation,
     List<Offset>? points,
-    ConnectionType? connectionType,
+    List<Offset>? branchPoints,
+    List<SharedEdgePath>? sharedPaths,
+    EdgeDecoration? decoration,
+    EdgeJunction? sourceJunction,
+    bool? drawArrow,
     EdgeStyle? baseStyle,
     Map<String, Object?>? data,
   }) {
     return EdgeInfo<E>(
       id: id ?? this.id,
+      label: label ?? this.label,
+      ownerId: ownerId ?? this.ownerId,
       type: type ?? this.type,
       source: source ?? this.source,
       target: target ?? this.target,
       orientation: orientation ?? this.orientation,
       points: points ?? this.points,
-      connectionType: connectionType ?? this.connectionType,
+      branchPoints: branchPoints ?? this.branchPoints,
+      sharedPaths: sharedPaths ?? this.sharedPaths,
+      decoration: decoration ?? this.decoration,
+      sourceJunction: sourceJunction ?? this.sourceJunction,
+      drawArrow: drawArrow ?? this.drawArrow,
       baseStyle: baseStyle ?? this.baseStyle,
       data: data ?? this.data,
     );
@@ -94,8 +144,9 @@ class EdgeStyle {
   Paint applyTo(Paint basePaint) {
     final Color baseColor = color ?? basePaint.color;
     final double opacityValue = (opacity ?? 1.0).clamp(0.0, 1.0).toDouble();
-    final double mergedOpacity =
-        (baseColor.a * opacityValue).clamp(0.0, 1.0).toDouble();
+    final double mergedOpacity = (baseColor.a * opacityValue)
+        .clamp(0.0, 1.0)
+        .toDouble();
 
     return Paint()
       ..blendMode = basePaint.blendMode
@@ -110,7 +161,7 @@ class EdgeStyle {
 }
 
 /// Anchor position for edge labels along an edge path.
-enum EdgeLabelAnchor { start, center, end }
+enum EdgeLabelAnchor { start, center, end, longestSegment }
 
 /// Rotation behavior for edge labels.
 enum EdgeLabelRotation { none, followEdge }
@@ -158,4 +209,13 @@ class EdgeLabelConfig {
       shiftStep: shiftStep ?? this.shiftStep,
     );
   }
+}
+
+/// A separately measured label on one connection. Stable IDs preserve label
+/// measurements; config can override the diagram-wide anchor and overlap policy.
+class EdgeLabelSpec {
+  final String id;
+  final EdgeLabelConfig? config;
+  final Object? data;
+  const EdgeLabelSpec(this.id, {this.config, this.data});
 }

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:org_chart/src/common/node.dart';
+import 'package:dgramz/src/common/node.dart';
 
 class CollisionAvoidanceSettings {
   final int maxIterations;
@@ -18,10 +18,23 @@ class CollisionAvoidance {
     required List<Node<E>> nodes,
     required String Function(E data) idProvider,
     Set<String> pinnedIds = const {},
+    // When provided, resolve only collisions involving these nodes or nodes
+    // displaced by them. Unrelated overlaps are left untouched.
+    Set<String>? affectedIds,
     CollisionAvoidanceSettings settings = const CollisionAvoidanceSettings(),
   }) {
+    if (settings.maxIterations < 0 ||
+        !settings.padding.isFinite ||
+        settings.padding < 0 ||
+        !settings.minSeparation.isFinite ||
+        settings.minSeparation <= 0) {
+      throw ArgumentError(
+        'Collision settings must have nonnegative iterations/padding and positive separation.',
+      );
+    }
     if (nodes.length < 2) return false;
 
+    final affected = affectedIds == null ? null : {...affectedIds};
     bool anyMoved = false;
     final double padding = settings.padding;
     final double minSeparation = settings.minSeparation;
@@ -38,15 +51,22 @@ class CollisionAvoidance {
           final bool pinB = pinnedIds.contains(idProvider(nodeB.data));
 
           if (pinA && pinB) continue;
+          if (affected != null &&
+              !affected.contains(idProvider(nodeA.data)) &&
+              !affected.contains(idProvider(nodeB.data))) {
+            continue;
+          }
 
           final Rect rectA = _rectFor(nodeA, padding);
           final Rect rectB = _rectFor(nodeB, padding);
 
           if (!rectA.overlaps(rectB)) continue;
 
-          final double overlapX = mathMin(rectA.right, rectB.right) -
+          final double overlapX =
+              mathMin(rectA.right, rectB.right) -
               mathMax(rectA.left, rectB.left);
-          final double overlapY = mathMin(rectA.bottom, rectB.bottom) -
+          final double overlapY =
+              mathMin(rectA.bottom, rectB.bottom) -
               mathMax(rectA.top, rectB.top);
 
           if (overlapX <= 0 || overlapY <= 0) continue;
@@ -54,8 +74,9 @@ class CollisionAvoidance {
           final bool separateHorizontally = overlapX <= overlapY;
           if (separateHorizontally) {
             final double separation = overlapX + minSeparation;
-            final double direction =
-                rectA.center.dx < rectB.center.dx ? -1.0 : 1.0;
+            final double direction = rectA.center.dx < rectB.center.dx
+                ? -1.0
+                : 1.0;
             _applySeparation(
               nodeA: nodeA,
               nodeB: nodeB,
@@ -65,8 +86,9 @@ class CollisionAvoidance {
             );
           } else {
             final double separation = overlapY + minSeparation;
-            final double direction =
-                rectA.center.dy < rectB.center.dy ? -1.0 : 1.0;
+            final double direction = rectA.center.dy < rectB.center.dy
+                ? -1.0
+                : 1.0;
             _applySeparation(
               nodeA: nodeA,
               nodeB: nodeB,
@@ -76,6 +98,21 @@ class CollisionAvoidance {
             );
           }
 
+          // Keep the diagram's content origin valid without moving pinned nodes.
+          if (!pinA) {
+            nodeA.position = Offset(
+              mathMax(0, nodeA.position.dx),
+              mathMax(0, nodeA.position.dy),
+            );
+          }
+          if (!pinB) {
+            nodeB.position = Offset(
+              mathMax(0, nodeB.position.dx),
+              mathMax(0, nodeB.position.dy),
+            );
+          }
+          if (!pinA) affected?.add(idProvider(nodeA.data));
+          if (!pinB) affected?.add(idProvider(nodeB.data));
           movedThisIteration = true;
         }
       }

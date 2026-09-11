@@ -1,12 +1,5 @@
 /// Gender enum for genogram nodes
-enum Gender {
-  male,
-  female,
-  unknown,
-}
+enum Gender { male, female, unknown }
 
 /// Marriage status enum for genogram relationships
-enum MarriageStatus {
-  married,
-  divorced,
-}
+enum MarriageStatus { married, divorced }

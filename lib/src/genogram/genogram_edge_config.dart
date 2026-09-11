@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:org_chart/src/genogram/genogram_enums.dart';
-import 'package:org_chart/src/genogram/marriage_style.dart';
+import 'package:dgramz/src/genogram/genogram_enums.dart';
+import 'package:dgramz/src/genogram/marriage_style.dart';
 
 /// Configuration for genogram edge painter styling
 class GenogramEdgeConfig {
@@ -20,8 +20,9 @@ class GenogramEdgeConfig {
   /// Colors to use for different marriage connections
   final List<Color> marriageColors;
 
-  /// Distance from spouse along the marriage line for label/child anchor
+  /// Distance from spouse along the marriage line for child junction
   final double marriageAnchorDistance;
+  final double unionLaneSpacing;
 
   /// Creates a new genogram edge configuration with default styling
   const GenogramEdgeConfig({
@@ -44,6 +45,7 @@ class GenogramEdgeConfig {
       Colors.teal,
     ],
     this.marriageAnchorDistance = 16.0,
+    this.unionLaneSpacing = 8,
   });
 
   /// Gets the appropriate marriage style based on the provided status
@@ -66,8 +68,10 @@ class GenogramEdgeConfig {
     double? childSingleParentStrokeWidth,
     Color? childSingleParentColor,
     double? marriageAnchorDistance,
+    double? unionLaneSpacing,
   }) {
     return GenogramEdgeConfig(
+      unionLaneSpacing: unionLaneSpacing ?? this.unionLaneSpacing,
       defaultMarriageStyle: defaultMarriageStyle ?? this.defaultMarriageStyle,
       divorcedMarriageStyle:
           divorcedMarriageStyle ?? this.divorcedMarriageStyle,

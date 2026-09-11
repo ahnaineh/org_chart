@@ -74,10 +74,7 @@ class MarriageStyle {
   final MarriageDecorator? decorator;
 
   /// Creates a new marriage style
-  const MarriageStyle({
-    required this.lineStyle,
-    this.decorator,
-  });
+  const MarriageStyle({required this.lineStyle, this.decorator});
 
   /// Creates a marriage style for a standard marriage
   factory MarriageStyle.standard({
@@ -136,8 +133,12 @@ abstract class MarriageDecorator {
   const MarriageDecorator();
 
   /// Draws the decorator at the specified position
-  void paint(Canvas canvas, Offset start, Offset end,
-      {double strokeWidth = 1.0});
+  void paint(
+    Canvas canvas,
+    Offset start,
+    Offset end, {
+    double strokeWidth = 1.0,
+  });
 }
 
 /// A decorator that draws a diagonal line through a marriage line to indicate divorce
@@ -148,14 +149,15 @@ class DivorceDecorator extends MarriageDecorator {
   /// The length of the perpendicular line for divorce indicator
   final double slashLength;
 
-  const DivorceDecorator({
-    this.color = Colors.red,
-    this.slashLength = 10.0,
-  });
+  const DivorceDecorator({this.color = Colors.red, this.slashLength = 10.0});
 
   @override
-  void paint(Canvas canvas, Offset start, Offset end,
-      {double strokeWidth = 1.0}) {
+  void paint(
+    Canvas canvas,
+    Offset start,
+    Offset end, {
+    double strokeWidth = 1.0,
+  }) {
     // Calculate midpoint of the marriage line
     final Offset midpoint = Offset(
       (start.dx + end.dx) / 2,

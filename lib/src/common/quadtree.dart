@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
-import 'package:org_chart/src/common/node.dart';
-import 'package:org_chart/src/common/quadtree_constants.dart';
+import 'package:dgramz/src/common/node.dart';
+import 'package:dgramz/src/common/quadtree_constants.dart';
 
 /// A spatial data structure for efficient 2D range queries and collision detection
 ///
@@ -32,12 +32,12 @@ class QuadTree<E> {
   ///
   /// [level] - The depth of this quadrant (0 = root)
   /// [bounds] - The rectangular boundary of this quadrant
-  QuadTree({
-    required this.level,
-    required this.bounds,
-  })  : assert(level >= 0, 'Level must be non-negative'),
-        assert(bounds.width > 0 && bounds.height > 0,
-            'Bounds must have positive dimensions') {
+  QuadTree({required this.level, required this.bounds})
+    : assert(level >= 0, 'Level must be non-negative'),
+      assert(
+        bounds.width > 0 && bounds.height > 0,
+        'Bounds must have positive dimensions',
+      ) {
     _nodes = <Node<E>>[];
   }
 
@@ -74,13 +74,11 @@ class QuadTree<E> {
       return false;
     }
 
-    if (isLeaf) {
-      final removed = _nodes!.remove(node);
-      if (removed) {
-        _totalNodeCount--;
-      }
-      return removed;
+    if (_nodes!.remove(node)) {
+      _totalNodeCount--;
+      return true;
     }
+    if (isLeaf) return false;
 
     // Try to remove from child quadrants
     for (final child in _children!) {
@@ -223,8 +221,12 @@ class QuadTree<E> {
     );
     _children![3] = QuadTree<E>(
       level: level + 1,
-      bounds:
-          Rect.fromLTWH(x + halfWidth, y + halfHeight, halfWidth, halfHeight),
+      bounds: Rect.fromLTWH(
+        x + halfWidth,
+        y + halfHeight,
+        halfWidth,
+        halfHeight,
+      ),
     );
 
     // Redistribute existing nodes to children
@@ -240,14 +242,19 @@ class QuadTree<E> {
 
   /// Attempts to insert a node into a child quadrant
   bool _insertIntoChild(Node<E> node) {
+    final rect = _getNodeRect(node);
     for (final child in _children!) {
-      if (child != null && child._isNodeInBounds(node)) {
-        if (child.insert(node)) {
-          return true;
-        }
+      if (child != null &&
+          child.bounds.left <= rect.left &&
+          child.bounds.top <= rect.top &&
+          child.bounds.right >= rect.right &&
+          child.bounds.bottom >= rect.bottom) {
+        return child.insert(node);
       }
     }
-    return false;
+    // A spanning rectangle belongs to this quadrant, never an arbitrary child.
+    _nodes!.add(node);
+    return true;
   }
 
   /// Attempts to merge child quadrants if node count is below threshold
@@ -255,7 +262,7 @@ class QuadTree<E> {
     if (isLeaf || _children == null) return;
 
     // Count total nodes in children
-    int totalNodesInChildren = 0;
+    int totalNodesInChildren = _nodes!.length;
     for (final child in _children!) {
       if (child != null) {
         totalNodesInChildren += child._totalNodeCount;
@@ -264,8 +271,6 @@ class QuadTree<E> {
 
     // If total nodes is small enough, merge children
     if (totalNodesInChildren <= QuadTreeConstants.maxNodesPerQuadrant) {
-      _nodes = <Node<E>>[];
-
       for (final child in _children!) {
         if (child != null) {
           child._collectAllNodes(_nodes!);
@@ -278,11 +283,8 @@ class QuadTree<E> {
 
   /// Collects all nodes from this quadrant and its children
   void _collectAllNodes(List<Node<E>> results) {
-    if (isLeaf && _nodes != null) {
-      results.addAll(_nodes!);
-      return;
-    }
-
+    results.addAll(_nodes!);
+    if (isLeaf) return;
     for (final child in _children!) {
       child?._collectAllNodes(results);
     }
@@ -296,7 +298,7 @@ class QuadTree<E> {
     // Check if this quadrant intersects with the search circle
     if (!_intersectsCircle(center, radiusSquared)) return;
 
-    if (isLeaf && _nodes != null) {
+    if (_nodes != null) {
       for (final node in _nodes!) {
         final Offset nodeCenter =
             node.position + Offset(node.size.width / 2, node.size.height / 2);
@@ -306,31 +308,26 @@ class QuadTree<E> {
           results.add(node);
         }
       }
-      return;
     }
-
+    if (isLeaf) return;
     // Recurse into children
     for (final child in _children!) {
       child?._collectNodesInRange(center, radiusSquared, results);
     }
   }
 
-  void _collectNodesInBounds(
-    Rect queryBounds,
-    List<Node<E>> results,
-  ) {
+  void _collectNodesInBounds(Rect queryBounds, List<Node<E>> results) {
     if (!bounds.overlaps(queryBounds)) return;
 
-    if (isLeaf && _nodes != null) {
+    if (_nodes != null) {
       for (final node in _nodes!) {
         final nodeRect = _getNodeRect(node);
         if (queryBounds.overlaps(nodeRect)) {
           results.add(node);
         }
       }
-      return;
     }
-
+    if (isLeaf) return;
     for (final child in _children!) {
       child?._collectNodesInBounds(queryBounds, results);
     }
@@ -383,9 +380,9 @@ void _collectStats<E>(QuadTree<E> tree, _StatsCollector stats) {
     stats.maxDepth = tree.level;
   }
 
+  stats.nodeCount += tree._nodes?.length ?? 0;
   if (tree.isLeaf) {
     stats.leafCount++;
-    stats.nodeCount += tree._nodes?.length ?? 0;
     return;
   }
 

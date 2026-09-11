@@ -1,15 +1,17 @@
+import '../diagram/view/scene_coordinates.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
-import 'package:org_chart/src/base/base_controller.dart';
-import 'package:org_chart/src/base/collision_avoidance.dart';
-import 'package:org_chart/src/common/node.dart';
+import 'package:dgramz/src/base/base_controller.dart';
+import 'package:dgramz/src/base/collision_avoidance.dart';
+import 'package:dgramz/src/common/node.dart';
 
 class GraphLayout<E> extends MultiChildRenderObjectWidget {
   final BaseGraphController<E> controller;
   final AnimationController animationController;
   final Curve curve;
   final TextDirection textDirection;
+  final Rect? paintBounds;
 
   const GraphLayout({
     super.key,
@@ -17,6 +19,7 @@ class GraphLayout<E> extends MultiChildRenderObjectWidget {
     required this.animationController,
     required this.curve,
     required this.textDirection,
+    this.paintBounds,
     required super.children,
   });
 
@@ -27,6 +30,7 @@ class GraphLayout<E> extends MultiChildRenderObjectWidget {
       animationController: animationController,
       curve: curve,
       textDirection: textDirection,
+      paintBounds: paintBounds,
     );
   }
 
@@ -39,7 +43,8 @@ class GraphLayout<E> extends MultiChildRenderObjectWidget {
       ..controller = controller
       ..animationController = animationController
       ..curve = curve
-      ..textDirection = textDirection;
+      ..textDirection = textDirection
+      ..paintBounds = paintBounds;
     if (controller.isLayoutRequested) {
       renderObject.markNeedsLayout();
     }
@@ -98,11 +103,15 @@ class RenderGraphLayout<E> extends RenderBox
   AnimationController _animationController;
   Curve _curve;
   TextDirection _textDirection;
+  Rect? _paintBounds;
 
   final Map<Node<E>, Offset> _startPositions = {};
   bool _isAnimating = false;
+  bool _animationPending = false;
   bool _deferredExplicitLayout = false;
   bool _deferredCollision = false;
+  final Set<String> _sizeChangedIds = {};
+  Object? _presentedLayout;
   bool _hasLaidOut = false;
 
   RenderGraphLayout({
@@ -110,17 +119,26 @@ class RenderGraphLayout<E> extends RenderBox
     required AnimationController animationController,
     required Curve curve,
     required TextDirection textDirection,
-  })  : _controller = controller,
-        _animationController = animationController,
-        _curve = curve,
-        _textDirection = textDirection {
-    _animationController.addListener(_handleAnimationTick);
+    Rect? paintBounds,
+  }) : _controller = controller,
+       _animationController = animationController,
+       _curve = curve,
+       _textDirection = textDirection,
+       _paintBounds = paintBounds;
+
+  set paintBounds(Rect? value) {
+    if (_paintBounds == value) return;
+    _paintBounds = value;
+    markNeedsLayout();
   }
 
   BaseGraphController<E> get controller => _controller;
   set controller(BaseGraphController<E> value) {
     if (_controller == value) return;
     _controller = value;
+    _animationPending = false;
+    _startPositions.clear();
+    _sizeChangedIds.clear();
     _hasLaidOut = false;
     markNeedsLayout();
   }
@@ -157,6 +175,7 @@ class RenderGraphLayout<E> extends RenderBox
 
   @override
   void detach() {
+    _animationPending = false;
     _animationController.removeListener(_handleAnimationTick);
     super.detach();
   }
@@ -172,6 +191,7 @@ class RenderGraphLayout<E> extends RenderBox
     final BoxConstraints childConstraints = constraints.loosen();
     bool sizeChanged = false;
     bool sizeChangeCollisionRequested = false;
+    bool significantSizeChange = false;
 
     RenderBox? child = firstChild;
     while (child != null) {
@@ -185,10 +205,13 @@ class RenderGraphLayout<E> extends RenderBox
         if (previousSize != child.size) {
           sizeChanged = true;
         }
-        if (controller.sizeChangeAction ==
-                SizeChangeAction.collisionAvoidance &&
-            _isSizeChangeSignificant(previousSize, child.size)) {
-          sizeChangeCollisionRequested = true;
+        if (_isSizeChangeSignificant(previousSize, child.size)) {
+          significantSizeChange = true;
+          if (controller.sizeChangeAction ==
+              SizeChangeAction.collisionAvoidance) {
+            sizeChangeCollisionRequested = true;
+            _sizeChangedIds.add(controller.idProvider(node.data));
+          }
         }
       }
       child = parentData.nextSibling;
@@ -197,7 +220,10 @@ class RenderGraphLayout<E> extends RenderBox
     final bool explicitLayoutRequested = controller.isLayoutRequested;
     final bool isDragging = _isAnyNodeDragging();
     final bool hasPendingLayout =
-        explicitLayoutRequested || _deferredExplicitLayout;
+        explicitLayoutRequested ||
+        _deferredExplicitLayout ||
+        (significantSizeChange &&
+            controller.sizeChangeAction == SizeChangeAction.relayout);
     final bool hasPendingCollision =
         sizeChangeCollisionRequested || _deferredCollision;
 
@@ -212,7 +238,11 @@ class RenderGraphLayout<E> extends RenderBox
           controller.consumeLayoutRequest();
         }
         _deferredExplicitLayout = false;
-        controller.performLayout();
+        controller.performLayout(
+          preservePinned:
+              !explicitLayoutRequested &&
+              controller.preserveManualPositionsOnSizeChange,
+        );
         layoutPerformed = true;
       }
     }
@@ -225,14 +255,16 @@ class RenderGraphLayout<E> extends RenderBox
         _deferredCollision = false;
         final Set<String> pinnedIds =
             controller.preserveManualPositionsOnSizeChange
-                ? controller.manualPositionIds
-                : <String>{};
+            ? controller.manualPositionIds
+            : <String>{};
         collisionPerformed = CollisionAvoidance.resolveGlobal(
-          nodes: controller.nodes,
+          nodes: controller.visibleNodes,
           idProvider: controller.idProvider,
           pinnedIds: pinnedIds,
+          affectedIds: _sizeChangedIds,
           settings: controller.collisionSettings,
         );
+        _sizeChangedIds.clear();
       } else {
         _deferredCollision = false;
       }
@@ -242,27 +274,32 @@ class RenderGraphLayout<E> extends RenderBox
       controller.onLayoutComplete();
     }
 
-    final Size contentSize = _calculateContentSize();
-    controller.updateContentSize(contentSize);
-    size = constraints.constrain(contentSize);
+    final bounds = _calculateContentBounds();
+    controller.updateContentBounds(bounds);
+    size = constraints.constrain(bounds.size);
 
     if (layoutPerformed) {
       final bool shouldCenter = controller.consumeCenterAfterLayout();
       if (shouldCenter) {
         SchedulerBinding.instance.addPostFrameCallback((_) {
-          controller.centerGraph?.call();
+          controller.centerGraph();
         });
       }
     }
 
     _syncParentOffsets();
     if (_hasLaidOut) {
-      _maybeStartAnimation(layoutPerformed || collisionPerformed);
+      _maybeStartAnimation(
+        layoutPerformed ||
+            collisionPerformed ||
+            !identical(_presentedLayout, controller.lastLayout),
+      );
     } else {
       _isAnimating = false;
       _animationController.stop();
     }
     _applyRenderPositions();
+    _presentedLayout = controller.lastLayout;
     _hasLaidOut = true;
   }
 
@@ -281,29 +318,35 @@ class RenderGraphLayout<E> extends RenderBox
 
   bool _isSizeChangeSignificant(Size previous, Size current) {
     if (previous == current) return false;
-    final double threshold =
-        controller.sizeChangeThreshold < 0 ? 0 : controller.sizeChangeThreshold;
+    final double threshold = controller.sizeChangeThreshold < 0
+        ? 0
+        : controller.sizeChangeThreshold;
     final double widthDelta = (previous.width - current.width).abs();
     final double heightDelta = (previous.height - current.height).abs();
     return widthDelta > threshold || heightDelta > threshold;
   }
 
-  Size _calculateContentSize() {
-    double maxX = 0;
-    double maxY = 0;
-    RenderBox? child = firstChild;
-    while (child != null) {
-      final GraphLayoutParentData<E> parentData =
-          child.parentData! as GraphLayoutParentData<E>;
-      final Node<E>? node = parentData.node;
-      if (node != null) {
-        maxX = mathMax(maxX, node.position.dx + node.size.width);
-        maxY = mathMax(maxY, node.position.dy + node.size.height);
-      }
-      child = parentData.nextSibling;
+  Rect _calculateContentBounds() {
+    var bounds = _paintBounds?.expandToInclude(Rect.zero) ?? Rect.zero;
+    for (final node in controller.visibleNodes) {
+      bounds = bounds.expandToInclude(node.position & node.size);
+      bounds = bounds.expandToInclude(node.renderPosition & node.size);
     }
-    return Size(maxX, maxY);
+    for (final group in controller.lastLayout?.groupBounds.values ?? <Rect>[]) {
+      bounds = bounds.expandToInclude(group);
+    }
+    return Rect.fromLTRB(
+      bounds.left,
+      bounds.top,
+      bounds.right + controller.layoutPadding,
+      bounds.bottom + controller.layoutPadding,
+    );
   }
+
+  Offset _paintOffset(Node<E> node) => SceneCoordinates(
+    controller.contentBounds,
+    _textDirection,
+  ).rectToCanvas(node.renderPosition & node.size).topLeft;
 
   void _syncParentOffsets() {
     RenderBox? child = firstChild;
@@ -321,49 +364,40 @@ class RenderGraphLayout<E> extends RenderBox
   void _maybeStartAnimation(bool layoutUpdated) {
     if (!layoutUpdated) return;
 
-    bool positionsChanged = false;
-    RenderBox? child = firstChild;
-    while (child != null) {
-      final GraphLayoutParentData<E> parentData =
-          child.parentData! as GraphLayoutParentData<E>;
-      final Node<E>? node = parentData.node;
-      if (node != null && !parentData.isBeingDragged) {
-        if (node.renderPosition != node.position) {
-          positionsChanged = true;
-          break;
-        }
-      }
-      child = parentData.nextSibling;
-    }
+    final positionsChanged = controller.visibleNodes.any(
+      (node) =>
+          controller.idProvider(node.data) != controller.draggedNodeId &&
+          node.renderPosition != node.position,
+    );
 
     if (!positionsChanged) {
+      _animationPending = false;
       _isAnimating = false;
       _animationController.stop();
       return;
     }
 
-    _startPositions.clear();
-    child = firstChild;
-    while (child != null) {
-      final GraphLayoutParentData<E> parentData =
-          child.parentData! as GraphLayoutParentData<E>;
-      final Node<E>? node = parentData.node;
-      if (node != null) {
-        _startPositions[node] = node.renderPosition;
-      }
-      child = parentData.nextSibling;
-    }
+    _startPositions
+      ..clear()
+      ..addEntries(
+        controller.visibleNodes.map(
+          (node) => MapEntry(node, node.renderPosition),
+        ),
+      );
 
     _isAnimating = _animationController.duration != Duration.zero;
     if (_isAnimating) {
-      _animationController.forward(from: 0.0);
-    } else {
-      _animationController.value = 1.0;
+      _animationPending = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!attached || !_animationPending) return;
+        _animationPending = false;
+        _animationController.forward(from: 0.0);
+      });
     }
   }
 
   void _handleAnimationTick() {
-    if (!_isAnimating) {
+    if (!_isAnimating || _animationPending) {
       return;
     }
     _applyRenderPositions();
@@ -374,23 +408,18 @@ class RenderGraphLayout<E> extends RenderBox
   }
 
   void _applyRenderPositions() {
-    final double t = _curve.transform(_animationController.value);
-    RenderBox? child = firstChild;
-    while (child != null) {
-      final GraphLayoutParentData<E> parentData =
-          child.parentData! as GraphLayoutParentData<E>;
-      final Node<E>? node = parentData.node;
-      if (node != null) {
-        if (parentData.isBeingDragged) {
-          node.renderPosition = node.position;
-        } else if (_isAnimating) {
-          final Offset start = _startPositions[node] ?? node.renderPosition;
-          node.renderPosition = Offset.lerp(start, node.position, t)!;
-        } else {
-          node.renderPosition = node.position;
-        }
+    final double t = _animationPending
+        ? 0
+        : _curve.transform(_animationController.value);
+    for (final node in controller.visibleNodes) {
+      if (controller.idProvider(node.data) == controller.draggedNodeId) {
+        node.renderPosition = node.position;
+      } else if (_isAnimating) {
+        final start = _startPositions[node] ?? node.renderPosition;
+        node.renderPosition = Offset.lerp(start, node.position, t)!;
+      } else {
+        node.renderPosition = node.position;
       }
-      child = parentData.nextSibling;
     }
   }
 
@@ -403,17 +432,19 @@ class RenderGraphLayout<E> extends RenderBox
       final Node<E>? node = parentData.node;
       Offset childOffset = parentData.offset;
       if (node != null) {
-        childOffset = node.renderPosition;
-        if (_textDirection == TextDirection.rtl) {
-          childOffset = Offset(
-            size.width - childOffset.dx - node.size.width,
-            childOffset.dy,
-          );
-        }
+        childOffset = _paintOffset(node);
       }
       context.paintChild(child, offset + childOffset);
       child = parentData.nextSibling;
     }
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    final data = child.parentData! as GraphLayoutParentData<E>;
+    final node = data.node;
+    final offset = node == null ? data.offset : _paintOffset(node);
+    transform.translateByDouble(offset.dx, offset.dy, 0, 1);
   }
 
   @override
@@ -425,13 +456,7 @@ class RenderGraphLayout<E> extends RenderBox
       final Node<E>? node = parentData.node;
       Offset childOffset = parentData.offset;
       if (node != null) {
-        childOffset = node.renderPosition;
-        if (_textDirection == TextDirection.rtl) {
-          childOffset = Offset(
-            size.width - childOffset.dx - node.size.width,
-            childOffset.dy,
-          );
-        }
+        childOffset = _paintOffset(node);
       }
 
       final bool isHit = result.addWithPaintOffset(

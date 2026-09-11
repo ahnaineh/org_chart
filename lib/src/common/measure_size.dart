@@ -6,11 +6,7 @@ typedef OnWidgetSizeChange = void Function(Size size);
 class MeasureSize extends SingleChildRenderObjectWidget {
   final OnWidgetSizeChange onChange;
 
-  const MeasureSize({
-    super.key,
-    required this.onChange,
-    required super.child,
-  });
+  const MeasureSize({super.key, required this.onChange, required super.child});
 
   @override
   RenderObject createRenderObject(BuildContext context) {
@@ -19,7 +15,9 @@ class MeasureSize extends SingleChildRenderObjectWidget {
 
   @override
   void updateRenderObject(
-      BuildContext context, covariant RenderMeasureSize renderObject) {
+    BuildContext context,
+    covariant RenderMeasureSize renderObject,
+  ) {
     renderObject.onChange = onChange;
   }
 }

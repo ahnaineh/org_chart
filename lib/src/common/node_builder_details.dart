@@ -1,6 +1,8 @@
 /// Contains all necessary properties that are passed to the node builder function
 /// to customize the appearance and behavior of each node in the graph.
 class NodeBuilderDetails<T> {
+  final bool isSelected;
+
   /// The data item associated with this node
   final T item;
 
@@ -24,6 +26,7 @@ class NodeBuilderDetails<T> {
 
   /// Creates a details object with all required node properties
   const NodeBuilderDetails({
+    this.isSelected = false,
     required this.item,
     required this.level,
     required this.hideNodes,
@@ -34,6 +37,7 @@ class NodeBuilderDetails<T> {
 
   /// Creates a copy of this object with the specified fields replaced
   NodeBuilderDetails<T> copyWith({
+    bool? isSelected,
     T? item,
     int? level,
     void Function({bool? hide, bool center})? hideNodes,
@@ -42,6 +46,7 @@ class NodeBuilderDetails<T> {
     bool? isOverlapped,
   }) {
     return NodeBuilderDetails<T>(
+      isSelected: isSelected ?? this.isSelected,
       item: item ?? this.item,
       level: level ?? this.level,
       hideNodes: hideNodes ?? this.hideNodes,

@@ -8,6 +8,9 @@ class Node<E> {
   /// The measured size of the node widget
   Size size;
 
+  /// Optional explicit size selected by a resize tool; null uses intrinsic sizing.
+  Size? requestedSize;
+
   /// The animated position used for rendering and edge calculations
   Offset renderPosition;
 
@@ -22,6 +25,7 @@ class Node<E> {
     required this.data,
     this.position = Offset.zero,
     this.size = Size.zero,
+    this.requestedSize,
     this.renderPosition = Offset.zero,
     this.hideNodes = false,
   });
