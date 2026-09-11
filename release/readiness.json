@@ -1,0 +1,11 @@
+{
+  "package": "dgramz",
+  "requirements": {
+    "scene_coordinates": {"complete": false, "evidence": []},
+    "crowded_geometry": {"complete": false, "evidence": []},
+    "background_geometry": {"complete": false, "evidence": []},
+    "interactive_performance": {"complete": false, "evidence": []},
+    "gallery_and_extensions": {"complete": false, "evidence": []},
+    "release_validation": {"complete": false, "evidence": []}
+  }
+}

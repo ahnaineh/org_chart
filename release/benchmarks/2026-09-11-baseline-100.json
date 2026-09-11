@@ -1,0 +1,55 @@
+{
+  "fixture": "variable-size-ternary-with-cross-links-v1",
+  "nodes": 100,
+  "edges": 108,
+  "environment": {
+    "os": "linux",
+    "osVersion": "Linux 7.0.0-31-generic #31-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 04:26:38 UTC 2026",
+    "dart": "3.11.4 (stable) (Tue Mar 24 01:02:20 2026 -0700) on \"linux_x64\"",
+    "processors": 16
+  },
+  "layoutUs": {
+    "median": 4220,
+    "p95": 9513
+  },
+  "routingUs": {
+    "median": 12813291,
+    "p95": 12925313
+  },
+  "encodingUs": {
+    "median": 22485,
+    "p95": 43459
+  },
+  "requestBytes": 334508,
+  "unavoidedRoutes": 20,
+  "peakProcessRssBytes": 329764864,
+  "samples": [
+    {
+      "layoutUs": 6749,
+      "routingUs": 12297380,
+      "encodingUs": 43459
+    },
+    {
+      "layoutUs": 9513,
+      "routingUs": 12925313,
+      "encodingUs": 35784
+    },
+    {
+      "layoutUs": 4220,
+      "routingUs": 12890798,
+      "encodingUs": 18091
+    },
+    {
+      "layoutUs": 3825,
+      "routingUs": 12813291,
+      "encodingUs": 22485
+    },
+    {
+      "layoutUs": 2812,
+      "routingUs": 12178148,
+      "encodingUs": 15768
+    }
+  ],
+  "scope": "Headless geometry and JSON transport; excludes widget measurement, panning, GPU frames, browser heap, and worker startup."
+}
+}

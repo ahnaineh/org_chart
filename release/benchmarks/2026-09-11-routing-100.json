@@ -1,0 +1,55 @@
+{
+  "fixture": "variable-size-ternary-with-cross-links-v1",
+  "nodes": 100,
+  "edges": 108,
+  "environment": {
+    "os": "linux",
+    "osVersion": "Linux 7.0.0-31-generic #31-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 04:26:38 UTC 2026",
+    "dart": "3.11.4 (stable) (Tue Mar 24 01:02:20 2026 -0700) on \"linux_x64\"",
+    "processors": 16
+  },
+  "layoutUs": {
+    "median": 3966,
+    "p95": 10940
+  },
+  "routingUs": {
+    "median": 812954,
+    "p95": 1341593
+  },
+  "encodingUs": {
+    "median": 1731,
+    "p95": 33122
+  },
+  "requestBytes": 36853,
+  "unavoidedRoutes": 0,
+  "unavoidedEdgeIds": [],
+  "peakProcessRssBytes": 339763200,
+  "samples": [
+    {
+      "layoutUs": 10940,
+      "routingUs": 1341593,
+      "encodingUs": 33122
+    },
+    {
+      "layoutUs": 10167,
+      "routingUs": 872112,
+      "encodingUs": 4202
+    },
+    {
+      "layoutUs": 3966,
+      "routingUs": 806741,
+      "encodingUs": 1731
+    },
+    {
+      "layoutUs": 2692,
+      "routingUs": 812954,
+      "encodingUs": 1519
+    },
+    {
+      "layoutUs": 2724,
+      "routingUs": 790746,
+      "encodingUs": 1559
+    }
+  ],
+  "scope": "Headless geometry and JSON transport; excludes widget measurement, panning, GPU frames, browser heap, and worker startup."
+}

@@ -1,0 +1,35 @@
+{
+  "fixture": "variable-size-ternary-with-cross-links-v1",
+  "nodes": 250,
+  "edges": 272,
+  "environment": {
+    "os": "linux",
+    "osVersion": "Linux 7.0.0-31-generic #31-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 04:26:38 UTC 2026",
+    "dart": "3.11.4 (stable) (Tue Mar 24 01:02:20 2026 -0700) on \"linux_x64\"",
+    "processors": 16
+  },
+  "layoutUs": {
+    "median": 15965,
+    "p95": 15965
+  },
+  "routingUs": {
+    "median": 5761975,
+    "p95": 5761975
+  },
+  "encodingUs": {
+    "median": 27260,
+    "p95": 27260
+  },
+  "requestBytes": 92931,
+  "unavoidedRoutes": 0,
+  "unavoidedEdgeIds": [],
+  "peakProcessRssBytes": 322203648,
+  "samples": [
+    {
+      "layoutUs": 15965,
+      "routingUs": 5761975,
+      "encodingUs": 27260
+    }
+  ],
+  "scope": "Headless geometry and JSON transport; excludes widget measurement, panning, GPU frames, browser heap, and worker startup."
+}
