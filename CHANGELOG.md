@@ -1,3 +1,79 @@
+# Changelog
+
+## Dgramz 0.1.0-alpha.1 — unreleased
+
+This is the first release preparation under the new package name `dgramz`.
+The public import is `package:dgramz/dgramz.dart`. It is not published yet.
+
+- Migrate the package, examples, worker asset URLs, and documentation to Dgramz.
+- Add cancellable background routing for built-in strategies with compiled-worker
+  parity checks and shared obstacle payloads.
+- Bound routing searches locally, index congestion geometry, and preserve feasible
+  paths when congestion optimization exhausts its budget.
+- Add shared JSON scene fixtures across all gallery examples.
+- Update the documentation framework and theme; embed tested extension recipes.
+- Require completion evidence before hosting or publication workflows can run.
+
+The following entries describe work inherited from the org_chart alpha migration.
+Historical version numbers below refer to the former package.
+
+## Unreleased diagram-engine completion
+
+- Add canonical gap/bridge crossing presentation shared by strokes, motion and picking.
+- Route shared bundles through nested container portals with a preserved common stem.
+- Add bounded placement/routing feedback with explicit conflicts and pin preservation.
+- Add reflected placement, facing automatic ports, and reversed shared branches.
+- Fix unmeasured-node clipboard copying and alignment/grid snapping interactions.
+- Add generic layout extension contracts, a compiled custom worker example and CI smoke check.
+- Expose crossing, reverse-flow and coordinated-layout controls in the shared example.
+
+## [6.1.0-alpha.1]
+
+- Integrated browser layout worker with compiled/native parity fixtures.
+- Shared joint label/routing optimization and viewport culling across scene layers.
+- Clearance-driven shared stems, parent-directed collapse/expand transitions,
+  and undoable subtree-only arrangement with fixed outside nodes.
+
+- Added bounded scene route refinement, subdivision-invariant route quality metrics, reserved annotation obstacles for ordinary and bundled links, and authored waypoints.
+- Added bounded long-edge normalization, best-sweep crossing selection with inversion counting, and composable pin/alignment/ordering constraints.
+- Added nested groups, bottom-up compound placement, collapsed-group projection, group movement and explicit group-boundary attachments.
+- Added multi-node dragging/snapping, named-port handles, edge reconnection and waypoint handles through common transactional tools.
+- Added versioned document archives with validated, undoable restoration and configurable application-data codecs.
+- Added bounded asynchronous layout scheduling with stale-result rejection and optional viewport node culling that preserves full-scene geometry and export.
+- Added a compound playground preset and interaction, persistence, narrow-channel and 500-node acceptance fixtures.
+
+- Merged organization and process into DiagramController/Diagram; removed organization-only widget/controller APIs. Parent imports produce ordinary editable edges. Tree validation lives in TreeLayout.
+- Added general indexed parent/child queries, cycle-safe reachability and graph deletion policies with atomic undo.
+
+- Independent organization links support automatic split ports; explicit shared stems remain an option.
+- Geometric port ordering and validated coordinated approach channels for centered links.
+
+- Breaking API: `dgramz.dart` is the main Flutter entry point; removed compatibility aliases and geometry-generating painter utilities.
+- Immutable documents, atomic nested command transactions, rollback and gesture undo.
+- Replaceable selection/move/resize/connect tools, scene previews and overridable keyboard actions.
+- Declarative graph/tree/family relationship adapters with validated port and route dependencies, resolved by one geometry pipeline.
+- Shared stroke junctions now use explicit ownership, so coincident unrelated routes do not alter corner composition.
+
+- One concrete Diagram surface, shared stroke renderer, uniform label anchors, and configurable routing across all presets.
+- Separate history and view capabilities; unified playground replaces separate example applications.
+- Constrained endpoint routing in narrow gaps, unified loop detours, and adaptive relationship bus clearance.
+- Node-aware measured label placement and junction-preserving rounded family strokes.
+- Restored the shared customization drawer for appearance, spacing, viewer interactions, keyboard, zoom and exports.
+- Size changes now resolve affected collisions without global reflow and preserve manual positions by default. Shared-to-child corners round consistently.
+- Shared stroke plans split interior stem junctions before rounding both bus ends; labels consume the same materialized paths as painting.
+### Diagram engine migration
+- Immutable indexed graph revisions and independently testable layout/routing contracts.
+- General directed diagrams: multiple parents, cycles, loops, parallel edges and flat groups.
+- Tree, layered, circular, genogram and compound layout strategies.
+- Shared node measurement, animation, selection, drag/resize, labels and viewer lifecycle.
+- Validated topology operations and bounded undo/redo history, including gesture transactions.
+- Orthogonal obstacle routing and named ports, alongside straight routing.
+- Diagram Studio example and graph/geometry/lifecycle regression coverage.
+- Corrected deletion indexes, wide-parent extents, quadtree boundary queries,
+  ancestry-cycle handling, missing-relative layout and spouse normalization.
+- Removed controller mixins and duplicated chart widget implementations.
+- See MIGRATION.md for API and behavior changes, requirements and alpha version ordering.
+
 ## [6.0.0-beta.1]
 
 ### Added

@@ -1,28 +1,51 @@
-name: Deploy to GitHub Pages
+name: Publish Dgramz documentation
 
+# Documentation remains locally previewable while release work is incomplete.
 on:
-  push:
-    branches: [main, edges]
+  workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
+
+concurrency:
+  group: dgramz-pages
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v3
+      - uses: actions/checkout@v4
+      - name: Require completed pre-hosting work
+        run: python3 tool/check_release_readiness.py
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - name: Install dependencies
-        run: cd doc && npm ci
-      - name: Build website
-        run: cd doc && npm run build
-      - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v3
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: doc/package-lock.json
+      - run: npm ci
+        working-directory: doc
+      - run: npm run typecheck
+        working-directory: doc
+      - uses: subosito/flutter-action@v2
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./doc/build
+          flutter-version: '3.41.6'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart tool/build_site.dart
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: doc/build
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

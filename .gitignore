@@ -29,3 +29,10 @@ build/
 .venv/
 env/
 test.py
+
+# Reproducible worker build intermediates
+assets/*.deps
+assets/*.map
+
+# Local development linkage to the separately maintained viewer
+**/pubspec_overrides.yaml

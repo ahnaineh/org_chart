@@ -5,3 +5,31 @@ old/
 test.py
 env/
 build/
+.dart_tool/
+.git/
+.github/
+.agents/
+.codex/
+.claude/
+doc/
+**/node_modules/
+CODEBASE_REVIEW_*.md
+
+assets/*.deps
+assets/*.map
+
+**/pubspec_overrides.yaml
+
+# Internal execution notes; public guidance lives in README/MIGRATION/ARCHITECTURE.
+WORK_PROGRAM.md
+VIEWER_REDESIGN_PROGRAM.md
+VIEWER_INTEGRATION.md
+IMPLEMENTATION_STATUS.md
+RELEASE_READINESS.md
+
+PRE_HOSTING_WORK.md
+
+release/
+
+# Historical preview media is not part of the runtime package.
+Sequence 01_5.gif

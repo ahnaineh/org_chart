@@ -1,0 +1,45 @@
+name: Validate diagrams
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.6'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter pub get
+        working-directory: example
+      - run: dart format --output=none --set-exit-if-changed lib test example/lib example/test
+      - run: dart tool/build_worker.dart
+      - run: git diff --exit-code -- assets/diagram_worker.js
+      - run: dart compile js -O2 example/tool/custom_layout_worker.dart -o /tmp/custom_diagram_worker.js
+      - run: node tool/check_custom_worker.cjs /tmp/custom_diagram_worker.js
+      - run: flutter analyze --no-pub
+      - run: dart tool/check_doc_examples.dart
+      - run: flutter test --no-pub
+      - run: flutter test --no-pub
+        working-directory: example
+      - run: flutter build web --release
+        working-directory: example
+
+  documentation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: doc/package-lock.json
+      - run: npm ci
+        working-directory: doc
+      - run: npm run typecheck
+        working-directory: doc
+      - run: npm run build
+        working-directory: doc
