@@ -1,50 +1,29 @@
 ---
 id: 01-overview
-title: Genogram Overview
-sidebar_label: Overview
-sidebar_position: 1
+title: Family relationship model
 ---
 
-# Genogram Overview
+# Family relationship model
 
-Visualize complex family relationships with multi-generational trees and relationship indicators.
+`GenogramController` adapts parent and partner references from application data.
+`Genogram` is a convenience preset over the shared `Diagram` surface; it supplies
+`GenogramRelationships` rather than a separate drawing engine.
 
-## Core Concepts
+The model provides two optional parent references per person, multiple partner
+references, deduplicated partner unions, and acyclic ancestry. One-sided partner
+references are normalized. Self-partnership and cyclic ancestry are rejected.
+References to people outside the supplied dataset are omitted by the current
+adapter; validate completeness in your application if missing relatives are errors.
 
-- **Two Parents**: Each node can have a father and mother
-- **Multiple Spouses**: Support for multiple marriages
-- **Gender-Based Layout**: Automatic positioning based on gender
-- **Relationship Lines**: Visual indicators for marriages, divorces
-- **Multi-Generation**: Automatic generation-based positioning
+A partner union can supply one shared connection that branches to children.
+Union geometry, child terminals, rounding, labels, and interaction are resolved
+by the common relationship and rendering pipeline.
 
-## Architecture
+The current controller requires a `genderProvider` returning an integer. Its
+convenience queries treat `0` as male and `1` as female. This is a legacy adapter
+contract, not a rule for representing gender in your application. Your node
+builder controls symbols and content; the package does not supply a complete
+clinical or genealogy notation standard.
 
-- **Controller**: Manages family data and relationships
-- **Widget**: Renders the family tree visualization
-- **Model**: Your custom family member structures
-
-## Basic Usage
-
-```dart
-Genogram<FamilyMember>(
-  controller: controller,
-  builder: (details) => YourNodeWidget(),
-  edgeConfig: GenogramEdgeConfig(),
-  marriageStatusProvider: (person, spouse) => MarriageStatus.married,
-)
-```
-
-## Use Cases
-
-- Family genealogy and ancestry
-- Medical history tracking
-- Genetic counseling
-- Family therapy and counseling
-- Social work assessments
-- Academic research in genetics
-- Family history documentation
-
-## Next Steps
-
-- [Configure Controller](/docs/4.0.0-genogram/02-controller)
-- [Customize Widget](/docs/4.0.0-genogram/03-widget)
+Start with the [controller example](02-controller.mdx), then configure the
+[family surface](03-widget.mdx).

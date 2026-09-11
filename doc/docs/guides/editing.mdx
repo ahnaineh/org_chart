@@ -1,0 +1,64 @@
+---
+id: editing
+title: Editing, ports, and persistence
+---
+
+# Editing, ports, and persistence
+
+Controller operations maintain history and validation. Tools turn gestures into
+transactions; commands make the same edits available to buttons and shortcuts.
+Escape cancels active gestures. Custom tool lists replace the defaults, so include
+reconnection and waypoint tools if you expose those handles.
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:dgramz/dgramz.dart';
+
+void changeGeometry(DiagramController<String> controller) {
+  controller.commands.execute(CompoundDiagramCommand([
+    const MoveNodeCommand('a', Offset(100, 80)),
+    const ResizeNodeCommand('a', Size(180, 100)),
+  ]));
+  controller.commands.undo();
+}
+
+String saveDocument(DiagramController<String> controller) {
+  final codec = DiagramCodec<String>(
+    idProvider: (item) => item,
+    encodeItem: (item) => item,
+    decodeItem: (json) => json as String,
+  );
+  return codec.encode(controller.archive());
+}
+```
+
+The geometry example requires an existing node `a`. A compound command is one
+undo step. Archives contain document topology and editing state; your item and
+edge-payload codecs handle application data. Decode using the matching codec and
+pass the archive to `restoreArchive`. Keep external file/network persistence in
+the application. Archives are not a concurrent collaboration protocol.
+
+## Ports and connection policy
+
+`DiagramPort` provides a named attachment. Supply matching providers to the
+controller for validation and to `Diagram.ports` for rendering. `showPorts`
+exposes sockets. `ConnectionPolicy` can constrain direction, type compatibility,
+capacity, and cycles. These are optional editor rules, not universal graph rules.
+Use `onConnectionRejected` to explain invalid operations to users.
+
+`editableEdgeId` enables reconnection and waypoint handles. `DiagramEdge.waypoints`
+stores authored scene points; controller/command methods make edits undoable.
+`DiagramEditor` adds edge selection, marquee, clipboard, grouping, and related
+editing actions. Dispose the editor before its controller.
+
+## Groups
+
+`DiagramGroup` has direct members and an optional parent group. Direct membership
+is disjoint and the group hierarchy is acyclic. Group IDs must not collide with
+node IDs. A collapsed group requires `groupDataBuilder` to create proxy data whose
+ID equals the group ID. Use `setGroupCollapsed` to change projection and history
+together. Expanded group boundaries are not automatically impermeable walls;
+configure boundary routing when that is the intended convention.
+
+The [node-editor gallery](../6.0.0-examples/01-live-playground.mdx) demonstrates
+application-defined evaluation on top of these general editing APIs.

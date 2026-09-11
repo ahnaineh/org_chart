@@ -1,50 +1,20 @@
 ---
 id: 01-overview
-title: OrgChart Overview
+title: Organization diagrams
 sidebar_label: Overview
 sidebar_position: 1
 ---
 
-# OrgChart Overview
+An organization diagram is a dataset and layout choice in the general diagram
+engine. It uses the same `DiagramController` and `Diagram` as a process graph.
 
-Visualize hierarchical organizational structures with automatic layout and interactions.
+Choose `TreeLayout` for a forest with at most one parent per node. Choose
+`LayeredLayout` for multiple reporting relationships or cyclic directed graphs.
+The document remains unchanged when switching algorithms.
 
-## Core Concepts
+`TreeRelationships` optionally presents outgoing edges as shared parent stems.
+General graph relationships use independent edges and configurable ports.
+Both use the same routing, labels, tools, history and viewer integration.
 
-- **Single Parent**: Each node has at most one parent
-- **Multiple Children**: Unlimited children per node
-- **Tree Layout**: Automatic positioning
-- **Interactions**: Drag & drop, zoom, pan, collapse
-
-## Architecture
-
-- **Controller**: Manages data and layout
-- **Widget**: Renders the visualization
-- **Model**: Your custom data structures
-
-## Basic Usage
-
-```dart
-OrgChart<T>(
-  controller: controller,
-  builder: (details) => YourNodeWidget(),
-  isDraggable: true,
-  linePaint: Paint(),
-  arrowStyle: SolidGraphArrow(),
-)
-```
-
-## Use Cases
-
-- Company organizational structures
-- Team hierarchies
-- Project breakdown structures
-- Decision trees
-- File system browsers
-- Menu systems
-
-## Next Steps
-
-- [Configure Controller](/docs/3.0.0-orgchart/02-controller)
-- [Customize Widget](/docs/3.0.0-orgchart/03-widget)
-- [View Examples](/docs/6.0.0-examples/01-live-playground)
+Business rules such as allowed reporting relationships belong to the application.
+The core validates IDs and endpoints; algorithms validate their own requirements.

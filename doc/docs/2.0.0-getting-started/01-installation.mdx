@@ -5,145 +5,79 @@ sidebar_label: Installation
 sidebar_position: 1
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
-
 # Installation
 
-## Prerequisites
-
-- Flutter SDK 3.0.0+
-- Dart SDK 2.17.0+
-
-## Add Package
-
-<Tabs>
-  <TabItem value="pubspec" label="pubspec.yaml" default>
+Use Flutter 3.41+ and Dart 3.11+. This diagram alpha is under development;
+use a local checkout until its release is published. The independently maintained
+`custom_interactive_viewer` dependency is published as version 0.2.0.
 
 ```yaml
 dependencies:
-  org_chart: ^5.1.0
+  dgramz:
+    path: /path/to/dgramz
 ```
 
-Then run:
-```bash
-flutter pub get
-```
+Run `flutter pub get`, then import `package:dgramz/dgramz.dart`.
+The selected publishing name is `dgramz`; it has not been published yet.
 
-  </TabItem>
-  <TabItem value="cli" label="CLI">
+## Verify the installation
 
-```bash
-flutter pub add org_chart
-```
-
-  </TabItem>
-  <TabItem value="git" label="From Git">
-
-```yaml
-dependencies:
-  org_chart:
-    git:
-      url: https://github.com/ahnaineh/org_chart.git
-      ref: main
-```
-
-  </TabItem>
-</Tabs>
-
-
-## Verify Installation
-
-<Tabs>
-  <TabItem value="orgchart" label="OrgChart" default>
+Own the controller for the lifetime of the surface. Creating it inside `build`
+would discard editing state on rebuild and leave previous controllers undisposed.
 
 ```dart
 import 'package:flutter/material.dart';
-import 'package:org_chart/org_chart.dart';
+import 'package:dgramz/dgramz.dart';
 
-void main() {
-  runApp(MaterialApp(home: TestChart()));
+void main() => runApp(const MaterialApp(home: Example()));
+
+class Example extends StatefulWidget {
+  const Example({super.key});
+
+  @override
+  State<Example> createState() => _ExampleState();
 }
 
-class TestChart extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final controller = OrgChartController<Map<String, dynamic>>(
-      items: [
-        {'id': '1', 'name': 'CEO', 'parentId': null},
-        {'id': '2', 'name': 'CTO', 'parentId': '1'},
-        {'id': '3', 'name': 'CFO', 'parentId': '1'},
-      ],
-      idProvider: (item) => item['id'],
-      toProvider: (item) => item['parentId'],
-    );
+class _ExampleState extends State<Example> {
+  final controller = DiagramController<String>(
+    items: ['Discover', 'Build', 'Review'],
+    idProvider: (item) => item,
+    edges: const [
+      DiagramEdge(id: 'discover-build', source: 'Discover', target: 'Build'),
+      DiagramEdge(id: 'build-review', source: 'Build', target: 'Review'),
+    ],
+  );
 
-    return Scaffold(
-      appBar: AppBar(title: Text('Org Chart Test')),
-      body: OrgChart<Map<String, dynamic>>(
-        controller: controller,
-        builder: (details) => Card(
-          child: Padding(
-            padding: EdgeInsets.all(16),
-            child: Text(details.item['name']),
-          ),
-        ),
-      ),
-    );
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Diagram<String>(
+      controller: controller,
+      builder: (details) => SizedBox(
+        width: 160,
+        height: 80,
+        child: Card(child: Center(child: Text(details.item))),
+      ),
+    ),
+  );
 }
 ```
 
-  </TabItem>
-  <TabItem value="genogram" label="Genogram">
+## Run the gallery
 
-```dart
-import 'package:flutter/material.dart';
-import 'package:org_chart/org_chart.dart';
+From `example/`, run `flutter pub get` and `flutter run -d chrome`.
+Choose a focused scene: Process, Organization, Family, Crossings, Compound, or
+Node editor. The diagram playground exposes placement, routing, labels, and
+appearance through shared controls. The node editor demonstrates typed sockets
+and application-defined evaluation.
 
-void main() {
-  runApp(MaterialApp(home: TestGenogram()));
-}
+**Fit diagram** adjusts the camera. **Arrange** changes node positions. Marquee
+selects nodes with a drag rectangle; hold Space to temporarily pan instead.
 
-class TestGenogram extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final controller = GenogramController<Map<String, dynamic>>(
-      items: [
-        {'id': '1', 'name': 'John', 'fatherId': null, 'motherId': null, 'spouseIds': ['2'], 'gender': 0},
-        {'id': '2', 'name': 'Jane', 'fatherId': null, 'motherId': null, 'spouseIds': ['1'], 'gender': 1},
-        {'id': '3', 'name': 'Tom', 'fatherId': '1', 'motherId': '2', 'spouseIds': [], 'gender': 0},
-        {'id': '4', 'name': 'Sarah', 'fatherId': '1', 'motherId': '2', 'spouseIds': [], 'gender': 1},
-      ],
-      idProvider: (item) => item['id'],
-      fatherProvider: (item) => item['fatherId'],
-      motherProvider: (item) => item['motherId'],
-      spousesProvider: (item) => item['spouseIds'],
-      genderProvider: (item) => item['gender'],
-    );
-
-    return Scaffold(
-      appBar: AppBar(title: Text('Genogram Test')),
-      body: Genogram<Map<String, dynamic>>(
-        controller: controller,
-        builder: (details) => Container(
-          width: 60,
-          height: 60,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: details.item['gender'] == 0 
-              ? Colors.blue.shade100 
-              : Colors.pink.shade100,
-          ),
-          child: Center(
-            child: Text(details.item['name']),
-          ),
-        ),
-      ),
-    );
-  }
-}
-```
-
-  </TabItem>
-</Tabs>
+Local development overrides can point at a sibling viewer checkout. Remove those
+overrides when checking behavior against the published dependency.

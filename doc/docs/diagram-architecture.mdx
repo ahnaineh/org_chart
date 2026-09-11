@@ -1,0 +1,82 @@
+---
+id: diagram-architecture
+title: Architecture and extension boundaries
+---
+
+# Architecture and extension boundaries
+
+The engine separates application meaning from placement and drawing. Organization
+and process examples use `DiagramController` and `Diagram`; family diagrams add a
+domain adapter while using the same rendering infrastructure.
+
+```mermaid
+flowchart TD
+  A[Application values and explicit edges] --> B[Document and controller]
+  B --> C[Placement strategy]
+  B --> D[Relationship descriptors]
+  C --> E[Routing and measured label optimization]
+  D --> E
+  E --> F[Shared strokes, labels, picking and animation]
+  F --> G[Flutter surface and camera adapter]
+```
+
+## Ownership
+
+| Boundary | Responsibility |
+| --- | --- |
+| `DiagramGraph` / `DiagramDocument` | Immutable topology, groups, and caller data |
+| Controllers | Revisions, geometry, visibility, selection, commands, and history |
+| `DiagramLayout` | Positions from a graph and measured sizes |
+| `DiagramRelationships` | Attachment, union, junction, and bundle meaning |
+| `EdgeRouter` / `BranchRouter` | Physical connection paths |
+| Shared label/stroke pipeline | Measurement, collision optimization, rounding, crossings, animation and picking |
+| Flutter surface | Widget lifecycle, gesture ownership, virtualization and export |
+| Separate viewer | Camera transformations and navigation |
+
+## Extension contracts
+
+Implement `DiagramLayout` to consume `LayoutRequest` and return `LayoutResult`.
+Keep it independent of widgets, controller state, and application services.
+Worker execution additionally requires a registered serializable codec; a Dart
+closure cannot be transferred to a browser worker automatically.
+
+Implement `DiagramRelationships.describe` to return relationship descriptors.
+Node, port, group, and route attachments express intent; the shared
+`RelationshipLayout` resolves it against measured geometry. Family child bundles
+attach to partner unions through this boundary. Do not duplicate painters to
+implement a relationship convention.
+
+Implement `EdgeRouter` for path strategies and `BranchRouter` for shared branches.
+Preserve authored endpoints and report obstacle failures. A custom strategy must
+state which topology, constraints, and budgets it supports.
+
+Implement `DiagramCommand` against `DiagramEditTarget` for undoable application
+editing actions. Replace ordered `DiagramTool` lists to customize gestures, and
+bind commands through Flutter shortcuts/actions. Keep evaluation, storage,
+authorization, and business rules outside geometry code.
+
+## Invalidation and acceptance
+
+Document, geometry, visibility, and configuration revisions invalidate affected
+work. Scheduled layout results are rejected if those dependencies change before
+application. Geometry caches reuse safe routes and label placements where their
+inputs remain valid. Camera-only changes update scene queries rather than layout.
+
+Placement/routing coordination and label/routing optimization accept bounded
+improvements and expose remaining conflicts. They do not prove global optimality.
+Route transitions share sampled geometry with labels; unsafe intermediate paths
+fall back to current safe geometry.
+
+## Source navigation
+
+- `lib/src/diagram/model` and `graph.dart`: document, archives, group projection.
+- `lib/src/diagram/layouts`, `layout_scheduler.dart`, `worker`: placement and execution.
+- `lib/src/diagram/relationships` and `routing`: connection meaning and geometry.
+- `lib/src/diagram/editing`: commands, tools and editor state.
+- `lib/src/common`: shared strokes, labels, animation, measurement and indexes.
+- `lib/src/base`: controller and Flutter surface infrastructure.
+- `lib/src/genogram`: family semantics and preset.
+
+See [executable extension recipes](guides/extensions.mdx), [placement](guides/layout.mdx), [routing](guides/routing.mdx), and
+[workers](guides/workers.mdx) for practical contracts. The [project direction](roadmap.mdx) separates future direction from the mandatory
+pre-hosting work; incomplete requirements are not presented as current capability.

@@ -1,120 +1,38 @@
 ---
 id: 7.0.0-changelog
-title: 📋 Changelog
-sidebar_position: 7
-description: Version history and release notes for Org Chart Flutter package
-keywords: [changelog, releases, versions, updates, org chart, flutter]
+title: Release status
 ---
 
-# Changelog
+# Release status
 
-All notable changes to this project will be documented in this file.
+## Current diagram checkout: unreleased breaking alpha
 
-## [5.0.2] - 2024-01-15
+This checkout replaces the organization-only API with a general document,
+controller, and surface. It includes independent layouts, shared relationship
+routing and labels, editing/history, groups, worker placement, and virtualization.
 
-### 🎉 New Features
-- Enhanced Genogram edge drawing logic for unconnected parents
-- Improved performance optimizations across all chart types
-- New customization options for node styling
+Recent work adds explicit cancellable background routing, improves crowded
+routing search and obstacle transport, and gives all gallery scenes a shared
+fixture workflow. Extension recipes embed tested source. Surface integration and
+interactive scale qualification remain incomplete; the explicit worker API does
+not yet move the whole relationship/label pipeline off the UI isolate.
+The selected publishing name is **Dgramz** (`dgramz`), with initial version
+`0.1.0-alpha.1`. It is not published. All pre-hosting geometry, scene, worker,
+performance, and gallery requirements must be completed before hosting.
 
-### 🐛 Bug Fixes
-- Fixed missing setState in genogram calculatePosition method
-- Updated color handling and improved opacity methods across multiple files
-- Resolved edge drawing issues for complex family relationships
+## Independent viewer: 0.2.0 published
 
-### 📝 Documentation
-- Comprehensive documentation overhaul
-- New examples and tutorials
-- Improved API reference documentation
+The viewer release uses scene/viewport terminology, including
+`CustomInteractiveViewer.builder` and `SceneBoundsBehavior`. The diagram requires
+`^0.2.0`. The viewer is independently versioned; publishing it does not publish
+this diagram checkout.
 
-## [5.0.1] - 2024-01-10
+## Historical releases
 
-### 🐛 Bug Fixes
-- Minor bug fixes and performance improvements
-- Enhanced stability for large charts
+Consult the package's published release history and repository tags for previous
+versions. Earlier documentation mixed unsupported dates and unrelated claims
+into a generated changelog; those entries have been removed rather than presented
+as verified history.
 
-## [5.0.0] - 2024-01-05
-
-### 🚀 Major Release
-- Complete architecture redesign for better performance
-- New Genogram widget with advanced family tree features
-- Improved drag and drop functionality
-- Enhanced zoom and pan controls
-- Better TypeScript support
-
-### 💥 Breaking Changes
-- Changed API for OrgChartController initialization
-- Updated node data structure
-- New event handling system
-
-### 📦 Migration Guide
-See our [Migration Guide](/docs/2.0.0-getting-started/04-migration-guide) for detailed upgrade instructions.
-
-## [4.0.0] - 2023-12-15
-
-### 🎯 Features
-- Added support for custom node builders
-- Improved edge rendering algorithms
-- New interaction modes
-- Better accessibility support
-
-### 🐛 Bug Fixes
-- Fixed memory leaks in large charts
-- Resolved rendering issues on mobile devices
-- Improved scroll performance
-
-## [3.0.0] - 2023-11-20
-
-### ✨ Enhancements
-- New graph layout algorithms
-- Support for horizontal and vertical orientations
-- Custom edge painters
-- Improved animation system
-
-### 🔧 Technical Improvements
-- Reduced package size by 30%
-- Better tree shaking support
-- Optimized rendering pipeline
-
-## [2.0.0] - 2023-10-01
-
-### 🎨 UI/UX Improvements
-- Modern Material 3 design
-- Dark mode support
-- Responsive layouts
-- Touch gesture improvements
-
-### 🛠️ Developer Experience
-- Better error messages
-- Improved debugging tools
-- Enhanced documentation
-- New example projects
-
-## [1.0.0] - 2023-09-01
-
-### 🎊 Initial Release
-- Basic organization chart functionality
-- Node and edge customization
-- Zoom and pan support
-- Export to image
-- Basic animations
-
----
-
-## Version Support
-
-| Version | Flutter SDK | Dart SDK | Status |
-|---------|------------|----------|---------|
-| 5.0.x   | >=3.0.0    | >=3.0.0  | ✅ Active |
-| 4.0.x   | >=2.10.0   | >=2.17.0 | ❌ Deprecated |
-| 3.0.x   | >=2.10.0   | >=2.17.0 | ❌ Deprecated |
-| 2.0.x   | >=2.5.0    | >=2.14.0 | ❌ Deprecated |
-| 1.0.x   | >=2.0.0    | >=2.12.0 | ❌ Deprecated |
-
-## Reporting Issues
-
-Found a bug or have a feature request? Please [open an issue](https://github.com/ahnaifile:///home/ahnaineh/Downloads/Flutter%20Org%20Chart%20Logo%20Design.pngneh/org_chart/issues) on our GitHub repository.
-
-## Contributing
-
-We welcome contributions! See our [Contributing Guide](https://github.com/ahnaineh/org_chart/blob/main/CONTRIBUTING.md) for details.
+See the [migration guide](2.0.0-getting-started/04-migration-guide.mdx) for current
+breaking changes and [project direction](roadmap.mdx) for the release boundary.

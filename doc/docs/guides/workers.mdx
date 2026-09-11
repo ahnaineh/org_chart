@@ -1,0 +1,84 @@
+---
+id: workers
+title: Workers, virtualization, and export
+---
+
+# Workers, virtualization, and export
+
+These features solve different problems. Workers move placement computation away
+from the UI; virtualization reduces mounted and painted content; export captures
+the full visible document rather than just the camera viewport.
+
+## Placement execution
+
+`controller.arrange()` uses a scheduler with stale-result rejection. The default
+native backend uses an isolate and the browser backend uses the packaged
+`assets/diagram_worker.js`. Superseded default jobs are terminated. Custom future
+executors can discard stale results but cannot necessarily cancel their work.
+Browser jobs have a timeout and do not silently fall back to blocking placement
+on the UI isolate.
+
+The surface uses the worker for placement. Flutter widget measurement and its
+relationship/label optimization pipeline still run on the UI isolate. The same
+packaged worker also accepts explicit routing batches through the API below. Extending the worker requires
+serializable strategies and matching codecs registered in both host and worker.
+The `example/tool` directory includes a custom worker entry point and instructions.
+Rebuild the packaged worker with `dart tool/build_worker.dart` after algorithm
+changes and run the worker parity tests.
+
+## Explicit background routing
+
+`startRouting(router, requests)` snapshots measured rectangles, ports, obstacles,
+and waypoints and returns a cancellable job. Built-in straight, orthogonal, and
+polyline routers execute the same source algorithms in a native isolate or the
+packaged JavaScript worker. Custom routers need a codec before using this API.
+
+For rapidly changing geometry, own a `RoutingScheduler` and dispose it with the
+caller. A superseded request returns `null`; current failures propagate.
+Diagnostics report request bytes, encoding time, and total elapsed time including
+worker startup and transport. This API does not automatically move the surface's
+family-branch or measured-label pipeline into the worker.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/widgets.dart';
+
+Future<Map<String, EdgeRoute>?> routeMeasuredScene(
+  RoutingScheduler scheduler,
+) => scheduler.schedule(const OrthogonalEdgeRouter(clearance: 20), {
+  'a-b': const EdgeRouteRequest(
+    source: Rect.fromLTWH(-100, 0, 80, 60),
+    target: Rect.fromLTWH(200, 0, 100, 60),
+    orientation: GraphOrientation.leftToRight,
+    obstacles: [Rect.fromLTWH(40, -20, 60, 100)],
+  ),
+});
+```
+
+## Rendering virtualization
+
+Set `virtualize: true` to derive a scene viewport from the actual camera transform,
+or supply `viewportBounds` yourself. Known node sizes let offscreen nodes skip
+initial measurement. Unknown node and label sizes still require widget measurement.
+Selected, dragged, and focused nodes are retained as needed for interaction.
+
+Crossing edges remain visible when their path intersects the viewport even if
+both endpoint widgets are outside. Camera-only changes reuse geometry caches;
+they should not request a new layout. This is not viewport-local graph solving:
+initial placement and routing still consider the complete visible graph.
+
+## Export
+
+The controller's PNG/PDF integration delegates to the attached Flutter surface.
+Export temporarily mounts the full visible scene and waits for measurement and
+stable geometry before capture, then restores virtualization. Collapsed content
+remains collapsed. Large images remain subject to renderer and memory limits;
+there is no promise of arbitrarily large bitmap exports.
+
+## Performance evidence
+
+Use fixed datasets and record node/edge counts, label sizes, selected algorithms,
+viewport, hardware, and browser. Measure first layout separately from pan/zoom
+and incremental edits. Existing tests cover representative large-scene culling
+and worker parity; those fixtures are not a universal throughput guarantee.
+Full surface integration and scale qualification are required before hosting.

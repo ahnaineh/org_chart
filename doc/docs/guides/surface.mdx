@@ -1,0 +1,74 @@
+---
+id: surface
+title: Widgets, sizing, and camera
+---
+
+# Widgets, sizing, and camera
+
+Give `Diagram` a bounded viewport, such as an `Expanded` child in a `Column`.
+The builder receives `NodeBuilderDetails`: use `item` for application content and
+`isSelected` for selection styling. Keep stable keys and avoid recreating the
+controller in `build`.
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:dgramz/dgramz.dart';
+
+Widget diagramSurface(DiagramController<String> controller) => Diagram<String>(
+  controller: controller,
+  isDraggable: true,
+  isResizable: true,
+  virtualize: true,
+  nodeSizeProvider: (_) => const Size(180, 80),
+  builder: (details) => SizedBox(
+    width: 180, height: 80,
+    child: Card(
+      color: details.isSelected ? Colors.teal.shade100 : Colors.white,
+      child: Center(child: Text(details.item)),
+    ),
+  ),
+);
+```
+
+Only supply `nodeSizeProvider` when it matches the actual widget dimensions.
+Without it, initially unmeasured nodes mount to learn their sizes. Selection alone
+must not change geometry; keep selected decorations within the same dimensions.
+
+## Size changes
+
+The controller's `sizeChangeAction` chooses `ignore`, `collisionAvoidance`, or
+`relayout`. The default local collision policy preserves manual placement as far
+as its constraints allow; full relayout is an explicit choice. Node resize handles
+record requested sizes in document editing state and participate in undo.
+
+## Camera ownership
+
+Supply a caller-owned `CustomInteractiveViewerController` through
+`viewerController` if your application needs camera commands. Dispose it when
+its owning widget is removed. Pan/zoom does not edit graph topology.
+
+`InteractionConfig`, `ZoomConfig`, and `KeyboardConfig` configure navigation.
+Marquee selection changes empty-space dragging into box selection; it is
+independent of dragging a node. The gallery's editor uses Space as a temporary
+pan override. Mouse, touch, and trackpad event delivery can differ by host browser.
+
+The dependency is `custom_interactive_viewer ^0.2.0`. Its separate scene API uses
+`CustomInteractiveViewer.builder`, `SceneBoundsBehavior`, and scene/viewport
+conversion names. The diagram uses that builder: node positions can be positive
+or negative. Moving content across the origin changes the measured canvas bounds
+without changing document coordinates or the camera. RTL mirrors the logical
+horizontal axis around a stable origin.
+
+`controller.contentBounds` describes the measured scene rectangle, including
+routes and labels; `contentSize` is its size. Fitting uses the whole rectangle.
+Image and PDF export wait for measurements and bounds to stabilize before capture.
+Marquee selection can begin anywhere in the viewport, including outside the
+current content rectangle.
+
+## Animation
+
+Node transitions use `duration` and `curve`. Route transitions use
+`edgeTransitionDuration` (zero by default). Interpolated routes reject unsafe
+intermediate geometry; labels follow the same displayed route. Flow particles,
+dash movement, pulse, or highlight use `edgeMotionProvider` and do not imply a
+layout operation. Reduced-motion preferences suppress presentation motion.

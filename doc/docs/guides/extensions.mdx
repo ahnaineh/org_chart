@@ -1,0 +1,80 @@
+---
+id: extensions
+title: Extension recipes
+---
+
+import CodeBlock from '@theme/CodeBlock';
+import gridSource from '@site/../example/lib/layout_extensions/grid_layout.dart?raw';
+import commandSource from '@site/../example/lib/editing_extensions/align_selection.dart?raw';
+
+# Extension recipes
+
+These examples use the public package contracts. Their source is included directly
+from the example application and covered by its tests, so the guide and the
+executable implementation stay together.
+
+## Add a placement strategy
+
+A layout consumes topology and measured sizes, then returns positions. This grid
+uses per-column widths and per-row heights, honors level alignment, and maps its
+coordinates through `LayoutRequest.point`. The base `DiagramLayout.layout` method
+handles reversed orientations; implement `computeLayout` without reflecting again.
+
+<CodeBlock language="dart" title="example/lib/layout_extensions/grid_layout.dart">{gridSource}</CodeBlock>
+
+Use `GridLayout` as the controller's layout strategy. This strategy intentionally
+ignores dependency order: a grid is useful for inventories or freely connected
+collections. Use a layered strategy when edges should determine levels.
+
+The example tests cover all four physical orientations and all three level
+alignments with differently sized nodes. Constraints and compound groups can be
+applied through the existing wrapper layouts instead of embedded in this algorithm.
+
+### Run the same strategy in a worker
+
+Register `registerGridLayout(LayoutProtocol.registry)` in the host before encoding
+requests and in the worker before `runLayoutWorker()`. The checked-in worker entry
+point is `example/tool/custom_layout_worker.dart`.
+
+```sh
+dart compile js -O2 example/tool/custom_layout_worker.dart -o /tmp/custom_layout_worker.js
+node tool/check_custom_worker.cjs /tmp/custom_layout_worker.js
+```
+
+For deployment, place the compiled file among the application's static assets and
+pass its URL to `startLayout`. Both sides must use the same codec ID and schema.
+The worker transports configuration data, not arbitrary Dart closures. See
+[workers](workers.mdx) for cancellation and ownership.
+
+## Add one undoable editing operation
+
+This command aligns the selection by its smallest X or Y coordinate. The command
+knows only the editing capability: it has no widget, viewer, or storage dependency.
+Execute it through `controller.commands.execute(...)` to create one transaction.
+If an edit fails, the transaction restores the previous document and geometry.
+
+<CodeBlock language="dart" title="example/lib/editing_extensions/align_selection.dart">{commandSource}</CodeBlock>
+
+Bind `AlignSelectionStart(Axis.horizontal)` to your toolbar or a Flutter action.
+Only selected nodes move; other nodes keep their positions. Tests check both axes,
+selection preservation, and atomic undo/redo. Here `Axis.horizontal` means the
+physical X coordinate; use application directionality when defining a logical
+“align to start” action for right-to-left interfaces.
+
+## Choose the correct extension boundary
+
+| Customization | Extension point |
+| --- | --- |
+| Card appearance or content | Node builder |
+| Connection labels and annotations | Edge label builder and label configuration |
+| Partner unions or other shared connection meaning | `DiagramRelationships` descriptors |
+| A different geometric path strategy | `EdgeRouter`; retain endpoints, waypoints, and obstacle diagnostics |
+| Gesture recognition and dispatch | Ordered `DiagramTool` list |
+| Undoable application edits | `DiagramCommand` |
+| Evaluation, network persistence, authorization | Application services |
+
+Custom routers execute synchronously on the surface. The explicit background
+routing API currently supports built-in router codecs only. Do not assume a
+custom router automatically transfers to the browser worker. Keep rendering,
+label placement, picking, and animation in the shared surface when adding a
+relationship convention; replacing those layers would duplicate core behavior.

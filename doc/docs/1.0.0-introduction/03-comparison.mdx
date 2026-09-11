@@ -1,55 +1,28 @@
 ---
 id: 03-comparison
-title: OrgChart vs Genogram
-sidebar_label: Comparison
-sidebar_position: 3
+title: Choosing a diagram model
 ---
 
-# OrgChart vs Genogram
+# Choosing a diagram model
 
-Both charts share the same foundation but are optimized for different use cases.
+Use one general document model for organizational charts, process diagrams, and
+other directed graphs. Their data may differ, but selection, history, labels,
+routing, and rendering do not require different widget families.
 
-## When to Use
+| Your data | Suggested starting point |
+| --- | --- |
+| A reporting forest with one parent per node | `DiagramController.fromParents`, `TreeLayout`, optional `TreeRelationships` |
+| Multiple parents, feedback links, or cycles | `DiagramController` with explicit edges and `LayeredLayout` |
+| Partner unions and ancestry | `GenogramController` and the `Genogram` preset |
+| Nested containers | `DiagramGroup` with `GroupedLayout` |
+| Interactive node editor | `DiagramController`, `DiagramEditor`, ports, and application-defined evaluation |
 
-### OrgChart
-- Corporate hierarchies
-- Team management
-- Project structures
-- Decision trees
-- File systems
-- Menu systems
+Choose the simplest layout matching the intended reading order. A layered graph
+can represent an organization, but a tree algorithm can express its hierarchy
+more directly. Family ancestry is acyclic even though a general process graph
+may contain cycles.
 
-### Genogram
-- Family trees
-- Medical history
-- Social work
-- Genetic studies
-- Anthropology
-- Psychology
-
-## API Differences
-
-### Controllers
-
-**OrgChart:**
-```dart
-OrgChartController<Employee>(
-  items: employees,
-  idProvider: (emp) => emp.id,
-  toProvider: (emp) => emp.managerId,
-  toSetter: (emp, newManagerId) => 
-    emp.copyWith(managerId: newManagerId),
-)
-```
-
-**Genogram:**
-```dart
-GenogramController<Person>(
-  items: familyMembers,
-  idProvider: (person) => person.id,
-  fatherProvider: (person) => person.fatherId,
-  motherProvider: (person) => person.motherId,
-  spousesProvider: (person) => person.spouseIds,
-  genderProvider: (person) => person.gender,
-)
-```
+This toolkit is a Flutter rendering and editing foundation. It does not include
+HR integrations, a genealogy database, a workflow runtime, or a collaboration
+server. The node-editor gallery's arithmetic evaluator is an example application.
+No feature parity with other diagram products is claimed.

@@ -1,0 +1,68 @@
+---
+id: layout
+title: Placement and direction
+---
+
+# Placement and direction
+
+Placement assigns node positions. Routing connects those positions. Choosing a
+layout does not change the document's edge directions or application semantics.
+
+| Strategy | Suitable input |
+| --- | --- |
+| `TreeLayout` | Forests, variable-size nodes, optional leaf grids |
+| `LayeredLayout` | Directed graphs, multiple parents, feedback edges and cycles |
+| `CircularLayout` | Circular arrangements |
+| `RadialTreeLayout` | Tree structure arranged radially |
+| `ForceDirectedLayout` | Bounded iterative force placement |
+| `GroupedLayout` | Nested containers with inner and outer strategies |
+| `ConstrainedLayout` | A strategy plus explicit positions, alignments and ordering |
+
+```dart
+import 'package:dgramz/dgramz.dart';
+
+DiagramController<String> createFlow() => DiagramController<String>(
+  items: ['a', 'b'], idProvider: (item) => item,
+  edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
+  layout: const LayeredLayout(),
+  axis: GraphAxis.horizontal,
+  flow: GraphFlow.startToEnd,
+  levelAlignment: LevelAlignment.center,
+  spacing: 40,
+  runSpacing: 100,
+);
+```
+
+## Axis, flow, and ranks
+
+Use `GraphAxis.horizontal` or `vertical` and `GraphFlow.startToEnd` or
+`endToStart`. Horizontal start/end follows Flutter `Directionality`; do not flip
+it manually for Arabic. Low-level layout requests use the physical
+`GraphOrientation` enum. `resolveGraphOrientation` is available for headless
+callers who must resolve logical direction themselves.
+
+`LevelAlignment.start`, `center`, or `end` aligns differently sized nodes within
+the flow-axis extent of their level. It is distinct from spacing between levels.
+
+`LayeredLayout` supports compact/source/sink ranking and explicit `fixedRanks`.
+Ranking expresses dependency order; changing orientation only changes the
+geometric reading direction. Automatic rank classification by application node
+type is not part of the current API.
+
+## Arrange versus camera fit
+
+`await controller.arrange()` schedules placement and bounded placement/routing
+coordination. Its boolean result indicates whether the result was applied;
+stale results are discarded. Use it for an explicit Arrange action.
+`requestLayout()` requests the attached surface's normal placement pass and is
+also used during measurement/configuration lifecycle changes. It is not a second
+user-facing arrangement mode that every application needs to expose.
+`centerGraph()` fits the camera without changing node positions.
+
+`arrangeSubtree(rootId)` preserves the root and outside nodes. Shared descendants
+with outside parents are rejected. `arrangeRegion` supports an explicit region;
+containers cannot be partially split. Manual pins, invalid constraints, and
+remaining conflicts should be surfaced in application UI rather than silently
+presented as successful optimization.
+
+See [workers and scale](workers.mdx) for execution boundaries.

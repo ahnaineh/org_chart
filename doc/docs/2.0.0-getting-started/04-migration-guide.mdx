@@ -1,9 +1,57 @@
 ---
 id: 04-migration-guide
-title: Migration Guide
-sidebar_label: Migration Guide
+title: Breaking alpha migration
 ---
 
-# Migration Guide
+# Breaking alpha migration
 
-Documentation in progress...
+This guide targets the current checkout. Its general entry point is
+`package:dgramz/dgramz.dart`. The package name is still provisional and the
+diagram alpha has not been published by this work.
+
+| Earlier API or assumption | Current approach |
+| --- | --- |
+| `package:org_chart/org_chart.dart` | `package:dgramz/dgramz.dart` |
+| `OrgChart` / `OrgChartController` | `Diagram` / `DiagramController` |
+| Parent fields as live graph state | `fromParents` imports once; edit explicit edges afterward |
+| `addItem`, `updateItem`, `updateItems` | `upsertItem`, `upsertItems`, `replaceAll` |
+| `calculatePosition` | `arrange()` for user actions; `requestLayout()` for a surface placement request |
+| Tree-only ancestor queries | `parentsOf`, `childrenOf`, cycle-safe `isReachable` |
+| `ActionOnNodeRemoval` | `NodeRemovalPolicy` on `DiagramController.removeNodes` |
+| Controller physical orientation setter | Logical `axis` and `flow`; `orientation` is resolved read-only state |
+| Chart-specific geometry painters | Relationship descriptors, shared routers, shared rendering |
+| Arbitrary legacy JSON | Explicit `DiagramCodec` and archive schema |
+
+## Migrate in dependency order
+
+1. Keep immutable items with stable IDs. Convert connections to `DiagramEdge`.
+2. Own one controller per surface in widget state and dispose it there.
+3. Choose a layout matching your topology. A general document can contain cycles;
+   `TreeLayout` still requires a forest and family ancestry remains acyclic.
+4. Move shared-stem or family conventions into relationship adapters.
+5. Move edits into controller operations or commands, preserving history.
+6. Configure logical direction and size-change policy explicitly where needed.
+7. Replace archive handling with codecs for your application values and payloads.
+
+Selection alone does not request relayout. Size changes default to local collision
+avoidance; choose `SizeChangeAction.ignore` or `relayout` when appropriate.
+The async arrangement pipeline discards stale work and exposes whether results
+were applied. Do not report a rejected result as a completed arrangement.
+
+## Viewer dependency
+
+The diagram requires `custom_interactive_viewer ^0.2.0`. That independent release
+provides the scene-builder API used by the diagram surface. Positions are signed;
+do not clamp moved nodes to zero. Use `contentBounds` when you need the scene
+rectangle rather than assuming `Offset.zero & contentSize`. Camera state remains
+independent of document bounds; see [camera ownership](../guides/surface.mdx).
+
+## Read next
+
+- [Document and controller](02-basic-usage.mdx)
+- [Placement and direction](../guides/layout.mdx)
+- [Editing and persistence](../guides/editing.mdx)
+- [Roadmap and release boundaries](../roadmap.mdx)
+
+Historical package versions can differ substantially. Do not combine old chart
+constructor examples with this migration's controller and relationship APIs.

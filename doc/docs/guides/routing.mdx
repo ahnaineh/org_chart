@@ -1,0 +1,70 @@
+---
+id: routing
+title: Routing, labels, and crossings
+---
+
+# Routing, labels, and crossings
+
+Relationships describe connection meaning; routers produce geometry; the shared
+renderer draws it. A named port is an explicit attachment. Automatic distributed
+ports and a semantic shared parent stem are different choices.
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:dgramz/dgramz.dart';
+
+Widget routedSurface(DiagramController<String> controller) => Diagram<String>(
+  controller: controller,
+  router: const OrthogonalEdgeRouter(clearance: 20, bendPenalty: 32,
+    distributePorts: true),
+  cornerRadius: 12,
+  crossings: const EdgeCrossings(style: EdgeCrossingStyle.bridge, radius: 5),
+  edgeTransitionDuration: const Duration(milliseconds: 300),
+  edgeLabelConfig: const EdgeLabelConfig(anchor: EdgeLabelAnchor.longestSegment),
+  edgeLabelBuilder: (edge) => Text(edge.id),
+  builder: (details) => SizedBox(width: 180, height: 80,
+    child: Card(child: Center(child: Text(details.item)))),
+);
+```
+
+## Geometry and failure
+
+Orthogonal routing searches for axis-aligned paths around node rectangles.
+Clearance is a preference: overlapping clearance envelopes may require smaller
+margins even when a physical corridor exists. Named ports and authored waypoints
+remain constraints. Bend cost changes route preference, not node placement.
+`StraightEdgeRouter` intentionally does not avoid obstacles. Polyline and spline
+routers provide alternative path styles.
+
+Search and refinement have budgets. Inspect `avoidedObstacles` and diagnostics;
+a fallback preserving endpoints is not proof of a safe route. Impossible geometry
+cannot be repaired by increasing clearance alone. Arrangement may be needed to
+create space.
+
+## Shared connections
+
+`TreeRelationships(bundleChildren: true)` creates a common parent stem and child
+terminals. Family unions attach child connections to a partner relationship.
+Automatic `distributePorts` does not split these explicit shared attachments.
+Rounding uses segment length and obstacle checks, so the requested radius can
+shrink locally.
+
+## Labels
+
+`edgeLabelBuilder` creates one widget per label edge. `edgeLabels` supplies
+multiple `EdgeLabelSpec` values with stable IDs and optional individual configs.
+Start/end anchors follow connection direction. Longest-segment placement prefers
+an exclusive visible segment when shared geometry would make ownership ambiguous.
+
+The common solver measures labels, avoids nodes and other labels, and can reroute
+foreign connections around label bounds. `LabelRoutingOptions` bounds this work;
+remaining conflicts are reported. During route animation, labels use the same
+interpolated terminal paths as strokes rather than jumping ahead.
+
+## Crossings and motion
+
+`EdgeCrossingStyle.none`, `gap`, and `bridge` decorate unrelated crossings.
+Shared junctions and endpoint contacts are not crossings. Unsafe bridges become
+gaps. Decorations feed stroke rendering, edge picking, and flow motion through
+shared path geometry. Large scenes can exhaust the crossing comparison budget;
+decorations are not a substitute for reducing unnecessary crossings in placement.

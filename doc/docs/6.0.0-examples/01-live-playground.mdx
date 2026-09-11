@@ -1,9 +1,64 @@
 ---
 id: 01-live-playground
-title: Live Playground
-sidebar_label: Live Playground
+title: Gallery
+sidebar_label: Gallery
 ---
 
-# Live Playground
+# Gallery
 
-Documentation in progress...
+Run `flutter pub get` and `flutter run -d chrome` from the repository's `example/`
+directory. The gallery selects an example; use Back to return and choose another.
+Each diagram page owns only its selected scene and exposes its editing controls.
+
+| Example | What to explore |
+| --- | --- |
+| Process | Multiple parents, cycles, self loops, and alternative layouts |
+| Organization | Shared parent stems, individual ports, branch collapse |
+| Family | Partner unions and shared child connections |
+| Crossings | Plain intersections, gaps, and bridges |
+| Compound | Nested groups and boundary connections |
+| Node editor | Typed sockets, editable values, selection, and evaluation |
+
+## Camera and editing
+
+Drag nodes to move them. Drag empty space to pan, pinch to zoom, or hold Ctrl
+while scrolling. **Fit diagram** changes the camera without rearranging nodes.
+**Arrange** changes document positions using the chosen layout and routing settings.
+
+In the node editor, **Marquee** changes empty-space dragging into rectangle
+selection. Hold Space to pan temporarily. Layout animation controls transitions
+between node positions; flow animation is a separate effect along connections.
+The arithmetic evaluator is application code in the example, not a requirement
+of the diagram package.
+
+## Layout and appearance
+
+**All customizations** opens the shared inspector. Routing and label settings
+control clearance, bends, port distribution, crossing decorations, and label
+placement. Available connection modes depend on the relationship semantics:
+family connections retain their shared union/child structure.
+
+Controls scroll separately from the graph on narrow screens, preserving room
+for interaction. Undo/redo are in **Editing actions** when the toolbar is narrow.
+
+## Reproduce a scene
+
+**Scene fixture** opens the same JSON dialog in all six examples. On narrow
+playground screens it is in **Editing actions**. Copy JSON to save a fixture;
+paste it and select **Restore fixture** to reproduce it. No clipboard-read
+permission is required. Invalid input keeps the dialog open with an error.
+
+Fixtures include nodes, edges, manual positions and sizes, groups, collapse and
+selection state. Diagram playgrounds also include layout, routing, labels, and
+appearance settings. The node editor includes its interaction/animation toggles.
+The camera is not part of a fixture; use **Fit diagram** after restoring. Open the
+matching scene before importing, because family and editor data have different
+application schemas. The package itself supplies the generic `DiagramCodec`.
+
+## Hosting preparation
+
+From the repository root, `dart tool/build_site.dart` builds documentation and
+the Flutter gallery into one static artifact. It never deploys. The default gallery
+path is `/org_chart/gallery/`, following the existing repository URL. A different
+host/base path is configured with `DOCS_URL` and `DOCS_BASE_URL` before building.
+The public alpha gallery remains unhosted until all release requirements pass.
