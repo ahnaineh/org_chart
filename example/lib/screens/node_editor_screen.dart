@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:dgramz/dgramz.dart';
 import '../node_editor/workflow.dart';
 import '../widgets/fixture_dialog.dart';
+import '../widgets/chart_options_sidebar.dart';
+import '../widgets/scene_controls.dart';
+import '../models/chart_config.dart';
 import 'dart:convert';
 
 class NodeEditorScreen extends StatefulWidget {
@@ -27,6 +30,26 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     encodeItem: (n) => n.toJson(),
     decodeItem: WorkflowNode.fromJson,
   );
+  var config = ChartConfig(
+    axis: GraphAxis.horizontal,
+    nodeSpacing: 40,
+    levelSpacing: 100,
+    cornerRadius: 16,
+    animationDuration: const Duration(milliseconds: 250),
+  );
+  bool arranging = false;
+  Future<void> _arrange() async {
+    if (arranging) return;
+    setState(() => arranging = true);
+    try {
+      await controller.arrange();
+    } catch (error) {
+      if (mounted) report(error);
+    } finally {
+      if (mounted) setState(() => arranging = false);
+    }
+  }
+
   Map<String, double> values = {};
   bool marquee = false,
       motion = false,
@@ -184,6 +207,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       'marquee': marquee,
       'flowAnimation': motion,
       'layoutAnimation': animate,
+      'appearance': config.toJson(),
     },
     restore: (json) {
       if (json['version'] != 1 || json['scene'] != 'Node editor') {
@@ -192,9 +216,17 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       final nextMarquee = json['marquee'] as bool,
           nextMotion = json['flowAnimation'] as bool,
           nextAnimate = json['layoutAnimation'] as bool;
+      final appearance = json['appearance'] == null
+          ? config
+          : ChartConfig.fromJson(json['appearance'] as Map<String, dynamic>);
       final archive = codec.decode(jsonEncode(json['document']));
       controller.restoreArchive(archive);
       setState(() {
+        config = appearance;
+        config.axis = controller.axis;
+        config.flow = controller.flow;
+        config.nodeSpacing = controller.spacing;
+        config.levelSpacing = controller.runSpacing;
         marquee = nextMarquee;
         motion = nextMotion;
         animate = nextAnimate;
@@ -205,9 +237,35 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    endDrawer: Drawer(
+      width: 360,
+      child: SafeArea(
+        child: ChartOptionsSidebar<WorkflowNode>(
+          config: config,
+          controller: controller,
+          itemLabel: (node) => node.id,
+          interactiveViewerController: viewer,
+          onConfigChanged: (_) => setState(() {}),
+          onAddNodePressed: () => add(Operation.number),
+          onResetLayoutPressed: _arrange,
+        ),
+      ),
+    ),
     appBar: AppBar(
       title: const Text('Dgramz · Node editor'),
       actions: [
+        Builder(
+          builder: (context) => IconButton(
+            tooltip: 'All customizations',
+            icon: const Icon(Icons.tune),
+            onPressed: () => Scaffold.of(context).openEndDrawer(),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Fit diagram',
+          onPressed: controller.centerGraph,
+          icon: const Icon(Icons.fit_screen),
+        ),
         IconButton(
           tooltip: 'Undo',
           onPressed: controller.commands.undo,
@@ -227,72 +285,76 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     ),
     body: Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
+        SceneControls(
+          child: Column(
             children: [
-              for (final operation in Operation.values)
-                OutlinedButton.icon(
-                  onPressed: () => add(operation),
-                  icon: const Icon(Icons.add),
-                  label: Text(operation.name),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final operation in Operation.values)
+                      OutlinedButton.icon(
+                        onPressed: () => add(operation),
+                        icon: const Icon(Icons.add),
+                        label: Text(operation.name),
+                      ),
+                    FilterChip(
+                      label: const Text('Input diagnostics'),
+                      selected: inputDiagnostics,
+                      onSelected: (value) =>
+                          setState(() => inputDiagnostics = value),
+                    ),
+                    FilterChip(
+                      label: const Text('Marquee'),
+                      selected: marquee,
+                      onSelected: (v) => setState(() => marquee = v),
+                    ),
+                    FilterChip(
+                      label: const Text('Flow animation'),
+                      selected: motion,
+                      onSelected: (v) => setState(() => motion = v),
+                    ),
+                    FilterChip(
+                      label: const Text('Layout animation'),
+                      selected: animate,
+                      onSelected: (v) => setState(() => animate = v),
+                    ),
+                    OutlinedButton(
+                      onPressed: arranging ? null : _arrange,
+                      child: Text(arranging ? 'Arranging…' : 'Arrange'),
+                    ),
+                    OutlinedButton(
+                      onPressed: editor.deleteSelection,
+                      child: const Text('Delete selection'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () {
+                        try {
+                          final result = WorkflowEvaluator().evaluate(
+                            controller.items,
+                            controller.graph,
+                          );
+                          setState(() => values = result);
+                        } catch (e) {
+                          report(e);
+                        }
+                      },
+                      icon: const Icon(Icons.play_arrow),
+                      label: const Text('Evaluate'),
+                    ),
+                  ],
                 ),
-              FilterChip(
-                label: const Text('Input diagnostics'),
-                selected: inputDiagnostics,
-                onSelected: (value) => setState(() => inputDiagnostics = value),
               ),
-              FilterChip(
-                label: const Text('Marquee'),
-                selected: marquee,
-                onSelected: (v) => setState(() => marquee = v),
-              ),
-              FilterChip(
-                label: const Text('Flow animation'),
-                selected: motion,
-                onSelected: (v) => setState(() => motion = v),
-              ),
-              FilterChip(
-                label: const Text('Layout animation'),
-                selected: animate,
-                onSelected: (v) => setState(() => animate = v),
-              ),
-              OutlinedButton(
-                onPressed: () => controller.arrange().catchError((Object e) {
-                  report(e);
-                  return false;
-                }),
-                child: const Text('Arrange'),
-              ),
-              OutlinedButton(
-                onPressed: editor.deleteSelection,
-                child: const Text('Delete selection'),
-              ),
-              FilledButton.icon(
-                onPressed: () {
-                  try {
-                    final result = WorkflowEvaluator().evaluate(
-                      controller.items,
-                      controller.graph,
-                    );
-                    setState(() => values = result);
-                  } catch (e) {
-                    report(e);
-                  }
-                },
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('Evaluate'),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'Drag output sockets to inputs. Edit a number and press Enter. Select edges to reconnect them. Ctrl/Cmd+C/V duplicates selected nodes; Drag nodes with mouse or finger. Drag empty space to pan (Marquee off, or hold Space); pinch to zoom. Marquee: drag a rectangle from empty space around the nodes you want to select.',
+                ),
               ),
             ],
-          ),
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16),
-          child: Text(
-            'Drag output sockets to inputs. Edit a number and press Enter. Select edges to reconnect them. Ctrl/Cmd+C/V duplicates selected nodes; Drag nodes with mouse or finger. Drag empty space to pan (Marquee off, or hold Space); pinch to zoom. Marquee: drag a rectangle from empty space around the nodes you want to select.',
           ),
         ),
         if (inputDiagnostics)
@@ -324,18 +386,27 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
                 editor: editor,
                 marqueeSelection: marquee,
                 viewerController: viewer,
+                edgeLabelVisibility: config.edgeLabelVisibility,
                 showPorts: true,
                 virtualize: true,
                 nodeSizeProvider: (_) => const Size(240, 160),
                 tools: tools,
                 edgeTransitionDuration: animate
-                    ? const Duration(milliseconds: 200)
+                    ? config.animationDuration
                     : Duration.zero,
-                duration: animate
-                    ? const Duration(milliseconds: 250)
-                    : Duration.zero,
-                curve: Curves.easeInOut,
-                cornerRadius: 16,
+                duration: animate ? config.animationDuration : Duration.zero,
+                curve: config.animationCurve,
+                cornerRadius: config.cornerRadius,
+                arrowStyle: config.arrowStyle,
+                lineEndingType: config.lineEndingType,
+                isDraggable: config.isDraggable,
+                interactionConfig: config.interactionConfig,
+                keyboardConfig: config.keyboardConfig,
+                zoomConfig: config.zoomConfig,
+                linePaint: Paint()
+                  ..color = const Color(0xff80968c)
+                  ..strokeWidth = config.dashThickness
+                  ..style = PaintingStyle.stroke,
                 editableEdgeId: editor.selectedEdges.firstOrNull,
                 onConnectionRejected: report,
                 edgeMotionProvider: motion ? (_) => const EdgeMotion() : null,

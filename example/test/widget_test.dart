@@ -203,7 +203,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.byTooltip('All customizations'));
     await tester.pumpAndSettle();
-    expect(find.text('Chart Options'), findsOneWidget);
+    expect(find.text('Diagram settings'), findsOneWidget);
     await tester.tap(find.text('Appearance'));
     await tester.pumpAndSettle();
     expect(find.text('Corner Radius'), findsOneWidget);

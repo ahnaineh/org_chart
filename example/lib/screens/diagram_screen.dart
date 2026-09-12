@@ -2,6 +2,7 @@ import 'dart:convert';
 import '../widgets/fixture_dialog.dart';
 import '../models/chart_config.dart';
 import '../widgets/chart_options_sidebar.dart';
+import '../widgets/scene_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:dgramz/dgramz.dart';
 
@@ -528,270 +529,280 @@ class _DiagramScreenState extends State<DiagramScreen> {
         body: LayoutBuilder(
           builder: (context, viewport) => Column(
             children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: viewport.maxHeight * .48,
-                ),
-                child: SingleChildScrollView(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$preset diagram',
-                          style: Theme.of(context).textTheme.headlineMedium,
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Move and resize nodes, then explore layout and routing settings.',
-                        ),
-                        const SizedBox(height: 18),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            if (preset == 'Compound')
-                              for (final g in controller.graph.groups)
-                                FilterChip(
-                                  label: Text(g.label),
-                                  selected: g.collapsed,
-                                  onSelected: (value) =>
-                                      (controller
-                                              as DiagramController<_DemoNode>)
-                                          .setGroupCollapsed(g.id, value),
-                                ),
-                            if (controller is DiagramController<_DemoNode>)
-                              FilterChip(
-                                label: const Text('Connect nodes'),
-                                selected: connectMode,
-                                onSelected: (value) =>
-                                    setState(() => connectMode = value),
-                              ),
-                            if (controller is DiagramController<_DemoNode>)
-                              DropdownButton<String>(
-                                hint: const Text('Edit edge'),
-                                value:
-                                    controller.graph.edges.any(
-                                      (e) => e.id == editableEdge,
-                                    )
-                                    ? editableEdge
-                                    : null,
-                                items: [
-                                  for (final e in controller.graph.edges)
-                                    DropdownMenuItem(
-                                      value: e.id,
-                                      child: Text('${e.source} → ${e.target}'),
-                                    ),
-                                ],
-                                onChanged: (value) =>
-                                    setState(() => editableEdge = value),
-                              ),
-                            if (editableEdge != null &&
-                                controller is DiagramController<_DemoNode>)
-                              TextButton(
-                                onPressed: () {
-                                  (controller as DiagramController<_DemoNode>)
-                                      .setEdgeWaypoints(editableEdge!, []);
-                                  setState(() => editableEdge = null);
-                                },
-                                child: const Text('Clear route handles'),
-                              ),
-                            DropdownButton<String>(
-                              value: algorithm,
-                              items: [
-                                for (final name in [
-                                  'Preset layout',
-                                  'Layered',
-                                  'Tree',
-                                  'Circular',
-                                  'Force-directed',
-                                  if (controller
-                                      is DiagramController<_DemoNode>)
-                                    'Radial tree',
-                                ])
-                                  DropdownMenuItem(
-                                    value: name,
-                                    child: Text(name),
-                                  ),
-                              ],
-                              onChanged: (value) => setState(() {
-                                final candidate = _layoutFor(value!, config);
-                                try {
-                                  candidate?.layout(
-                                    LayoutRequest(
-                                      graph: controller.graph,
-                                      sizes: {
-                                        for (final node in controller.nodes)
-                                          controller.idProvider(node.data):
-                                              node.size,
-                                      },
-                                      orientation: controller.orientation,
-                                      spacing: controller.spacing,
-                                      runSpacing: controller.runSpacing,
-                                    ),
-                                  );
-                                  algorithm = value;
-                                  controller.layoutOverride = candidate;
-                                } on ArgumentError catch (error) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('${error.message}')),
-                                  );
-                                }
-                              }),
-                            ),
-                            FilterChip(
-                              label: const Text('Orthogonal edges'),
-                              selected: orthogonal,
-                              onSelected: (value) =>
-                                  setState(() => orthogonal = value),
-                            ),
-                            FilterChip(
-                              label: const Text('Labels'),
-                              selected: labels,
-                              onSelected: (value) =>
-                                  setState(() => labels = value),
-                            ),
-                            DropdownButton<LevelAlignment>(
-                              value: controller.levelAlignment,
-                              items: [
-                                for (final alignment in LevelAlignment.values)
-                                  DropdownMenuItem(
-                                    value: alignment,
-                                    child: Text('Level: ${alignment.name}'),
-                                  ),
-                              ],
-                              onChanged: (value) => setState(() {
-                                controller.levelAlignment = value!;
-                              }),
-                            ),
-                            DropdownButton<GraphAxis>(
-                              value: controller.axis,
-                              items: [
-                                for (final axis in GraphAxis.values)
-                                  DropdownMenuItem(
-                                    value: axis,
-                                    child: Text(axis.name),
-                                  ),
-                              ],
-                              onChanged: (axis) => setState(() {
-                                controller.axis = config.axis = axis!;
-                              }),
-                            ),
-                            DropdownButton<GraphFlow>(
-                              value: controller.flow,
-                              items: [
-                                for (final flow in GraphFlow.values)
-                                  DropdownMenuItem(
-                                    value: flow,
-                                    child: Text(
-                                      flow == GraphFlow.startToEnd
-                                          ? 'Start → end'
-                                          : 'End → start',
-                                    ),
-                                  ),
-                              ],
-                              onChanged: (flow) => setState(() {
-                                controller.flow = config.flow = flow!;
-                              }),
-                            ),
-                          ],
-                        ),
-                        ExpansionTile(
-                          title: const Text('Routing & label settings'),
-                          tilePadding: EdgeInsets.zero,
-                          children: [
-                            Wrap(
-                              spacing: 24,
-                              runSpacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                _slider(
-                                  'Clearance',
-                                  clearance,
-                                  4,
-                                  64,
-                                  (v) => setState(() => clearance = v),
-                                ),
-                                _slider(
-                                  'Bend penalty',
-                                  bendPenalty,
-                                  0,
-                                  100,
-                                  (v) => setState(() => bendPenalty = v),
-                                ),
-                                if (preset == 'Organization')
-                                  DropdownButton<String>(
-                                    key: const ValueKey('connection-mode'),
-                                    value: bundleChildren
-                                        ? 'stem'
-                                        : distributePorts
-                                        ? 'separate'
-                                        : 'center',
-                                    items: const [
-                                      DropdownMenuItem(
-                                        value: 'stem',
-                                        child: Text('Shared parent stem'),
-                                      ),
-                                      DropdownMenuItem(
-                                        value: 'center',
-                                        child: Text(
-                                          'Individual edges · centered ports',
-                                        ),
-                                      ),
-                                      DropdownMenuItem(
-                                        value: 'separate',
-                                        child: Text(
-                                          'Individual edges · separate ports',
-                                        ),
-                                      ),
-                                    ],
-                                    onChanged: (value) => setState(() {
-                                      bundleChildren = value == 'stem';
-                                      distributePorts = value == 'separate';
-                                    }),
-                                  )
-                                else if (preset != 'Family')
+              SceneControls(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: viewport.maxHeight * .48,
+                  ),
+                  child: SingleChildScrollView(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$preset diagram',
+                            style: Theme.of(context).textTheme.headlineMedium,
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Move and resize nodes, then explore layout and routing settings.',
+                          ),
+                          const SizedBox(height: 18),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (preset == 'Compound')
+                                for (final g in controller.graph.groups)
                                   FilterChip(
-                                    label: const Text('Separate ports'),
-                                    selected: distributePorts,
-                                    onSelected: (v) =>
-                                        setState(() => distributePorts = v),
-                                  )
-                                else
-                                  const Text(
-                                    'Family connections share one union stem',
+                                    label: Text(g.label),
+                                    selected: g.collapsed,
+                                    onSelected: (value) =>
+                                        (controller
+                                                as DiagramController<_DemoNode>)
+                                            .setGroupCollapsed(g.id, value),
                                   ),
-                                DropdownButton<EdgeCrossingStyle>(
-                                  value: crossingStyle,
+                              if (controller is DiagramController<_DemoNode>)
+                                FilterChip(
+                                  label: const Text('Connect nodes'),
+                                  selected: connectMode,
+                                  onSelected: (value) =>
+                                      setState(() => connectMode = value),
+                                ),
+                              if (controller is DiagramController<_DemoNode>)
+                                DropdownButton<String>(
+                                  hint: const Text('Edit edge'),
+                                  value:
+                                      controller.graph.edges.any(
+                                        (e) => e.id == editableEdge,
+                                      )
+                                      ? editableEdge
+                                      : null,
                                   items: [
-                                    for (final value
-                                        in EdgeCrossingStyle.values)
+                                    for (final e in controller.graph.edges)
                                       DropdownMenuItem(
-                                        value: value,
-                                        child: Text('Crossings: ${value.name}'),
+                                        value: e.id,
+                                        child: Text(
+                                          '${e.source} → ${e.target}',
+                                        ),
                                       ),
                                   ],
                                   onChanged: (value) =>
-                                      setState(() => crossingStyle = value!),
+                                      setState(() => editableEdge = value),
                                 ),
-                                DropdownButton<EdgeLabelAnchor>(
-                                  value: anchor,
-                                  items: [
-                                    for (final value in EdgeLabelAnchor.values)
-                                      DropdownMenuItem(
-                                        value: value,
-                                        child: Text('Label: ${value.name}'),
+                              if (editableEdge != null &&
+                                  controller is DiagramController<_DemoNode>)
+                                TextButton(
+                                  onPressed: () {
+                                    (controller as DiagramController<_DemoNode>)
+                                        .setEdgeWaypoints(editableEdge!, []);
+                                    setState(() => editableEdge = null);
+                                  },
+                                  child: const Text('Clear route handles'),
+                                ),
+                              DropdownButton<String>(
+                                value: algorithm,
+                                items: [
+                                  for (final name in [
+                                    'Preset layout',
+                                    'Layered',
+                                    'Tree',
+                                    'Circular',
+                                    'Force-directed',
+                                    if (controller
+                                        is DiagramController<_DemoNode>)
+                                      'Radial tree',
+                                  ])
+                                    DropdownMenuItem(
+                                      value: name,
+                                      child: Text(name),
+                                    ),
+                                ],
+                                onChanged: (value) => setState(() {
+                                  final candidate = _layoutFor(value!, config);
+                                  try {
+                                    candidate?.layout(
+                                      LayoutRequest(
+                                        graph: controller.graph,
+                                        sizes: {
+                                          for (final node in controller.nodes)
+                                            controller.idProvider(node.data):
+                                                node.size,
+                                        },
+                                        orientation: controller.orientation,
+                                        spacing: controller.spacing,
+                                        runSpacing: controller.runSpacing,
                                       ),
-                                  ],
-                                  onChanged: (v) => setState(() => anchor = v!),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ],
+                                    );
+                                    algorithm = value;
+                                    controller.layoutOverride = candidate;
+                                  } on ArgumentError catch (error) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('${error.message}'),
+                                      ),
+                                    );
+                                  }
+                                }),
+                              ),
+                              FilterChip(
+                                label: const Text('Orthogonal edges'),
+                                selected: orthogonal,
+                                onSelected: (value) =>
+                                    setState(() => orthogonal = value),
+                              ),
+                              FilterChip(
+                                label: const Text('Labels'),
+                                selected: labels,
+                                onSelected: (value) =>
+                                    setState(() => labels = value),
+                              ),
+                              DropdownButton<LevelAlignment>(
+                                value: controller.levelAlignment,
+                                items: [
+                                  for (final alignment in LevelAlignment.values)
+                                    DropdownMenuItem(
+                                      value: alignment,
+                                      child: Text('Level: ${alignment.name}'),
+                                    ),
+                                ],
+                                onChanged: (value) => setState(() {
+                                  controller.levelAlignment = value!;
+                                }),
+                              ),
+                              DropdownButton<GraphAxis>(
+                                value: controller.axis,
+                                items: [
+                                  for (final axis in GraphAxis.values)
+                                    DropdownMenuItem(
+                                      value: axis,
+                                      child: Text(axis.name),
+                                    ),
+                                ],
+                                onChanged: (axis) => setState(() {
+                                  controller.axis = config.axis = axis!;
+                                }),
+                              ),
+                              DropdownButton<GraphFlow>(
+                                value: controller.flow,
+                                items: [
+                                  for (final flow in GraphFlow.values)
+                                    DropdownMenuItem(
+                                      value: flow,
+                                      child: Text(
+                                        flow == GraphFlow.startToEnd
+                                            ? 'Start → end'
+                                            : 'End → start',
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (flow) => setState(() {
+                                  controller.flow = config.flow = flow!;
+                                }),
+                              ),
+                            ],
+                          ),
+                          ExpansionTile(
+                            title: const Text('Routing & label settings'),
+                            tilePadding: EdgeInsets.zero,
+                            children: [
+                              Wrap(
+                                spacing: 24,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  _slider(
+                                    'Clearance',
+                                    clearance,
+                                    4,
+                                    64,
+                                    (v) => setState(() => clearance = v),
+                                  ),
+                                  _slider(
+                                    'Bend penalty',
+                                    bendPenalty,
+                                    0,
+                                    100,
+                                    (v) => setState(() => bendPenalty = v),
+                                  ),
+                                  if (preset == 'Organization')
+                                    DropdownButton<String>(
+                                      key: const ValueKey('connection-mode'),
+                                      value: bundleChildren
+                                          ? 'stem'
+                                          : distributePorts
+                                          ? 'separate'
+                                          : 'center',
+                                      items: const [
+                                        DropdownMenuItem(
+                                          value: 'stem',
+                                          child: Text('Shared parent stem'),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'center',
+                                          child: Text(
+                                            'Individual edges · centered ports',
+                                          ),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'separate',
+                                          child: Text(
+                                            'Individual edges · separate ports',
+                                          ),
+                                        ),
+                                      ],
+                                      onChanged: (value) => setState(() {
+                                        bundleChildren = value == 'stem';
+                                        distributePorts = value == 'separate';
+                                      }),
+                                    )
+                                  else if (preset != 'Family')
+                                    FilterChip(
+                                      label: const Text('Separate ports'),
+                                      selected: distributePorts,
+                                      onSelected: (v) =>
+                                          setState(() => distributePorts = v),
+                                    )
+                                  else
+                                    const Text(
+                                      'Family connections share one union stem',
+                                    ),
+                                  DropdownButton<EdgeCrossingStyle>(
+                                    value: crossingStyle,
+                                    items: [
+                                      for (final value
+                                          in EdgeCrossingStyle.values)
+                                        DropdownMenuItem(
+                                          value: value,
+                                          child: Text(
+                                            'Crossings: ${value.name}',
+                                          ),
+                                        ),
+                                    ],
+                                    onChanged: (value) =>
+                                        setState(() => crossingStyle = value!),
+                                  ),
+                                  DropdownButton<EdgeLabelAnchor>(
+                                    value: anchor,
+                                    items: [
+                                      for (final value
+                                          in EdgeLabelAnchor.values)
+                                        DropdownMenuItem(
+                                          value: value,
+                                          child: Text('Label: ${value.name}'),
+                                        ),
+                                    ],
+                                    onChanged: (v) =>
+                                        setState(() => anchor = v!),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -818,6 +829,7 @@ class _DiagramScreenState extends State<DiagramScreen> {
                     ],
                     isResizable: true,
                     viewerController: viewer,
+                    edgeLabelVisibility: config.edgeLabelVisibility,
                     isDraggable: config.isDraggable || connectMode,
                     tools: connectMode
                         ? const [
@@ -840,36 +852,9 @@ class _DiagramScreenState extends State<DiagramScreen> {
                     arrowStyle: config.arrowStyle,
                     lineEndingType: config.lineEndingType,
                     curve: config.animationCurve,
-                    interactionConfig: InteractionConfig(
-                      enableRotation: config.enableRotation,
-                      constrainBounds: config.constrainBounds,
-                      enableFling: config.enableFling,
-                      scrollMode: config.enablePan
-                          ? ScrollMode.both
-                          : ScrollMode.none,
-                    ),
-                    keyboardConfig: KeyboardConfig(
-                      enableKeyboardControls: config.enableKeyboardControls,
-                      keyboardPanDistance: config.keyboardPanDistance,
-                      keyboardZoomFactor: config.keyboardZoomFactor,
-                      animateKeyboardTransitions:
-                          config.animateKeyboardTransitions,
-                      keyboardAnimationCurve: config.keyboardAnimationCurve,
-                      keyboardAnimationDuration:
-                          config.keyboardAnimationDuration,
-                      invertArrowKeyDirection: config.invertArrowKeyDirection,
-                      enableKeyRepeat: config.enableKeyRepeat,
-                      keyRepeatInitialDelay: config.keyRepeatInitialDelay,
-                      keyRepeatInterval: config.keyRepeatInterval,
-                    ),
-                    zoomConfig: ZoomConfig(
-                      minScale: config.minScale,
-                      maxScale: config.maxScale,
-                      enableZoom: config.enableZoom,
-                      enableDoubleTapZoom: config.enableDoubleTapZoom,
-                      doubleTapZoomFactor: config.doubleTapZoomFactor,
-                      enableCtrlScrollToScale: config.enableCtrlScrollToScale,
-                    ),
+                    interactionConfig: config.interactionConfig,
+                    keyboardConfig: config.keyboardConfig,
+                    zoomConfig: config.zoomConfig,
                     router: router,
                     duration: config.animationDuration,
                     linePaint: Paint()

@@ -65,7 +65,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Chart Options',
+                      'Diagram settings',
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                         color: colorScheme.onSurface,
                         fontWeight: FontWeight.bold,
@@ -196,7 +196,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
         ),
         ListTile(
           title: const Text('Node Spacing'),
-          subtitle: Slider(
+          subtitle: _SettingsSlider(
             value: config.nodeSpacing,
             min: 10,
             max: 100,
@@ -212,7 +212,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
         ),
         ListTile(
           title: const Text('Level Spacing'),
-          subtitle: Slider(
+          subtitle: _SettingsSlider(
             value: config.levelSpacing,
             min: 20,
             max: 200,
@@ -259,7 +259,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Slider(
+                      child: _SettingsSlider(
                         value: config.leafColumnCount.toDouble(),
                         min: 1,
                         max: 8,
@@ -312,7 +312,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
       children: [
         ListTile(
           title: const Text('Corner Radius'),
-          subtitle: Slider(
+          subtitle: _SettingsSlider(
             value: config.cornerRadius,
             min: 0,
             max: 20,
@@ -407,10 +407,19 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
                 isExpanded: true,
                 value: config.dashPattern.length,
                 items: [
-                  for (int i = 2; i <= 6; i += 2)
+                  for (final i in ({
+                    2,
+                    4,
+                    6,
+                    config.dashPattern.length,
+                  }.toList()..sort()))
                     DropdownMenuItem(
                       value: i,
-                      child: Text('${i ~/ 2} dash-gap pairs'),
+                      child: Text(
+                        i.isEven
+                            ? '${i ~/ 2} dash-gap pairs'
+                            : '$i pattern elements',
+                      ),
                     ),
                 ],
                 onChanged: (value) {
@@ -441,7 +450,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
                     ? 'Dash ${(i ~/ 2) + 1} Length'
                     : 'Gap ${(i ~/ 2) + 1} Length',
               ),
-              subtitle: Slider(
+              subtitle: _SettingsSlider(
                 value: config.dashPattern[i],
                 min: i % 2 == 0 ? 1 : 0.5, // Dash min: 1, Gap min: 0.5
                 max: i % 2 == 0 ? 20 : 15, // Dash max: 20, Gap max: 15
@@ -459,7 +468,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
           ListTile(
             dense: true,
             title: const Text('Line Thickness'),
-            subtitle: Slider(
+            subtitle: _SettingsSlider(
               value: config.dashThickness,
               min: 0.5,
               max: 5,
@@ -529,6 +538,15 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
           },
         ),
         SwitchListTile(
+          title: const Text('Hide labels when zoomed out'),
+          subtitle: const Text('Hide below 50%; restore above 60%'),
+          value: config.hideLabelsAtLowZoom,
+          onChanged: (value) {
+            config.hideLabelsAtLowZoom = value;
+            onConfigChanged(config);
+          },
+        ),
+        SwitchListTile(
           title: const Text('Enable Zoom'),
           subtitle: const Text('Allow pinch to zoom'),
           value: config.enableZoom,
@@ -550,7 +568,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
       children: [
         ListTile(
           title: const Text('Animation Duration'),
-          subtitle: Slider(
+          subtitle: _SettingsSlider(
             value: config.animationDuration.inMilliseconds.toDouble(),
             min: 100,
             max: 1000,
@@ -640,7 +658,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
         ),
         ListTile(
           title: const Text('Double-tap Zoom Factor'),
-          subtitle: Slider(
+          subtitle: _SettingsSlider(
             value: config.doubleTapZoomFactor,
             min: 1.2,
             max: 4.0,
@@ -651,15 +669,6 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
               onConfigChanged(config);
             },
           ),
-        ),
-        SwitchListTile(
-          title: const Text('Keyboard Controls'),
-          subtitle: const Text('Navigate with arrow keys'),
-          value: config.enableKeyboardControls,
-          onChanged: (value) {
-            config.enableKeyboardControls = value;
-            onConfigChanged(config);
-          },
         ),
         SwitchListTile(
           title: const Text('Ctrl+Scroll to Zoom'),
@@ -692,7 +701,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
       children: [
         ListTile(
           title: const Text('Minimum Scale'),
-          subtitle: Slider(
+          subtitle: _SettingsSlider(
             value: config.minScale,
             min: 0.1,
             max: 1.0,
@@ -706,7 +715,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
         ),
         ListTile(
           title: const Text('Maximum Scale'),
-          subtitle: Slider(
+          subtitle: _SettingsSlider(
             value: config.maxScale,
             min: 2.0,
             max: 10.0,
@@ -791,7 +800,12 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
           title: const Text('Select Node to Center'),
           subtitle: DropdownButton<String>(
             isExpanded: true,
-            value: config.zoomOnNodeId,
+            value:
+                controller.items.any(
+                  (node) => controller.idProvider(node) == config.zoomOnNodeId,
+                )
+                ? config.zoomOnNodeId
+                : null,
             items: controller.items
                 .map(
                   (node) => DropdownMenuItem(
@@ -811,7 +825,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
           subtitle: Row(
             children: [
               Expanded(
-                child: Slider(
+                child: _SettingsSlider(
                   value: config.zoomOnNodeScaleFactor,
                   min: 0.8,
                   max: 3.0,
@@ -963,7 +977,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
         ),
         ListTile(
           title: const Text('Pan Distance'),
-          subtitle: Slider(
+          subtitle: _SettingsSlider(
             value: config.keyboardPanDistance,
             min: 5,
             max: 50,
@@ -977,7 +991,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
         ),
         ListTile(
           title: const Text('Zoom Factor'),
-          subtitle: Slider(
+          subtitle: _SettingsSlider(
             value: config.keyboardZoomFactor,
             min: 1.01,
             max: 1.5,
@@ -1000,7 +1014,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
         ),
         ListTile(
           title: const Text('Key Repeat Initial Delay'),
-          subtitle: Slider(
+          subtitle: _SettingsSlider(
             value: config.keyRepeatInitialDelay.inMilliseconds.toDouble(),
             min: 100,
             max: 1000,
@@ -1016,7 +1030,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
         ),
         ListTile(
           title: const Text('Key Repeat Interval'),
-          subtitle: Slider(
+          subtitle: _SettingsSlider(
             value: config.keyRepeatInterval.inMilliseconds.toDouble(),
             min: 10,
             max: 200,
@@ -1052,7 +1066,7 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
         ListTile(
           title: const Text('Animation Duration'),
           enabled: config.animateKeyboardTransitions,
-          subtitle: Slider(
+          subtitle: _SettingsSlider(
             value: config.keyboardAnimationDuration.inMilliseconds.toDouble(),
             min: 100,
             max: 800,
@@ -1208,4 +1222,30 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Inspector ranges are useful defaults, not constraints on imported fixtures.
+/// Keep valid authored values visible without clamping or mutating the document.
+class _SettingsSlider extends StatelessWidget {
+  final double value, min, max;
+  final int? divisions;
+  final String? label;
+  final ValueChanged<double>? onChanged;
+  const _SettingsSlider({
+    required this.value,
+    required this.min,
+    required this.max,
+    this.divisions,
+    this.label,
+    this.onChanged,
+  });
+  @override
+  Widget build(BuildContext context) => Slider(
+    value: value,
+    min: math.min(min, value),
+    max: math.max(max, value),
+    divisions: divisions,
+    label: label,
+    onChanged: onChanged,
+  );
 }

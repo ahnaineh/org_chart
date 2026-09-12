@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../utils/chart_utils.dart';
 import 'package:dgramz/dgramz.dart';
 
-/// Configuration class for organization chart settings
+/// Shared presentation and camera settings for gallery scenes.
 class ChartConfig {
   // Layout settings
   GraphAxis axis;
@@ -24,6 +24,11 @@ class ChartConfig {
   // Interaction settings
   bool isDraggable;
   bool enableZoom;
+  bool hideLabelsAtLowZoom;
+
+  EdgeLabelVisibility get edgeLabelVisibility => hideLabelsAtLowZoom
+      ? const EdgeLabelVisibility(hideBelow: .5, showAbove: .6)
+      : const EdgeLabelVisibility();
 
   // Scale settings
   double minScale;
@@ -70,7 +75,8 @@ class ChartConfig {
     this.dashThickness = 2.0,
     this.isDraggable = true,
     this.enableZoom = true,
-    this.minScale = 0.5,
+    this.hideLabelsAtLowZoom = true,
+    this.minScale = 0.1,
     this.maxScale = 4.0,
     this.animationDuration = const Duration(milliseconds: 300),
     this.animationCurve = Curves.easeInOut,
@@ -95,6 +101,33 @@ class ChartConfig {
     this.invertArrowKeyDirection = false,
   }) : dashPattern = dashPattern ?? [8.0, 4.0],
        arrowStyle = arrowStyle ?? const SolidGraphArrow();
+
+  InteractionConfig get interactionConfig => InteractionConfig(
+    enableRotation: enableRotation,
+    constrainBounds: constrainBounds,
+    enableFling: enableFling,
+    scrollMode: enablePan ? ScrollMode.both : ScrollMode.none,
+  );
+  ZoomConfig get zoomConfig => ZoomConfig(
+    minScale: minScale,
+    maxScale: maxScale,
+    enableZoom: enableZoom,
+    enableDoubleTapZoom: enableDoubleTapZoom,
+    doubleTapZoomFactor: doubleTapZoomFactor,
+    enableCtrlScrollToScale: enableCtrlScrollToScale,
+  );
+  KeyboardConfig get keyboardConfig => KeyboardConfig(
+    enableKeyboardControls: enableKeyboardControls,
+    keyboardPanDistance: keyboardPanDistance,
+    keyboardZoomFactor: keyboardZoomFactor,
+    animateKeyboardTransitions: animateKeyboardTransitions,
+    keyboardAnimationCurve: keyboardAnimationCurve,
+    keyboardAnimationDuration: keyboardAnimationDuration,
+    invertArrowKeyDirection: invertArrowKeyDirection,
+    enableKeyRepeat: enableKeyRepeat,
+    keyRepeatInitialDelay: keyRepeatInitialDelay,
+    keyRepeatInterval: keyRepeatInterval,
+  );
 
   /// Get a Paint object for lines based on current settings
   Paint getLinePaint(BuildContext context) {
@@ -122,6 +155,7 @@ class ChartConfig {
   Map<String, Object?> toJson() => {
     'isDraggable': isDraggable,
     'enableZoom': enableZoom,
+    'hideLabelsAtLowZoom': hideLabelsAtLowZoom,
     'enableRotation': enableRotation,
     'constrainBounds': constrainBounds,
     'enableDoubleTapZoom': enableDoubleTapZoom,
@@ -178,6 +212,7 @@ class ChartConfig {
     final result = ChartConfig(
       isDraggable: json['isDraggable'] as bool,
       enableZoom: json['enableZoom'] as bool,
+      hideLabelsAtLowZoom: json['hideLabelsAtLowZoom'] as bool? ?? true,
       enableRotation: json['enableRotation'] as bool,
       constrainBounds: json['constrainBounds'] as bool,
       enableDoubleTapZoom: json['enableDoubleTapZoom'] as bool,
