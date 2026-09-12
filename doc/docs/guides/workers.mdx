@@ -5,7 +5,7 @@ title: Workers, virtualization, and export
 
 # Workers, virtualization, and export
 
-These features solve different problems. Workers move placement computation away
+These features solve different problems. Workers move placement and routing computation away
 from the UI; virtualization reduces mounted and painted content; export captures
 the full visible document rather than just the camera viewport.
 
@@ -18,10 +18,43 @@ executors can discard stale results but cannot necessarily cancel their work.
 Browser jobs have a timeout and do not silently fall back to blocking placement
 on the UI isolate.
 
-The surface uses the worker for placement. Flutter widget measurement and its
-relationship/label optimization pipeline still run on the UI isolate. The same
-packaged worker also accepts explicit routing batches through the API below. Extending the worker requires
-serializable strategies and matching codecs registered in both host and worker.
+With an attached surface, `arrange()` awaits placement, relationship routing,
+and any routing retries requested by measured-label optimization. Built-in routing
+batches and shared family branches use the background backend, including container
+boundary routing. Dependency attachments are resolved in order: for example, a
+family's partner connection is resolved before its child stem. Both synchronous
+and asynchronous execution drive the same algorithm.
+
+Flutter measures widgets on the UI isolate. Label placement, conflict evaluation,
+and relationship orchestration also remain there; their routing operations are
+awaited. Asynchronous label placement yields between labels and inside difficult candidate searches on a 4 ms
+cooperative budget; individual operations and conflict scoring can take longer.
+Cancellation is checked inside those searches, so superseded label jobs stop
+without waiting for a complete solve. Routing retries reuse unaffected paths in a
+cache owned by the candidate.
+Settled scenes with at least 64 edges also route in the background on
+initial rendering and edits. `Diagram.backgroundRoutingThreshold` controls this:
+`0` always enables it and `null` keeps synchronous routing. `Genogram` forwards
+the same setting. The surface retains completed geometry while a replacement is
+computed, caches that retained scene across redraws, rejects obsolete results,
+and export waits for pending geometry.
+Dragging and animation still use synchronous incremental routing. Background
+execution does not make widget measurement or every surface update asynchronous.
+
+The surface reuses accepted routes and labels after applying the arrangement.
+Accepted route snapshots also seed later background edits; rejected optimization
+passes never become the retained snapshot. Set `incrementalRouting: false` to
+force recomputation.
+Changing topology, geometry, measured labels, or routing configuration invalidates
+pending or cached results. Cancelling or superseding an arrangement terminates its
+active routing job. Custom routers without a built-in codec retain their
+synchronous implementation inside this pipeline; they are not silently replaced
+by a built-in router.
+
+Layout requests sent to workers contain topology and measured geometry, not
+application edge payloads. Native custom layout implementations still execute in
+an isolate and must themselves be isolate-sendable. Browser extensions require
+serializable strategies and matching codecs in both host and worker.
 The `example/tool` directory includes a custom worker entry point and instructions.
 Rebuild the packaged worker with `dart tool/build_worker.dart` after algorithm
 changes and run the worker parity tests.
@@ -36,8 +69,10 @@ packaged JavaScript worker. Custom routers need a codec before using this API.
 For rapidly changing geometry, own a `RoutingScheduler` and dispose it with the
 caller. A superseded request returns `null`; current failures propagate.
 Diagnostics report request bytes, encoding time, and total elapsed time including
-worker startup and transport. This API does not automatically move the surface's
-family-branch or measured-label pipeline into the worker.
+worker startup and transport. For standalone relationship geometry, use
+`RelationshipLayout.buildAsync(..., session: session)` with an owned
+`RoutingSession`; call `session.cancel()` when disposing or superseding that solve.
+`remoteOperations` and `synchronousOperations` describe which execution paths ran.
 
 ```dart
 import 'package:dgramz/dgramz.dart';
@@ -81,4 +116,4 @@ Use fixed datasets and record node/edge counts, label sizes, selected algorithms
 viewport, hardware, and browser. Measure first layout separately from pan/zoom
 and incremental edits. Existing tests cover representative large-scene culling
 and worker parity; those fixtures are not a universal throughput guarantee.
-Full surface integration and scale qualification are required before hosting.
+Interactive scale qualification remains required before hosting.

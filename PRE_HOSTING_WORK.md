@@ -30,6 +30,13 @@ improve the 100-node fixture from 13.16 s to 0.813 s median routing, with zero
 reported obstacle failures in the updated run. `release/benchmarks` records the
 limited headless scope; larger interactive qualification is still required.
 
+Joint optimization now measures route/node collisions even when labels are disabled
+or not yet measured. Route-only scenes can accept safety-improving detours and
+retain explicit conflict counts when no improvement is possible. Regressions cover the previous zero-conflict shortcut and shared physical paths.
+Label placement now considers foreign painted routes and preserves node-safe
+candidates when its bounded search cannot avoid every route. Labels avoid overlaps
+by default and can extend beyond node bounds into the signed scene.
+
 ## 3. Extend background geometry execution
 
 Worker placement and a public built-in routing execution API are implemented.
@@ -38,10 +45,19 @@ isolate, terminate cancelled jobs, discard superseded results, and expose transf
 size and elapsed time. Six regression tests cover JSON round trips, compiled JS
 parity, native cancellation, stale results, result identity validation, and shared obstacle payloads.
 
-**Still required:** integrate background routing into the shared relationship and
-measured-label pipeline, including family branches, qualify transfer/latency under
-load, and preserve synchronous custom-router extension behavior. Flutter widget
-measurement necessarily remains on the UI isolate.
+The attached surface's `arrange()` now awaits relationship routing and the routing
+passes of measured-label optimization, including family dependencies and container
+boundaries. It reuses accepted geometry after placement, cancels obsolete jobs,
+and preserves synchronous custom-router overrides. Native layout transport strips
+application payloads and normalizes measured sizes. Regression tests cover actual
+surface arrangement, cache reuse, asynchronous label feedback, custom extensions,
+resource isolation, cancellation, and compiled family-branch parity.
+
+**Still required:** finish larger interactive latency qualification. Actual
+browser runs and candidate-owned incremental routing are now implemented. Settled scenes route automatically in the background at a configurable threshold
+(default 64 edges), including initial rendering. Drag-time incremental geometry,
+widget measurement, and label placement/evaluation remain on the UI isolate. This integration does
+not close the interactive performance gate.
 
 ## 4. Qualify larger interactive scenes
 
@@ -62,8 +78,17 @@ Executable extension recipes now include a variable-size grid strategy and an
 atomic selection-alignment command; the guide embeds the tested source. The grid
 honors physical orientation and level alignment and has a custom worker codec.
 
-**Still required:** consolidate inspectors and complete accessibility, keyboard,
-touch, and desktop-input qualification across the shared surface.
+Every scene now uses the shared inspector, including the node editor. Camera
+configuration is mapped in one place, editor fixtures include appearance settings,
+and regression tests exercise real controls in both surfaces. Imported values
+outside default slider ranges and deleted focus targets no longer break the panel.
+The gallery zoom floor allows fitting the family scene on narrow screens. Shared
+responsive controls collapse on small screens, with regression coverage for canvas
+space and expansion in both the editor and process scene.
+
+Mouse and touch gesture tests now cover both diagram/editor surfaces; gallery
+regressions cover shared inspectors and responsive navigation. **Still required:**
+finish the release-browser accessibility and input walkthrough.
 
 ## Release boundary
 

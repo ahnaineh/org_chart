@@ -36,6 +36,12 @@ remain constraints. Bend cost changes route preference, not node placement.
 `StraightEdgeRouter` intentionally does not avoid obstacles. Polyline and spline
 routers provide alternative path styles.
 
+The search uses a direction-aware lower bound, sparse numeric state storage, and
+feasible candidate costs to prune branches. If optimization exhausts its budget,
+a known feasible candidate is retained rather than discarded. Clearance trials
+whose escape points lie inside an obstacle are rejected before grid expansion.
+These bounds improve execution; they do not promise a globally optimal route.
+
 Search and refinement have budgets. Inspect `avoidedObstacles` and diagnostics;
 a fallback preserving endpoints is not proof of a safe route. Impossible geometry
 cannot be repaired by increasing clearance alone. Arrangement may be needed to
@@ -68,3 +74,46 @@ Shared junctions and endpoint contacts are not crossings. Unsafe bridges become
 gaps. Decorations feed stroke rendering, edge picking, and flow motion through
 shared path geometry. Large scenes can exhaust the crossing comparison budget;
 decorations are not a substitute for reducing unnecessary crossings in placement.
+
+## Label placement defaults
+
+Labels avoid other labels and foreign painted routes by default. Node bodies
+remain obstacles. Placement uses measured, rotated bounds and a bounded candidate
+search; if no fully clear solution exists, node safety takes precedence and the
+joint solver reports residual conflicts. The solver reuses scene indexes and
+expands a local search when needed; candidates are generated nearest-first without
+sorting the whole Cartesian grid. Shared stems are scored once as physical
+strokes, rather than counting hidden logical paths.
+
+`EdgeLabelConfig(clampToBounds: true)` explicitly confines labels to node-layout
+bounds. The default is false so labels can use surrounding scene space without
+being pushed back onto nodes. Set `avoidOverlaps: false` when authored anchor
+placement is more important than automatic separation. Routing can then detour
+around the measured labels.
+
+## Labels at different zoom levels
+
+Use the shared `edgeLabelVisibility` setting on `Diagram` or `Genogram`:
+
+```dart
+edgeLabelVisibility: const EdgeLabelVisibility(
+  hideBelow: 0.5,
+  showAbove: 0.6,
+),
+```
+
+Labels disappear below scale 0.5 and return at 0.6. Between those thresholds they
+retain their current visibility, avoiding flicker. Both defaults are zero,
+which keeps labels enabled at every zoom. Configure `ZoomConfig.minScale` below
+the hiding threshold if users should be able to reach it.
+
+Hidden labels are not mounted, built, measured, or animated. Cached sizes and
+placements remain available, and zooming does not request layout or rerouting.
+Full-scene exports include labels regardless of zoom or viewport. This is a
+presentation policy: subsequent document edits and explicit arrangement still
+consider previously measured labels. It does not yet defer all offscreen routing
+or replace full-graph layout with a viewport-only layout.
+
+Custom routers should treat request collections as read-only. The common pipeline
+shares immutable obstacle lists between connections when their constraints match;
+copy a list before modifying it inside an extension.

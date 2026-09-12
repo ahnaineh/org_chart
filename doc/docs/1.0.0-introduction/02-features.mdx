@@ -13,7 +13,7 @@ title: Capabilities and limits
 | Labels | Measured Flutter widgets, multiple labels, shared placement, route-following animation | Offscreen labels need measurement before their size is known |
 | Editing | Selection, drag, resize, connections, waypoints, commands and undo | Business rules and execution semantics belong to the application |
 | Presentation | Rounding, crossing gaps/bridges, edge motion, PNG/PDF export | Unsafe bridges fall back to gaps |
-| Scale | Rendering virtualization and background placement workers | Initial routing and label measurement remain on the UI isolate |
+| Scale | Rendering virtualization, background placement and settled-scene routing | Widget measurement and cooperative label placement remain on the UI isolate |
 | Camera | Separate viewer 0.2.0 dependency | Diagram signed scene-coordinate migration is unfinished |
 
 Use the [roadmap](../roadmap.mdx) for planned capabilities. A feature listed there

@@ -83,8 +83,20 @@ stale results. `LayoutRegistry` recursively serializes built-in and registered
 algorithms; custom browser algorithms must register matching codecs in both the
 host and a custom worker entrypoint. Worker jobs terminate on completion/error,
 and browser jobs time out after 30 seconds. There is no silent UI-thread fallback.
-Run `dart tool/build_worker.dart` after algorithm changes. The worker executes
-placement; scene routing and measured-label optimization remain on the UI isolate.
+Run `dart tool/build_worker.dart` after algorithm changes. Attached-surface
+arrangement also awaits built-in ordinary and family-branch routing, including
+routing passes requested by measured-label optimization. Synchronous and async
+drivers resume the same relationship and optimization kernels. Accepted geometry
+is reused after placement. Custom routers without codecs retain synchronous
+execution; custom overrides are never replaced by built-in routing. Settled
+surfaces route automatically in the background at 64 edges by default; the
+threshold is configurable or disabled with null. Completed paths remain visible
+while replacements run, and exports await pending geometry. Drag-time incremental
+routing, measurement, label placement and conflict scoring remain on the UI isolate.
+Asynchronous label placement cooperatively yields inside candidate searches, reuses
+scene indexes, and lazily enumerates nearby positions. Accepted routing snapshots
+seed background edits; rejected passes remain isolated. Native layout requests, like browser requests, omit
+application payloads and copy measured sizes into plain geometry values.
 
 
 ## Routing and presentation

@@ -33,13 +33,18 @@ of the diagram package.
 
 ## Layout and appearance
 
-**All customizations** opens the shared inspector. Routing and label settings
+**All customizations** opens the same inspector in every scene, including the
+node editor. It controls layout, appearance, camera, keyboard navigation, and
+animation. The editor keeps its workflow-specific controls in its toolbar.
+Routing and label settings
 control clearance, bends, port distribution, crossing decorations, and label
 placement. Available connection modes depend on the relationship semantics:
 family connections retain their shared union/child structure.
 
-Controls scroll separately from the graph on narrow screens, preserving room
-for interaction. Undo/redo are in **Editing actions** when the toolbar is narrow.
+On narrow screens, **Tools and settings** expands the scene controls into a
+scrollable panel. It starts collapsed to preserve canvas space. Desktop controls
+remain expanded. Undo/redo are in **Editing actions** when the playground toolbar
+is narrow.
 
 ## Reproduce a scene
 
@@ -50,7 +55,7 @@ permission is required. Invalid input keeps the dialog open with an error.
 
 Fixtures include nodes, edges, manual positions and sizes, groups, collapse and
 selection state. Diagram playgrounds also include layout, routing, labels, and
-appearance settings. The node editor includes its interaction/animation toggles.
+appearance settings. The node editor also includes appearance settings and its interaction/animation toggles.
 The camera is not part of a fixture; use **Fit diagram** after restoring. Open the
 matching scene before importing, because family and editor data have different
 application schemas. The package itself supplies the generic `DiagramCodec`.

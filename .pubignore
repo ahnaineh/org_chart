@@ -33,3 +33,8 @@ release/
 
 # Historical preview media is not part of the runtime package.
 Sequence 01_5.gif
+
+# Repository-only checks depend on docs and release records excluded above.
+tool/build_site.dart
+tool/check_doc_examples.dart
+tool/check_release_readiness.py

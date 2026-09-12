@@ -9,8 +9,24 @@ The public import is `package:dgramz/dgramz.dart`. It is not published yet.
 - Add cancellable background routing for built-in strategies with compiled-worker
   parity checks and shared obstacle payloads.
 - Bound routing searches locally, index congestion geometry, and preserve feasible
-  paths when congestion optimization exhausts its budget.
-- Add shared JSON scene fixtures across all gallery examples.
+  paths when congestion optimization exhausts its budget. Use direction-aware A*,
+  lazily allocated numeric state pages, and feasible-candidate pruning.
+- Integrate background ordinary/family routing into coordinated arrangement and
+  measured-label rerouting; reuse accepted geometry and cancel obsolete work.
+- Route settled scenes in the background at a configurable threshold; wait for
+  pending geometry during export and reject superseded edits.
+- Reuse unaffected routes during worker label retries. Cooperatively schedule
+  measured-label placement with cancellation checkpoints inside candidate searches.
+- Reuse retained scenes during background redraws and spatially index route-quality
+  scoring without changing its exact geometry predicates.
+- Score actual shared strokes, avoid foreign routes during label placement, and
+  default to overlap avoidance without clamping labels to node bounds.
+- Preserve route caches when only label builder identity changes; stabilize
+  projected paint bounds to prevent endless family-scene repainting.
+- Keep application payloads and Flutter debug geometry out of native layout jobs.
+- Add shared JSON scene fixtures and an inspector across all gallery examples,
+  including editor appearance settings and imported-value handling.
+- Fit narrow gallery scenes with a lower default minimum zoom.
 - Update the documentation framework and theme; embed tested extension recipes.
 - Require completion evidence before hosting or publication workflows can run.
 
