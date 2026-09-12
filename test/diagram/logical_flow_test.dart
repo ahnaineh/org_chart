@@ -45,6 +45,11 @@ void main() {
               ? b.dx - a.dx
               : b.dy - a.dy;
           expect(delta.sign, physical.isReversed ? -1 : 1);
+          // A previous direction's selection must not make a missed tap pass.
+          controller.select(null);
+          controller.centerGraph();
+          await tester.pumpAndSettle();
+          expect(controller.selection, isEmpty);
           await tester.tap(find.text('target'));
           await tester.pumpAndSettle();
           expect(controller.selection, contains('target'));

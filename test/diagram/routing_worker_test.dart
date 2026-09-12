@@ -4,6 +4,8 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
 import 'package:dgramz/src/diagram/worker/routing_protocol.dart';
+import 'package:dgramz/src/diagram/worker/geometry_protocol.dart';
+import 'package:dgramz/src/diagram/worker/message_executor_native.dart';
 
 Map<String, EdgeRouteRequest> fixture(GraphOrientation orientation) => {
   'first': EdgeRouteRequest(
@@ -40,6 +42,100 @@ void compare(Map<String, EdgeRoute> a, Map<String, EdgeRoute> b) {
 }
 
 void main() {
+  test('exhausted search retains the cheaper feasible congested path', () {
+    final result = const OrthogonalEdgeRouter(searchLimit: 1).route(
+      const EdgeRouteRequest(
+        source: Rect.fromLTWH(0, 0, 20, 20),
+        target: Rect.fromLTWH(200, 150, 20, 20),
+        orientation: GraphOrientation.leftToRight,
+        occupiedRoutes: [
+          [Offset(0, 10), Offset(250, 10)],
+          [Offset(30, 160), Offset(60, 160)],
+        ],
+      ),
+    );
+    expect(result.avoidedObstacles, isTrue);
+    final vertical = [
+      for (var i = 1; i < result.points.length; i++)
+        if (result.points[i].dx == result.points[i - 1].dx) result.points[i].dx,
+    ];
+    expect(vertical, isNotEmpty);
+    expect(
+      vertical.every((x) => x < 100),
+      isTrue,
+      reason: 'Keep the low-overlap candidate, not a congestion-blind fallback',
+    );
+  });
+  test('open Manhattan connections do not exhaust a tiny search budget', () {
+    final route = const OrthogonalEdgeRouter(searchLimit: 1).route(
+      EdgeRouteRequest(
+        source: const Rect.fromLTWH(0, 0, 20, 20),
+        target: const Rect.fromLTWH(150, 100, 20, 20),
+        orientation: GraphOrientation.leftToRight,
+      ),
+    );
+    expect(route.avoidedObstacles, isTrue);
+    var length = 0.0;
+    for (var i = 1; i < route.points.length; i++) {
+      final delta = route.points[i] - route.points[i - 1];
+      expect(delta.dx == 0 || delta.dy == 0, isTrue);
+      length += delta.distance;
+    }
+    final span = route.points.last - route.points.first;
+    expect(length, closeTo(span.dx.abs() + span.dy.abs(), .000001));
+  });
+  test(
+    'incremental worker reroutes only paths affected by a new obstacle',
+    () async {
+      final router = IncrementalRouter(const OrthogonalEdgeRouter());
+      final session = RoutingSession();
+      addTearDown(session.cancel);
+      Map<String, EdgeRouteRequest> requests(List<Rect> obstacles) => {
+        for (var i = 0; i < 2; i++)
+          '$i': EdgeRouteRequest(
+            source: Rect.fromLTWH(0, i * 200, 20, 20),
+            target: Rect.fromLTWH(150, i * 200, 20, 20),
+            orientation: GraphOrientation.leftToRight,
+            obstacles: obstacles,
+          ),
+      };
+      final first = await router.routeAllAsync(requests([]), session);
+      final second = await router.routeAllAsync(
+        requests([const Rect.fromLTWH(70, 0, 20, 20)]),
+        session,
+      );
+      expect(router.reused, 1);
+      expect(router.recomputed, 1);
+      expect(second['1']!.points, first['1']!.points);
+      expect(second['0']!.points, isNot(first['0']!.points));
+      expect(second.values.every((r) => r.avoidedObstacles), isTrue);
+      expect(session.remoteOperations, 2);
+      session.cancel();
+      await expectLater(
+        router.routeAllAsync(requests([]), session),
+        throwsA(isA<GeometryCancelled>()),
+      );
+    },
+  );
+  test(
+    'unknown geometry operations fail in native and shared dispatch',
+    () async {
+      final message = <String, Object?>{'operation': 'unknown', 'version': 1};
+      expect(() => executeGeometryMessage(message), throwsFormatException);
+      final execution = startMessage(message);
+      await expectLater(
+        execution.result,
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('Unknown geometry operation'),
+          ),
+        ),
+      );
+    },
+  );
+
   test(
     'worker batches share obstacle data without changing routing results',
     () {

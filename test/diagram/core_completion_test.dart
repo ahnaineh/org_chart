@@ -285,7 +285,7 @@ void main() {
       labelSizes: {'label': const Size(50, 18)},
       nodeBounds: [],
       graphSize: const Size(300, 200),
-      config: const EdgeLabelConfig(),
+      config: const EdgeLabelConfig(avoidOverlaps: false),
       linePaint: Paint(),
     );
     expect(result.passes, 1);
