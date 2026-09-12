@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'layout.dart';
@@ -60,16 +61,18 @@ class LayoutRoutingCoordinator {
     required LayoutRequest request,
     required Future<LayoutResult?> Function(DiagramLayout, LayoutRequest) place,
     Map<String, List<Size>> labels = const {},
-    RoutingFeedback Function(LayoutResult)? evaluate,
+    FutureOr<RoutingFeedback> Function(LayoutResult)? evaluate,
     bool Function()? cancelled,
   }) async {
-    final run = _CoordinationRun(this, base, request, labels, evaluate);
+    final run = _CoordinationRun(this, base, request, labels, null);
     while (!run.done) {
       if (cancelled?.call() ?? false) return null;
       final candidate = run.next();
       final result = await place(candidate.$1, candidate.$2);
       if (result == null || (cancelled?.call() ?? false)) return null;
-      run.accept(result);
+      final feedback = await evaluate?.call(result);
+      if (cancelled?.call() ?? false) return null;
+      run.accept(result, feedback: feedback);
     }
     return run.result;
   }
@@ -252,8 +255,8 @@ class _CoordinationRun {
     );
   }
 
-  void accept(LayoutResult layout) {
-    final feedback =
+  void accept(LayoutResult layout, {RoutingFeedback? feedback}) {
+    feedback ??=
         evaluate?.call(layout) ?? owner._evaluate(request, layout, labels);
     if (feedback.conflicts < 0 ||
         !feedback.cost.isFinite ||

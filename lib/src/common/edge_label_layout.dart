@@ -1,8 +1,11 @@
 import 'dart:math' as math;
+import 'dart:collection';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'edge_models.dart';
 import 'edge_label_geometry.dart';
+import 'path_collision.dart';
+import '../diagram/scene/scene_index.dart';
 
 /// Measured placement shared by routing, painting, hit testing and virtualization.
 class EdgeLabelPlacement {
@@ -91,16 +94,93 @@ class EdgeLabelLayout {
     required Size graphSize,
     List<Rect> nodeBounds = const [],
     Map<String, List<Offset>>? paths,
+    List<({List<Offset> points, Set<String> owners})> physicalPaths = const [],
     EdgeStyle Function(EdgeInfo<E>)? edgeStyleProvider,
     Set<String>? labelIds,
     Map<String, EdgeLabelPlacement> fixedPlacements = const {},
   }) {
+    late Map<String, EdgeLabelPlacement> result;
+    for (final _ in _placeSteps<E>(
+      edges: edges,
+      sizes: sizes,
+      config: config,
+      graphSize: graphSize,
+      nodeBounds: nodeBounds,
+      paths: paths,
+      physicalPaths: physicalPaths,
+      edgeStyleProvider: edgeStyleProvider,
+      labelIds: labelIds,
+      fixedPlacements: fixedPlacements,
+      complete: (value) => result = value,
+    )) {}
+    return result;
+  }
+
+  static Future<Map<String, EdgeLabelPlacement>> placeAsync<E>({
+    required List<EdgeInfo<E>> edges,
+    required Map<String, Size> sizes,
+    required EdgeLabelConfig config,
+    required Size graphSize,
+    List<Rect> nodeBounds = const [],
+    Map<String, List<Offset>>? paths,
+    List<({List<Offset> points, Set<String> owners})> physicalPaths = const [],
+    EdgeStyle Function(EdgeInfo<E>)? edgeStyleProvider,
+    Set<String>? labelIds,
+    Map<String, EdgeLabelPlacement> fixedPlacements = const {},
+    void Function()? checkCancelled,
+  }) async {
+    checkCancelled?.call();
+    late Map<String, EdgeLabelPlacement> result;
+    final budget = Stopwatch()..start();
+    for (final _ in _placeSteps<E>(
+      edges: edges,
+      sizes: sizes,
+      config: config,
+      graphSize: graphSize,
+      nodeBounds: nodeBounds,
+      paths: paths,
+      physicalPaths: physicalPaths,
+      edgeStyleProvider: edgeStyleProvider,
+      labelIds: labelIds,
+      fixedPlacements: fixedPlacements,
+      complete: (value) => result = value,
+    )) {
+      checkCancelled?.call();
+      if (budget.elapsedMicroseconds >= 4000) {
+        await Future<void>.delayed(Duration.zero);
+        checkCancelled?.call();
+        budget.reset();
+      }
+    }
+    return result;
+  }
+
+  static Iterable<void> _placeSteps<E>({
+    required List<EdgeInfo<E>> edges,
+    required Map<String, Size> sizes,
+    required EdgeLabelConfig config,
+    required Size graphSize,
+    List<Rect> nodeBounds = const [],
+    Map<String, List<Offset>>? paths,
+    List<({List<Offset> points, Set<String> owners})> physicalPaths = const [],
+    EdgeStyle Function(EdgeInfo<E>)? edgeStyleProvider,
+    Set<String>? labelIds,
+    Map<String, EdgeLabelPlacement> fixedPlacements = const {},
+    required void Function(Map<String, EdgeLabelPlacement>) complete,
+  }) sync* {
     final defaultConfig = config;
     final placedRects = <Rect>[
       for (final p in fixedPlacements.values)
         p.bounds.inflate(config.overlapPadding),
     ];
     final result = <String, EdgeLabelPlacement>{...fixedPlacements};
+    final nodeIndex = SceneIndex<int>({
+      for (var i = 0; i < nodeBounds.length; i++) i: nodeBounds[i],
+    });
+    final routeIndex = SceneIndex<int>({
+      for (var i = 0; i < physicalPaths.length; i++)
+        i: SceneIndex.pathBounds(physicalPaths[i].points),
+    });
     for (final edge in edges) {
       if (fixedPlacements.containsKey(edge.id)) continue;
       final config = edge.label?.config ?? defaultConfig;
@@ -154,70 +234,154 @@ class EdgeLabelLayout {
         size.width * math.sin(rotation).abs() +
             size.height * math.cos(rotation).abs(),
       );
-      if (size != Size.zero && nodeBounds.isNotEmpty) {
-        final obstacles = [
-          ...nodeBounds,
-          if (config.avoidOverlaps) ...placedRects,
-        ];
+      if (size != Size.zero) {
         final padding = config.overlapPadding;
-        bool free(Offset p) => obstacles.every(
-          (r) => !r.overlaps(
-            Rect.fromCenter(
-              center: p,
-              width: extent.width + 2 * padding,
-              height: extent.height + 2 * padding,
-            ),
-          ),
+        Rect labelRect(Offset p) => Rect.fromCenter(
+          center: p,
+          width: extent.width + 2 * padding,
+          height: extent.height + 2 * padding,
         );
-        if (!free(position)) {
+        // Stop once a candidate cannot beat the incumbent. Scores below the
+        // limit remain exact; rejected candidates need no further collisions.
+        int hardConflicts(Offset p, [int? limit]) {
+          final rect = labelRect(p);
+          var count = 0;
+          for (final _ in nodeIndex.query(rect)) {
+            if (++count == limit) return count;
+          }
+          if (config.avoidOverlaps) {
+            for (final placed in placedRects) {
+              if (rect.overlaps(placed) && ++count == limit) return count;
+            }
+          }
+          return count;
+        }
+
+        int routeConflicts(Offset p, [int? limit]) {
+          if (!config.avoidOverlaps) return 0;
+          final rect = labelRect(p);
+          var count = 0;
+          for (final i in routeIndex.query(rect)) {
+            if (!physicalPaths[i].owners.contains(edge.relationshipId) &&
+                pathIntersectsRect(physicalPaths[i].points, rect) &&
+                ++count == limit) {
+              return count;
+            }
+          }
+          return count;
+        }
+
+        var bestHard = hardConflicts(position);
+        var bestRoutes = routeConflicts(position);
+        if (bestHard != 0 || bestRoutes != 0) {
           // The nearest point outside a union of axis-aligned forbidden
           // rectangles lies on an obstacle boundary or a projection of the
           // desired point. Include intersections, not just single-axis nudges:
           // a crowded corner can require movement on both axes.
-          final xs = <double>{position.dx};
-          final ys = <double>{position.dy};
-          for (final rect in obstacles) {
-            xs.addAll([
-              rect.left - extent.width / 2 - padding,
-              rect.right + extent.width / 2 + padding,
-            ]);
-            ys.addAll([
-              rect.top - extent.height / 2 - padding,
-              rect.bottom + extent.height / 2 + padding,
-            ]);
-          }
-          final orderedX = xs.toList()
-            ..sort(
-              (a, b) =>
-                  (a - position.dx).abs().compareTo((b - position.dx).abs()),
-            );
-          final orderedY = ys.toList()
-            ..sort(
-              (a, b) =>
-                  (a - position.dy).abs().compareTo((b - position.dy).abs()),
-            );
-          final candidates = [
-            for (final x in orderedX.take(32))
-              for (final y in orderedY.take(32)) Offset(x, y),
-          ];
-          candidates.sort(
-            (a, b) => (a - position).distanceSquared.compareTo(
-              (b - position).distanceSquared,
-            ),
-          );
-          for (var candidate in candidates) {
-            if (config.clampToBounds) {
-              candidate = _EdgeLabelLayout.clampToBounds(
-                position: candidate,
-                size: extent,
-                bounds: graphSize,
+          var bestPosition = position;
+          final radius = math.max(32.0, extent.longestSide * 2 + padding);
+          for (final region in <Rect?>[
+            Rect.fromCircle(center: position, radius: radius),
+            Rect.fromCircle(center: position, radius: radius * 4),
+            null,
+          ]) {
+            final obstacles = <Rect>[
+              if (region == null)
+                ...nodeBounds
+              else
+                ...nodeIndex.query(region).map((i) => nodeBounds[i]),
+              if (config.avoidOverlaps)
+                ...placedRects.where(
+                  (r) => region == null || r.overlaps(region),
+                ),
+            ];
+            final foreignPaths = <List<Offset>>[
+              if (config.avoidOverlaps)
+                for (final i
+                    in region == null
+                        ? Iterable<int>.generate(physicalPaths.length)
+                        : routeIndex.query(region))
+                  if (!physicalPaths[i].owners.contains(edge.relationshipId))
+                    physicalPaths[i].points,
+            ];
+            final xs = <double>{position.dx};
+            final ys = <double>{position.dy};
+            for (final rect in obstacles) {
+              xs.addAll([
+                rect.left - extent.width / 2 - padding,
+                rect.right + extent.width / 2 + padding,
+              ]);
+              ys.addAll([
+                rect.top - extent.height / 2 - padding,
+                rect.bottom + extent.height / 2 + padding,
+              ]);
+            }
+            final nodeXs = Set<double>.of(xs), nodeYs = Set<double>.of(ys);
+            for (final path in foreignPaths) {
+              for (final p in path) {
+                xs.addAll([
+                  p.dx - extent.width / 2 - padding - .001,
+                  p.dx + extent.width / 2 + padding + .001,
+                ]);
+                ys.addAll([
+                  p.dy - extent.height / 2 - padding - .001,
+                  p.dy + extent.height / 2 + padding + .001,
+                ]);
+              }
+            }
+            List<double> nearest(Set<double> values, double origin) {
+              // Near-identical boundaries must not exhaust the search budget.
+              final unique = <int, double>{};
+              for (final v in values) {
+                unique.putIfAbsent((v * 100).round(), () => v);
+              }
+              return unique.values.toList()..sort(
+                (a, b) => (a - origin).abs().compareTo((b - origin).abs()),
               );
             }
-            if (free(candidate)) {
-              position = candidate;
-              break;
+
+            final orderedX = nearest(xs, position.dx),
+                orderedY = nearest(ys, position.dy);
+            final candidates = _nearestCandidates([
+              (orderedX.take(32).toList(), orderedY.take(32).toList()),
+              (
+                nearest(nodeXs, position.dx).take(32).toList(),
+                nearest(nodeYs, position.dy).take(32).toList(),
+              ),
+            ], position);
+            var candidateIndex = 0;
+            for (var candidate in candidates) {
+              // The async driver can yield within a difficult label, not just
+              // between labels. The synchronous driver consumes the same search.
+              if (candidateIndex++ % 16 == 0) yield null;
+              if (config.clampToBounds) {
+                candidate = _EdgeLabelLayout.clampToBounds(
+                  position: candidate,
+                  size: extent,
+                  bounds: graphSize,
+                );
+              }
+              final hard = hardConflicts(candidate, bestHard + 1);
+              if (hard > bestHard) continue;
+              if (hard == bestHard && bestRoutes == 0) continue;
+              final routes = routeConflicts(
+                candidate,
+                hard == bestHard ? bestRoutes + 1 : null,
+              );
+              if (hard < bestHard ||
+                  (hard == bestHard && routes < bestRoutes)) {
+                bestHard = hard;
+                bestRoutes = routes;
+                bestPosition = candidate;
+              }
+              if (hard == 0 && routes == 0) {
+                bestPosition = candidate;
+                break;
+              }
             }
+            if (bestHard == 0 && bestRoutes == 0) break;
           }
+          position = bestPosition;
         }
       }
       if (size != Size.zero) {
@@ -239,8 +403,48 @@ class EdgeLabelLayout {
         angle,
         _EdgeLabelLayout.rectFor(position, extent),
       );
+      yield null;
     }
-    return result;
+    complete(result);
+  }
+}
+
+/// Cartesian products of distance-ordered axes are monotone. Enumerate their
+/// nearest points lazily instead of constructing and sorting thousands of pairs
+/// before testing the first candidate.
+Iterable<Offset> _nearestCandidates(
+  List<(List<double>, List<double>)> grids,
+  Offset origin,
+) sync* {
+  final queue = SplayTreeMap<double, List<(int, int, int)>>();
+  final visited = <(int, int, int)>{};
+  final emitted = <Offset>{};
+  void add(int grid, int x, int y) {
+    final axes = grids[grid];
+    if (x >= axes.$1.length ||
+        y >= axes.$2.length ||
+        !visited.add((grid, x, y))) {
+      return;
+    }
+    final point = Offset(axes.$1[x], axes.$2[y]);
+    queue.putIfAbsent((point - origin).distanceSquared, () => []).add((
+      grid,
+      x,
+      y,
+    ));
+  }
+
+  for (var i = 0; i < grids.length; i++) {
+    add(i, 0, 0);
+  }
+  while (queue.isNotEmpty) {
+    final key = queue.firstKey()!, bucket = queue[key]!;
+    final (grid, x, y) = bucket.removeLast();
+    if (bucket.isEmpty) queue.remove(key);
+    final point = Offset(grids[grid].$1[x], grids[grid].$2[y]);
+    if (emitted.add(point)) yield point;
+    add(grid, x + 1, y);
+    add(grid, x, y + 1);
   }
 }
 

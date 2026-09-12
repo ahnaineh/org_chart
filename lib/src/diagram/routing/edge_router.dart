@@ -2,6 +2,8 @@ import 'route_geometry.dart';
 import 'endpoint_channel.dart';
 import 'route_quality.dart';
 import 'dart:math' as math;
+import 'dart:collection';
+import 'dart:typed_data';
 import '../geometry/geometry.dart';
 import '../layout.dart';
 
@@ -590,6 +592,61 @@ class OrthogonalEdgeRouter extends EdgeRouter {
     Offset? startDirection,
     Offset? endDirection,
   }) {
+    // No visibility path can reach a point strictly inside an obstacle. This
+    // occurs when preferred clearance closes an endpoint's escape corridor.
+    // Reject that clearance trial before exploring an unreachable search goal;
+    // the caller can then try a smaller margin without exhausting the grid.
+    for (final rect in obstacles) {
+      bool inside(Offset p) =>
+          p.dx > rect.left &&
+          p.dx < rect.right &&
+          p.dy > rect.top &&
+          p.dy < rect.bottom;
+      if (inside(start) || inside(end)) return null;
+    }
+    // A clear Manhattan path with the minimum number of bends and zero
+    // congestion attains the objective's lower bound. Certify it directly;
+    // obstacle-rich grids are unnecessary for these ordinary open connections.
+    final simple = <List<Offset>>[
+      if (start.dx == end.dx || start.dy == end.dy) [start, end],
+      [start, Offset(end.dx, start.dy), end],
+      [start, Offset(start.dx, end.dy), end],
+    ];
+    _CongestionIndex? simpleCongestion;
+    List<Offset>? incumbent;
+    var upperBound = double.infinity;
+    for (final candidate in simple) {
+      final path = _simplify(candidate);
+      if (path.length < 2 || !pathAvoidsRectangles(path, obstacles)) continue;
+      double dot(Offset a, Offset b) => a.dx * b.dx + a.dy * b.dy;
+      if ((startDirection != null &&
+              dot(path[1] - path[0], startDirection) < 0) ||
+          (endDirection != null &&
+              dot(path.last - path[path.length - 2], endDirection) < 0)) {
+        continue;
+      }
+      simpleCongestion ??= _CongestionIndex(occupied);
+      var congestion = 0.0, length = 0.0;
+      for (var i = 1; i < path.length; i++) {
+        length += (path[i] - path[i - 1]).distance;
+        congestion += simpleCongestion.cost(
+          path[i - 1],
+          path[i],
+          start,
+          end,
+          separation: edgeSeparation,
+          overlapPenalty: overlapPenalty,
+          crossingPenalty: crossingPenalty,
+          contactPenalty: contactPenalty,
+        );
+      }
+      if (congestion == 0) return path;
+      final cost = length + congestion + (path.length - 2) * bendPenalty;
+      if (cost < upperBound) {
+        upperBound = cost;
+        incumbent = path;
+      }
+    }
     // Search a local visibility grid first. Distant scene geometry must not
     // consume the search budget of a short connection. Expand the domain when
     // a local corridor is blocked; every candidate still uses obstacle checks.
@@ -628,6 +685,8 @@ class OrthogonalEdgeRouter extends EdgeRouter {
             : math.max(1, searchLimit ~/ 4),
         startDirection: startDirection,
         endDirection: endDirection,
+        incumbent: incumbent,
+        upperBound: upperBound,
       );
       if (result != null) return result;
     }
@@ -644,6 +703,8 @@ class OrthogonalEdgeRouter extends EdgeRouter {
     required int iterationLimit,
     Offset? startDirection,
     Offset? endDirection,
+    List<Offset>? incumbent,
+    double upperBound = double.infinity,
   }) {
     final xs = <double>{start.dx, end.dx}, ys = <double>{start.dy, end.dy};
     for (final rect in obstacles) {
@@ -678,9 +739,15 @@ class OrthogonalEdgeRouter extends EdgeRouter {
     final first = y.indexOf(start.dy) * width + x.indexOf(start.dx),
         last = y.indexOf(end.dy) * width + x.indexOf(end.dx);
     Offset point(int i) => Offset(x[i % width], y[i ~/ width]);
-    double heuristic(int i) {
-      final p = point(i);
-      return (p.dx - end.dx).abs() + (p.dy - end.dy).abs();
+    double heuristic(Offset p, int incoming) {
+      final dx = (p.dx - end.dx).abs(), dy = (p.dy - end.dy).abs();
+      final mustBend =
+          (dx > 0 && dy > 0) ||
+          (dx > 0 && incoming == 2) ||
+          (dy > 0 && incoming == 1);
+      // A direction-aware lower bound avoids exploring entire equal-distance
+      // plateaus. Obstacles and congestion can only increase the remaining cost.
+      return dx + dy + (mustBend ? bendPenalty : 0);
     }
 
     final columnObstacles = <double, List<Rect>>{};
@@ -706,44 +773,47 @@ class OrthogonalEdgeRouter extends EdgeRouter {
       );
     }
 
-    final linkCosts = <(int, int), double>{};
-    double linkCost(int from, int to) =>
-        linkCosts.putIfAbsent(from < to ? (from, to) : (to, from), () {
-          final a = point(from), b = point(to);
-          return clear(a, b)
-              ? (a - b).distance + congestion(a, b)
-              : double.infinity;
-        });
+    final linkCosts = HashMap<int, double>();
+    double linkCost(int from, int to) => linkCosts.putIfAbsent(
+      math.min(from, to) * 2 + ((from - to).abs() == 1 ? 0 : 1),
+      () {
+        final a = point(from), b = point(to);
+        return clear(a, b)
+            ? (a - b).distance + congestion(a, b)
+            : double.infinity;
+      },
+    );
     // Three states per coordinate: no incoming direction, horizontal, vertical.
     final initial = first * 3;
-    final queue = _MinHeap()..add((heuristic(first), initial));
-    final costs = <int, double>{initial: 0}, previous = <int, int>{};
-    final closed = <int>{};
+    final initialEstimate = heuristic(point(first), 0);
+    final queue = _MinHeap()..add((initialEstimate, initialEstimate, initial));
+    final states = _SearchStates()..set(initial, 0, initial);
     var iterations = 0;
     while (queue.isNotEmpty &&
         iterations++ < iterationLimit &&
         budget.remaining > 0) {
       budget.remaining--;
-      final state = queue.remove().$2;
-      if (!closed.add(state)) continue;
+      final state = queue.remove().$3;
+      if (!states.close(state)) continue;
       final current = state ~/ 3, incoming = state % 3;
       if (current == last) {
         final path = <Offset>[end];
         var cursor = state;
         while (cursor != initial) {
-          cursor = previous[cursor]!;
+          cursor = states.previous(cursor);
           path.add(point(cursor ~/ 3));
         }
         return path.reversed.toList();
       }
       final row = current ~/ width, col = current % width;
+      final currentPoint = point(current), currentCost = states.cost(state);
       for (final next in [
         if (col > 0) current - 1,
         if (col + 1 < width) current + 1,
         if (row > 0) current - width,
         if (row + 1 < y.length) current + width,
       ]) {
-        final delta = point(next) - point(current);
+        final nextPoint = point(next), delta = nextPoint - currentPoint;
         double dot(Offset a, Offset b) => a.dx * b.dx + a.dy * b.dy;
         if (current == first &&
             startDirection != null &&
@@ -757,32 +827,81 @@ class OrthogonalEdgeRouter extends EdgeRouter {
         }
         final direction = next ~/ width == row ? 1 : 2;
         final nextState = next * 3 + direction;
-        if (closed.contains(nextState)) {
+        if (states.isClosed(nextState)) {
           continue;
         }
         final link = linkCost(current, next);
         if (!link.isFinite) continue;
         final cost =
-            costs[state]! +
+            currentCost +
             link +
             (incoming != 0 && incoming != direction ? bendPenalty : 0);
-        if (cost < (costs[nextState] ?? double.infinity)) {
-          costs[nextState] = cost;
-          previous[nextState] = state;
-          queue.add((cost + heuristic(next), nextState));
+        if (cost < states.cost(nextState)) {
+          final estimate = heuristic(nextPoint, direction);
+          // A known feasible path bounds the search objective. Branches whose
+          // lower bound cannot improve it need neither storage nor expansion.
+          if (cost + estimate >= upperBound) continue;
+          states.set(nextState, cost, state);
+          queue.add((cost + estimate, estimate, nextState));
         }
       }
     }
-    return null;
+    return incumbent;
   }
 }
 
+/// Sparse numeric storage: allocate only pages touched by the bounded search,
+/// never an array proportional to the full Cartesian visibility grid.
+class _SearchStates {
+  static const _pageSize = 256;
+  final _pages = HashMap<int, _SearchPage>();
+  int _page(int state) => state ~/ _pageSize;
+  int _slot(int state) => state % _pageSize;
+  double cost(int state) {
+    final page = _pages[_page(state)], slot = _slot(state);
+    return page == null || page.flags[slot] == 0
+        ? double.infinity
+        : page.costs[slot];
+  }
+
+  bool isClosed(int state) =>
+      (_pages[_page(state)]?.flags[_slot(state)] ?? 0) == 2;
+  bool close(int state) {
+    final page = _pages[_page(state)]!, slot = _slot(state);
+    if (page.flags[slot] == 2) return false;
+    page.flags[slot] = 2;
+    return true;
+  }
+
+  void set(int state, double cost, int previous) {
+    final page = _pages.putIfAbsent(_page(state), _SearchPage.new);
+    final slot = _slot(state);
+    page.flags[slot] = 1;
+    page.costs[slot] = cost;
+    page.parents[slot] = previous.toDouble();
+  }
+
+  int previous(int state) =>
+      _pages[_page(state)]!.parents[_slot(state)].toInt();
+}
+
+class _SearchPage {
+  final costs = Float64List(_SearchStates._pageSize);
+  // Float64 retains integer grid IDs beyond Int32 without wrapping in large
+  // sparse coordinate domains, including the JavaScript worker.
+  final parents = Float64List(_SearchStates._pageSize);
+  final flags = Uint8List(_SearchStates._pageSize);
+}
+
 class _MinHeap {
-  final List<(double, int)> _values = [];
+  final List<(double, double, int)> _values = [];
   bool get isNotEmpty => _values.isNotEmpty;
-  bool _less((double, int) a, (double, int) b) =>
-      a.$1 < b.$1 || (a.$1 == b.$1 && a.$2 < b.$2);
-  void add((double, int) value) {
+  // For equal admissible total cost, advance toward the target before exploring
+  // other points on the same plateau. State ID is the deterministic final tie.
+  bool _less((double, double, int) a, (double, double, int) b) =>
+      a.$1 < b.$1 ||
+      (a.$1 == b.$1 && (a.$2 < b.$2 || (a.$2 == b.$2 && a.$3 < b.$3)));
+  void add((double, double, int) value) {
     _values.add(value);
     var i = _values.length - 1;
     while (i > 0) {
@@ -794,7 +913,7 @@ class _MinHeap {
     _values[i] = value;
   }
 
-  (double, int) remove() {
+  (double, double, int) remove() {
     final result = _values.first, tail = _values.removeLast();
     if (_values.isEmpty) return result;
     var i = 0;
@@ -844,11 +963,7 @@ class _CongestionIndex {
     horizontal.sort(order);
     vertical.sort(order);
   }
-  Iterable<(double, double, double)> range(
-    List<(double, double, double)> values,
-    double lo,
-    double hi,
-  ) sync* {
+  int lowerBound(List<(double, double, double)> values, double lo) {
     var left = 0, right = values.length;
     while (left < right) {
       final middle = (left + right) ~/ 2;
@@ -858,9 +973,7 @@ class _CongestionIndex {
         right = middle;
       }
     }
-    for (var i = left; i < values.length && values[i].$1 <= hi; i++) {
-      yield values[i];
-    }
+    return left;
   }
 
   double cost(
@@ -878,18 +991,26 @@ class _CongestionIndex {
     final hi = isHorizontal ? math.max(a.dx, b.dx) : math.max(a.dy, b.dy);
     final axis = isHorizontal ? a.dy : a.dx;
     var result = 0.0;
-    for (final segment in range(
-      isHorizontal ? horizontal : vertical,
-      axis - separation,
-      axis + separation,
-    )) {
+    final parallel = isHorizontal ? horizontal : vertical;
+    for (
+      var i = lowerBound(parallel, axis - separation);
+      i < parallel.length && parallel[i].$1 <= axis + separation;
+      i++
+    ) {
+      final segment = parallel[i];
       final distance = (axis - segment.$1).abs();
       result +=
           math.max(0, math.min(hi, segment.$3) - math.max(lo, segment.$2)) *
           overlapPenalty *
           (distance < 1e-7 ? 1 : (1 - distance / separation) * .25);
     }
-    for (final segment in range(isHorizontal ? vertical : horizontal, lo, hi)) {
+    final perpendicular = isHorizontal ? vertical : horizontal;
+    for (
+      var i = lowerBound(perpendicular, lo);
+      i < perpendicular.length && perpendicular[i].$1 <= hi;
+      i++
+    ) {
+      final segment = perpendicular[i];
       if (segment.$1 >= hi) continue;
       if (axis > segment.$2 && axis < segment.$3) {
         result += crossingPenalty;

@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:js_interop';
-import 'layout_protocol.dart';
-import 'routing_protocol.dart';
+import 'geometry_protocol.dart';
+export 'geometry_protocol.dart' show executeGeometryMessage;
 
 @JS('self')
 external WorkerScope get scope;
@@ -30,8 +30,3 @@ void runLayoutWorker() {
     }
   }).toJS;
 }
-
-Map<String, Object?> executeGeometryMessage(Map message) =>
-    message['operation'] == 'routing'
-    ? RoutingProtocol.execute(message)
-    : LayoutProtocol.execute(message);

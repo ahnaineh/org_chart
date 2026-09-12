@@ -1,5 +1,7 @@
 library;
 
+export 'src/common/edge_label_visibility.dart';
+
 export 'src/common/edge_path_renderer.dart'
     show SolidGraphArrow, DashedGraphArrow, GraphArrowStyle, LineEndingType;
 export 'src/common/node_builder_details.dart' show NodeBuilderDetails;
@@ -109,3 +111,5 @@ export 'src/diagram/layouts/reflected_layout.dart';
 export 'src/diagram/layout_coordination.dart';
 
 export 'src/diagram/routing/routing_execution.dart';
+
+export 'src/diagram/routing/routing_program.dart' show RoutingSession;

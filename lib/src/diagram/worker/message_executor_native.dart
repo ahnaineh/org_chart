@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:isolate';
 import 'message_execution.dart';
-import 'routing_protocol.dart';
+import 'geometry_protocol.dart';
 
 void _run((Map<String, Object?>, SendPort) input) {
   try {
-    input.$2.send(RoutingProtocol.execute(input.$1));
+    input.$2.send(executeGeometryMessage(input.$1));
   } catch (error, stack) {
     input.$2.send([error.toString(), stack.toString()]);
   }

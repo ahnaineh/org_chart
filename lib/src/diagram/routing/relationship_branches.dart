@@ -4,7 +4,9 @@ import 'branch_router.dart';
 import 'edge_router.dart';
 import '../graph.dart';
 import 'group_boundaries.dart';
-import 'boundary_branch_router.dart';
+import 'branch_request.dart';
+import 'routing_program.dart';
+import '../worker/branch_protocol.dart';
 
 /// Materializes explicitly grouped relationships as a stem/bus/terminal scene.
 /// Callers choose group membership according to their domain conventions.
@@ -22,6 +24,42 @@ List<EdgeInfo<E>> routeRelationshipBranches<E>({
   List<DiagramGroup> containers = const [],
   Map<String, Rect> groupBounds = const {},
 }) {
+  late List<EdgeInfo<E>> result;
+  for (final step in relationshipBranchSteps<E>(
+    groups: groups,
+    rectangles: rectangles,
+    branchRouter: branchRouter,
+    router: router,
+    idProvider: idProvider,
+    routingObstacles: routingObstacles,
+    labelObstacles: labelObstacles,
+    labelOwners: labelOwners,
+    occupiedRoutes: occupiedRoutes,
+    boundaryRouting: boundaryRouting,
+    containers: containers,
+    groupBounds: groupBounds,
+    complete: (value) => result = value,
+  )) {
+    step.run();
+  }
+  return result;
+}
+
+Iterable<RoutingStep<dynamic>> relationshipBranchSteps<E>({
+  required Map<String, List<EdgeInfo<E>>> groups,
+  required Map<String, Rect> rectangles,
+  required BranchRouter branchRouter,
+  required EdgeRouter router,
+  required String Function(E) idProvider,
+  List<Rect> routingObstacles = const [],
+  Map<String, Rect> labelObstacles = const {},
+  Map<String, String> labelOwners = const {},
+  List<List<Offset>> occupiedRoutes = const [],
+  GroupBoundaryRouting? boundaryRouting,
+  List<DiagramGroup> containers = const [],
+  Map<String, Rect> groupBounds = const {},
+  required void Function(List<EdgeInfo<E>>) complete,
+}) sync* {
   final result = <EdgeInfo<E>>[];
   final occupied = <List<Offset>>[...occupiedRoutes];
   final ordered = groups.entries.toList()
@@ -36,56 +74,38 @@ List<EdgeInfo<E>> routeRelationshipBranches<E>({
       final rect = rectangles[member];
       if (rect != null) parentBounds = parentBounds.expandToInclude(rect);
     }
-    final route = boundaryRouting != null && containers.isNotEmpty
-        ? routeBoundaryBundle(
-            source: idProvider(first.source.data),
-            targetIds: {
-              for (final edge in edges) edge.id: idProvider(edge.target.data),
-            },
-            origin: origin,
-            parentBounds: parentBounds,
-            targets: {
-              for (final edge in edges)
-                edge.id: rectangles[idProvider(edge.target.data)]!,
-            },
-            targetPorts: {for (final edge in edges) edge.id: edge.points.last},
-            obstacles: [
-              ...rectangles.values,
-              ...routingObstacles,
-              for (final e in labelObstacles.entries)
-                if (!edges.any(
-                  (edge) => edge.id == (labelOwners[e.key] ?? e.key),
-                ))
-                  e.value,
-            ],
-            orientation: first.orientation,
-            router: router,
-            boundary: boundaryRouting,
-            groups: containers,
-            groupBounds: groupBounds,
-            occupiedRoutes: occupied,
-          )
-        : branchRouter.route(
-            origin: origin,
-            parentBounds: parentBounds,
-            targets: {
-              for (final edge in edges)
-                edge.id: rectangles[idProvider(edge.target.data)]!,
-            },
-            targetPorts: {for (final edge in edges) edge.id: edge.points.last},
-            obstacles: [
-              ...rectangles.values,
-              ...routingObstacles,
-              for (final e in labelObstacles.entries)
-                if (!edges.any(
-                  (edge) => edge.id == (labelOwners[e.key] ?? e.key),
-                ))
-                  e.value,
-            ],
-            orientation: first.orientation,
-            router: router,
-            occupiedRoutes: occupied,
-          );
+    final request = BranchRequest(
+      source: idProvider(first.source.data),
+      targetIds: {
+        for (final edge in edges) edge.id: idProvider(edge.target.data),
+      },
+      origin: origin,
+      parentBounds: parentBounds,
+      targets: {
+        for (final edge in edges)
+          edge.id: rectangles[idProvider(edge.target.data)]!,
+      },
+      targetPorts: {for (final edge in edges) edge.id: edge.points.last},
+      obstacles: [
+        ...rectangles.values,
+        ...routingObstacles,
+        for (final e in labelObstacles.entries)
+          if (!edges.any((edge) => edge.id == (labelOwners[e.key] ?? e.key)))
+            e.value,
+      ],
+      orientation: first.orientation,
+      occupiedRoutes: occupied,
+      boundary: boundaryRouting,
+      groups: containers,
+      groupBounds: groupBounds,
+    );
+    final step = RoutingStep<BranchRoute>(
+      () => request.route(router, branchRouter),
+      () => BranchProtocol.encode(router, branchRouter, request),
+      (reply) => BranchProtocol.decode(reply, request.targets.keys.toSet()),
+    );
+    yield step;
+    final route = step.result;
     occupied.addAll([route.stem, route.bus, ...route.branches.values]);
     final shared = [
       SharedEdgePath(
@@ -110,7 +130,7 @@ List<EdgeInfo<E>> routeRelationshipBranches<E>({
       );
     }
   }
-  return result;
+  complete(result);
 }
 
 /// All physical geometry, including shared strokes, uses the same transform.

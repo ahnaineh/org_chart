@@ -29,10 +29,12 @@ class RoutingProtocol {
   }
 
   static Map<String, Object?> router(EdgeRouter router) {
-    if (router is StraightEdgeRouter) {
+    if (router is StraightEdgeRouter &&
+        router.runtimeType == StraightEdgeRouter) {
       return {'type': 'straight', 'distributePorts': router.distributePorts};
     }
-    if (router is PolylineEdgeRouter) {
+    if (router is PolylineEdgeRouter &&
+        router.runtimeType == PolylineEdgeRouter) {
       return {
         'type': 'polyline',
         'clearance': router.clearance,
@@ -41,7 +43,8 @@ class RoutingProtocol {
         'fallback': RoutingProtocol.router(router.fallback),
       };
     }
-    if (router is OrthogonalEdgeRouter) {
+    if (router is OrthogonalEdgeRouter &&
+        router.runtimeType == OrthogonalEdgeRouter) {
       return {
         'type': 'orthogonal',
         'clearance': router.clearance,

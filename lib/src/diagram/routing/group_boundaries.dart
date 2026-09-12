@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui';
+import '../geometry/geometry.dart';
 import '../graph.dart';
 
 class GroupRouteConstraints {

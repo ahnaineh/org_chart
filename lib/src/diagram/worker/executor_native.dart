@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:isolate';
 import '../layout.dart';
 import '../layout_execution.dart';
+import '../graph.dart';
 
 void _run((DiagramLayout, LayoutRequest, SendPort) input) {
   try {
@@ -16,6 +17,30 @@ LayoutExecution startLayout(
   LayoutRequest request, {
   String? workerUrl,
 }) {
+  // Application payloads can own render objects, ports, or native resources.
+  // Layout workers consume topology and measured geometry, like the web codec.
+  final geometry = LayoutRequest(
+    graph: DiagramGraph(
+      nodes: request.graph.nodeIds,
+      edges: [
+        for (final edge in request.graph.edges)
+          DiagramEdge(id: edge.id, source: edge.source, target: edge.target),
+      ],
+      groups: [
+        for (final group in request.graph.groups)
+          DiagramGroup(
+            id: group.id,
+            parentId: group.parentId,
+            members: group.members,
+          ),
+      ],
+    ),
+    sizes: request.sizes,
+    orientation: request.orientation,
+    levelAlignment: request.levelAlignment,
+    spacing: request.spacing,
+    runSpacing: request.runSpacing,
+  );
   final done = Completer<LayoutResult>();
   final replies = ReceivePort();
   Isolate? isolate;
@@ -38,7 +63,7 @@ LayoutExecution startLayout(
   });
   Isolate.spawn(_run, (
     algorithm,
-    request,
+    geometry,
     replies.sendPort,
   ), onError: replies.sendPort).then(
     (value) {

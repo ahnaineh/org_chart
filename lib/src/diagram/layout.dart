@@ -64,7 +64,10 @@ class LayoutRequest {
     this.levelAlignment = LevelAlignment.center,
     this.spacing = 20,
     this.runSpacing = 50,
-  }) : sizes = Map.unmodifiable(sizes) {
+  }) : sizes = Map.unmodifiable({
+         for (final e in sizes.entries)
+           e.key: Size(e.value.width, e.value.height),
+       }) {
     if (!spacing.isFinite ||
         spacing < 0 ||
         !runSpacing.isFinite ||

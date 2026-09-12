@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import '../geometry/geometry.dart';
+import '../scene/scene_index.dart';
 
 /// Geometry-only scene objective. Crossings count proper intersections; shared
 /// endpoints are not crossings. Overlap is measured in scene units.
@@ -68,10 +69,24 @@ class RouteQuality {
         segments.add((p, a, b));
       }
     }
+    final bounds = [
+      for (final (_, a, b) in segments)
+        Rect.fromPoints(
+          a,
+          b,
+        ).inflate(math.max(separation, (b - a).distance * 1e-7)),
+    ];
+    final index = SceneIndex<int>({
+      for (var i = 0; i < bounds.length; i++) i: bounds[i],
+    });
     for (var i = 0; i < segments.length; i++) {
       final (owner, a, b) = segments[i];
       final d = b - a;
-      for (var j = i + 1; j < segments.length; j++) {
+      // The index only rejects distant pairs. Exact intersection/proximity
+      // predicates and accumulation order remain unchanged.
+      final neighbors = index.query(bounds[i]).where((j) => j > i).toList()
+        ..sort();
+      for (final j in neighbors) {
         final (other, c, e) = segments[j];
         if (owner == other) continue;
         final v = e - c, w = c - a;

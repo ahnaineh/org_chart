@@ -1,8 +1,10 @@
 import 'package:flutter/painting.dart';
 import 'package:flutter/foundation.dart';
 import 'edge_models.dart';
+import 'path_collision.dart';
 import 'edge_label_layout.dart';
 import 'edge_stroke_plan.dart';
+import '../diagram/scene/scene_index.dart';
 
 /// Bounded alternating optimization. A pass is accepted only when the joint
 /// objective improves; infeasible scenes retain the best result and diagnostics.
@@ -44,29 +46,145 @@ class LabelRoutingOptimizer {
     EdgeStyle Function(EdgeInfo<E>)? style,
     LabelRoutingOptions options = const LabelRoutingOptions(),
   }) {
+    late LabelRoutingResult<E> result;
+    for (final step in _steps<E>(
+      initial: initial,
+      labelSizes: labelSizes,
+      labelEdges: labelEdges,
+      fixedLabels: fixedLabels,
+      nodeBounds: nodeBounds,
+      graphSize: graphSize,
+      config: config,
+      linePaint: linePaint,
+      style: style,
+      options: options,
+      complete: (value) => result = value,
+    )) {
+      if (step is _LabelRoutingStep<E>) {
+        step.result = reroute(step.obstacles);
+      } else {
+        (step as _PlacementStep<E>).run();
+      }
+    }
+    return result;
+  }
+
+  static Future<LabelRoutingResult<E>> solveAsync<E>({
+    required List<EdgeInfo<E>> initial,
+    required Future<List<EdgeInfo<E>>> Function(Map<String, Rect>) reroute,
+    required Map<String, Size> labelSizes,
+    List<EdgeInfo<E>> Function(List<EdgeInfo<E>>)? labelEdges,
+    Map<String, EdgeLabelPlacement> fixedLabels = const {},
+    required List<Rect> nodeBounds,
+    required Size graphSize,
+    required EdgeLabelConfig config,
+    required Paint linePaint,
+    EdgeStyle Function(EdgeInfo<E>)? style,
+    LabelRoutingOptions options = const LabelRoutingOptions(),
+    void Function()? checkCancelled,
+  }) async {
+    checkCancelled?.call();
+    late LabelRoutingResult<E> result;
+    for (final step in _steps<E>(
+      initial: initial,
+      labelSizes: labelSizes,
+      labelEdges: labelEdges,
+      fixedLabels: fixedLabels,
+      nodeBounds: nodeBounds,
+      graphSize: graphSize,
+      config: config,
+      linePaint: linePaint,
+      style: style,
+      options: options,
+      checkCancelled: checkCancelled,
+      complete: (value) => result = value,
+    )) {
+      checkCancelled?.call();
+      if (step is _LabelRoutingStep<E>) {
+        step.result = await reroute(step.obstacles);
+      } else {
+        await (step as _PlacementStep<E>).runAsync();
+      }
+    }
+    checkCancelled?.call();
+    return result;
+  }
+
+  static Iterable<Object> _steps<E>({
+    required List<EdgeInfo<E>> initial,
+    required Map<String, Size> labelSizes,
+    List<EdgeInfo<E>> Function(List<EdgeInfo<E>>)? labelEdges,
+    Map<String, EdgeLabelPlacement> fixedLabels = const {},
+    required List<Rect> nodeBounds,
+    required Size graphSize,
+    required EdgeLabelConfig config,
+    required Paint linePaint,
+    EdgeStyle Function(EdgeInfo<E>)? style,
+    LabelRoutingOptions options = const LabelRoutingOptions(),
+    void Function()? checkCancelled,
+    required void Function(LabelRoutingResult<E>) complete,
+  }) sync* {
     if (options.maxPasses < 0 ||
         options.maxPasses > 16 ||
         !options.padding.isFinite ||
         options.padding < 0) {
       throw ArgumentError('Invalid label routing budget or padding');
     }
-    if (labelSizes.isEmpty) {
-      return LabelRoutingResult(
-        initial,
-        EdgeStrokePlan<E>.build(
-          geometry: initial,
-          linePaint: linePaint,
-          style: style,
+    final nodeIndex = SceneIndex<int>({
+      for (var i = 0; i < nodeBounds.length; i++) i: nodeBounds[i],
+    });
+    final original = {for (final e in initial) e.id: e.points};
+    _PlacementStep<E> placement(List<EdgeInfo<E>> edges) {
+      final strokes = EdgeStrokePlan<E>.build(
+        geometry: edges,
+        linePaint: linePaint,
+        style: style,
+      );
+      final labeling = labelEdges?.call(edges) ?? edges;
+      return _PlacementStep<E>(
+        () => EdgeLabelLayout.place(
+          edges: labeling,
+          fixedPlacements: {
+            for (final e in labeling)
+              if (fixedLabels.containsKey(e.id) &&
+                  listEquals(e.points, original[e.relationshipId]))
+                e.id: fixedLabels[e.id]!,
+          },
+          sizes: labelSizes,
+          config: config,
+          graphSize: graphSize,
+          nodeBounds: nodeBounds,
+          paths: strokes.terminalPoints,
+          physicalPaths: strokes.physicalPaths,
+          edgeStyleProvider: style,
+          labelIds: labelSizes.keys.toSet(),
         ),
-        const {},
-        0,
-        0,
-        0,
-        0,
+        () => EdgeLabelLayout.placeAsync(
+          checkCancelled: checkCancelled,
+          edges: labeling,
+          fixedPlacements: {
+            for (final e in labeling)
+              if (fixedLabels.containsKey(e.id) &&
+                  listEquals(e.points, original[e.relationshipId]))
+                e.id: fixedLabels[e.id]!,
+          },
+          sizes: labelSizes,
+          config: config,
+          graphSize: graphSize,
+          nodeBounds: nodeBounds,
+          paths: strokes.terminalPoints,
+          physicalPaths: strokes.physicalPaths,
+          edgeStyleProvider: style,
+          labelIds: labelSizes.keys.toSet(),
+        ),
       );
     }
-    final original = {for (final e in initial) e.id: e.points};
-    LabelRoutingResult<E> evaluate(List<EdgeInfo<E>> edges, int passes) {
+
+    LabelRoutingResult<E> evaluate(
+      List<EdgeInfo<E>> edges,
+      int passes,
+      Map<String, EdgeLabelPlacement> labels,
+    ) {
       final strokes = EdgeStrokePlan<E>.build(
         geometry: edges,
         linePaint: linePaint,
@@ -74,40 +192,28 @@ class LabelRoutingOptimizer {
       );
       final labeling = labelEdges?.call(edges) ?? edges;
       final owners = {for (final e in labeling) e.id: e.relationshipId};
-      final labels = EdgeLabelLayout.place(
-        edges: labeling,
-        fixedPlacements: {
-          for (final e in labeling)
-            if (fixedLabels.containsKey(e.id) &&
-                listEquals(e.points, original[e.relationshipId]))
-              e.id: fixedLabels[e.id]!,
-        },
-        sizes: labelSizes,
-        config: config,
-        graphSize: graphSize,
-        nodeBounds: nodeBounds,
-        paths: strokes.terminalPoints,
-        edgeStyleProvider: style,
-        labelIds: labelSizes.keys.toSet(),
-      );
+      final physicalPaths = strokes.physicalPaths;
+      final routeIndex = SceneIndex<int>({
+        for (var i = 0; i < physicalPaths.length; i++)
+          i: SceneIndex.pathBounds(physicalPaths[i].points),
+      });
       var conflicts = 0, routeConflicts = 0, placementConflicts = 0;
-      for (final edge in strokes.edges) {
-        routeConflicts += nodeBounds
-            .where((r) => intersects(edge.points, r.deflate(0.001)))
+      for (final path in strokes.physicalPaths) {
+        routeConflicts += nodeIndex
+            .query(SceneIndex.pathBounds(path.points))
+            .where((i) => intersects(path.points, nodeBounds[i].deflate(0.001)))
             .length;
       }
       final placed = <Rect>[];
       for (final entry in labels.entries) {
         final rect = entry.value.bounds.inflate(options.padding);
-        placementConflicts += nodeBounds.where(rect.overlaps).length;
+        placementConflicts += nodeIndex.query(rect).length;
         placementConflicts += placed.where(rect.overlaps).length;
         placed.add(rect);
-        for (final edge in edges) {
-          if (edge.id == (owners[entry.key] ?? entry.key) ||
-              edge.baseStyle.merge(style?.call(edge)).isHidden) {
-            continue;
-          }
-          if (intersects(edge.points, rect)) conflicts++;
+        for (final i in routeIndex.query(rect)) {
+          final path = physicalPaths[i];
+          if (path.owners.contains(owners[entry.key] ?? entry.key)) continue;
+          if (intersects(path.points, rect)) conflicts++;
         }
       }
       return LabelRoutingResult(
@@ -121,25 +227,29 @@ class LabelRoutingOptimizer {
       );
     }
 
-    double length(LabelRoutingResult<E> scene) => scene.edges.fold(0, (sum, e) {
-      for (var i = 1; i < e.points.length; i++) {
-        sum += (e.points[i] - e.points[i - 1]).distance;
-      }
-      return sum;
-    });
-    var best = evaluate(initial, 0);
+    double length(LabelRoutingResult<E> scene) =>
+        scene.strokes.physicalPaths.fold(0, (sum, e) {
+          for (var i = 1; i < e.points.length; i++) {
+            sum += (e.points[i] - e.points[i - 1]).distance;
+          }
+          return sum;
+        });
+    final initialPlacement = placement(initial);
+    yield initialPlacement;
+    var best = evaluate(initial, 0, initialPlacement.result);
     for (
       var pass = 1;
       pass <= options.maxPasses && best.remainingConflicts > 0;
       pass++
     ) {
-      final next = evaluate(
-        reroute({
-          for (final e in best.labels.entries)
-            e.key: e.value.bounds.inflate(options.padding),
-        }),
-        pass,
-      );
+      final step = _LabelRoutingStep<E>({
+        for (final e in best.labels.entries)
+          e.key: e.value.bounds.inflate(options.padding),
+      });
+      yield step;
+      final nextPlacement = placement(step.result);
+      yield nextPlacement;
+      final next = evaluate(step.result, pass, nextPlacement.result);
       // Hard route safety wins lexicographically, regardless of scene size.
       final improves = next.routeConflicts != best.routeConflicts
           ? next.routeConflicts < best.routeConflicts
@@ -154,35 +264,28 @@ class LabelRoutingOptimizer {
         break;
       }
     }
-    return best;
+    complete(best);
   }
 
   /// Segment/rectangle intersection, including diagonal authored routes.
   static bool intersects(List<Offset> path, Rect rect) {
-    for (var i = 1; i < path.length; i++) {
-      final a = path[i - 1], d = path[i] - a;
-      var lo = 0.0, hi = 1.0;
-      bool clip(double p, double q) {
-        if (p == 0) return q >= 0;
-        final t = q / p;
-        if (p < 0) {
-          if (t > hi) return false;
-          if (t > lo) lo = t;
-        } else {
-          if (t < lo) return false;
-          if (t < hi) hi = t;
-        }
-        return true;
-      }
+    return pathIntersectsRect(path, rect);
+  }
+}
 
-      if (clip(-d.dx, a.dx - rect.left) &&
-          clip(d.dx, rect.right - a.dx) &&
-          clip(-d.dy, a.dy - rect.top) &&
-          clip(d.dy, rect.bottom - a.dy) &&
-          hi >= lo) {
-        return true;
-      }
-    }
-    return false;
+class _LabelRoutingStep<E> {
+  final Map<String, Rect> obstacles;
+  late List<EdgeInfo<E>> result;
+  _LabelRoutingStep(this.obstacles);
+}
+
+class _PlacementStep<E> {
+  final Map<String, EdgeLabelPlacement> Function() compute;
+  final Future<Map<String, EdgeLabelPlacement>> Function() computeAsync;
+  late Map<String, EdgeLabelPlacement> result;
+  _PlacementStep(this.compute, this.computeAsync);
+  void run() => result = compute();
+  Future<void> runAsync() async {
+    result = await computeAsync();
   }
 }

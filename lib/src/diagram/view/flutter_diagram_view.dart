@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../layout.dart';
 import '../layout_coordination.dart';
 import 'dart:typed_data';
@@ -14,8 +15,9 @@ class FlutterDiagramView implements DiagramView {
   final GlobalKey boundary;
   final CustomInteractiveViewerController viewer;
   @override
-  final RoutingFeedback Function(LayoutResult)? layoutFeedback;
+  final FutureOr<RoutingFeedback> Function(LayoutResult)? layoutFeedback;
   final VoidCallback fit;
+  final VoidCallback? onCancelGeometry;
   final Rect Function(Rect) mapRect;
   final Future<void> Function()? beforeExport;
   final VoidCallback? afterExport;
@@ -25,10 +27,13 @@ class FlutterDiagramView implements DiagramView {
     required this.viewer,
     required this.fit,
     this.layoutFeedback,
+    this.onCancelGeometry,
     required this.mapRect,
     this.beforeExport,
     this.afterExport,
   });
+  @override
+  void cancelGeometry() => onCancelGeometry?.call();
   @override
   void center() => fit();
   @override

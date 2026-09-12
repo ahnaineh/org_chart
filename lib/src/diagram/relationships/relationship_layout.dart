@@ -1,3 +1,6 @@
+import '../routing/routing_program.dart';
+import '../routing/incremental_router.dart';
+import '../worker/routing_protocol.dart';
 import 'dart:math' as math;
 import 'package:flutter/painting.dart';
 import '../../common/node.dart';
@@ -37,6 +40,82 @@ class RelationshipLayout {
     List<DiagramGroup> groups = const [],
     GroupBoundaryRouting? boundaryRouting,
   }) {
+    late List<EdgeInfo<E>> result;
+    for (final step in _steps<E>(
+      relationships: relationships,
+      nodes: nodes,
+      orientation: orientation,
+      idProvider: idProvider,
+      canvasSize: canvasSize,
+      textDirection: textDirection,
+      ports: ports,
+      routingObstacles: routingObstacles,
+      labelObstacles: labelObstacles,
+      labelOwners: labelOwners,
+      groupBounds: groupBounds,
+      groups: groups,
+      boundaryRouting: boundaryRouting,
+      complete: (value) => result = value,
+    )) {
+      step.run();
+    }
+    return result;
+  }
+
+  Future<List<EdgeInfo<E>>> buildAsync<E>({
+    required List<DiagramRelationship> relationships,
+    required Map<String, Node<E>> nodes,
+    required GraphOrientation orientation,
+    required String Function(E) idProvider,
+    Size canvasSize = Size.zero,
+    TextDirection textDirection = TextDirection.ltr,
+    List<DiagramPort> Function(E)? ports,
+    List<Rect> routingObstacles = const [],
+    Map<String, Rect> labelObstacles = const {},
+    Map<String, String> labelOwners = const {},
+    Map<String, Rect> groupBounds = const {},
+    List<DiagramGroup> groups = const [],
+    GroupBoundaryRouting? boundaryRouting,
+    required RoutingSession session,
+  }) async {
+    late List<EdgeInfo<E>> result;
+    for (final step in _steps<E>(
+      relationships: relationships,
+      nodes: nodes,
+      orientation: orientation,
+      idProvider: idProvider,
+      canvasSize: canvasSize,
+      textDirection: textDirection,
+      ports: ports,
+      routingObstacles: routingObstacles,
+      labelObstacles: labelObstacles,
+      labelOwners: labelOwners,
+      groupBounds: groupBounds,
+      groups: groups,
+      boundaryRouting: boundaryRouting,
+      complete: (value) => result = value,
+    )) {
+      await session.run(step);
+    }
+    return result;
+  }
+
+  Iterable<RoutingStep<dynamic>> _steps<E>({
+    required List<DiagramRelationship> relationships,
+    required Map<String, Node<E>> nodes,
+    required GraphOrientation orientation,
+    required String Function(E) idProvider,
+    Size canvasSize = Size.zero,
+    TextDirection textDirection = TextDirection.ltr,
+    List<DiagramPort> Function(E)? ports,
+    List<Rect> routingObstacles = const [],
+    Map<String, Rect> labelObstacles = const {},
+    Map<String, String> labelOwners = const {},
+    Map<String, Rect> groupBounds = const {},
+    List<DiagramGroup> groups = const [],
+    GroupBoundaryRouting? boundaryRouting,
+    required void Function(List<EdgeInfo<E>>) complete,
+  }) sync* {
     final specs = <String, DiagramRelationship>{};
     for (final spec in relationships) {
       if (spec.id.isEmpty || specs.containsKey(spec.id)) {
@@ -51,6 +130,10 @@ class RelationshipLayout {
       for (final e in nodes.entries)
         e.key: e.value.renderPosition & e.value.size,
     };
+    final commonObstacles = List<Rect>.unmodifiable([
+      ...rectangles.values,
+      ...routingObstacles,
+    ]);
     final vertical = orientation.isVertical;
     final result = <String, EdgeInfo<E>>{};
     final occupied = <List<Offset>>[];
@@ -180,14 +263,15 @@ class RelationshipLayout {
     while (pending.isNotEmpty) {
       bool ready(DiagramRelationship spec) =>
           dependencies(spec).every(result.containsKey);
+      final readiness = {for (final spec in pending) spec: ready(spec)};
+      final blockedBundles = {
+        for (final spec in pending)
+          if (spec.bundleId != null && !readiness[spec]!) spec.bundleId!,
+      };
       final batch = pending
           .where(
-            (s) =>
-                ready(s) &&
-                (s.bundleId == null ||
-                    pending
-                        .where((other) => other.bundleId == s.bundleId)
-                        .every(ready)),
+            (spec) =>
+                readiness[spec]! && !blockedBundles.contains(spec.bundleId),
           )
           .toList();
       if (batch.isEmpty) {
@@ -206,6 +290,35 @@ class RelationshipLayout {
                 !s.direct,
           )
           .toList();
+      final outgoingByNode = <String, List<DiagramRelationship>>{};
+      final incomingByNode = <String, List<DiagramRelationship>>{};
+      for (final spec in forward) {
+        outgoingByNode.putIfAbsent(spec.source, () => []).add(spec);
+        incomingByNode.putIfAbsent(spec.target, () => []).add(spec);
+      }
+      Map<DiagramRelationship, int> orderPorts(
+        Map<String, List<DiagramRelationship>> groups,
+        bool atSource,
+      ) {
+        final indices = <DiagramRelationship, int>{};
+        for (final group in groups.values) {
+          group.sort((a, b) {
+            final ar = rectangles[atSource ? a.target : a.source]!;
+            final br = rectangles[atSource ? b.target : b.source]!;
+            final order = (vertical ? ar.center.dx : ar.center.dy).compareTo(
+              vertical ? br.center.dx : br.center.dy,
+            );
+            return order == 0 ? a.id.compareTo(b.id) : order;
+          });
+          for (var i = 0; i < group.length; i++) {
+            indices[group[i]] = i;
+          }
+        }
+        return indices;
+      }
+
+      final outgoingIndices = orderPorts(outgoingByNode, true);
+      final incomingIndices = orderPorts(incomingByNode, false);
       for (final spec in batch) {
         var sourceId = spec.source, targetId = spec.target;
         if (spec.orderOnCrossAxis &&
@@ -283,23 +396,8 @@ class RelationshipLayout {
         } else {
           final key = (sourceId, targetId), index = parallel[key] ?? 0;
           parallel[key] = index + 1;
-          int geometricOrder(
-            DiagramRelationship a,
-            DiagramRelationship b,
-            bool atSource,
-          ) {
-            final ar = rectangles[atSource ? a.target : a.source]!;
-            final br = rectangles[atSource ? b.target : b.source]!;
-            final order = (vertical ? ar.center.dx : ar.center.dy).compareTo(
-              vertical ? br.center.dx : br.center.dy,
-            );
-            return order == 0 ? a.id.compareTo(b.id) : order;
-          }
-
-          final outgoing = forward.where((s) => s.source == sourceId).toList()
-            ..sort((a, b) => geometricOrder(a, b, true));
-          final incoming = forward.where((s) => s.target == targetId).toList()
-            ..sort((a, b) => geometricOrder(a, b, false));
+          final outgoing = outgoingByNode[sourceId];
+          final incoming = incomingByNode[targetId];
           final boundaries = boundaryRouting?.plan(
             groups: groups,
             bounds: groupBounds,
@@ -322,17 +420,23 @@ class RelationshipLayout {
             selfLoop: sourceId == targetId,
             feedback: spec.feedback,
             parallelIndex: index,
-            sourceIndex: math.max(0, outgoing.indexOf(spec)),
-            sourceCount: math.max(1, outgoing.length),
-            targetIndex: math.max(0, incoming.indexOf(spec)),
-            targetCount: math.max(1, incoming.length),
-            obstacles: [
-              ...rectangles.values,
-              ...routingObstacles,
-              ...?boundaries?.walls,
-              for (final e in labelObstacles.entries)
-                if ((labelOwners[e.key] ?? e.key) != spec.id) e.value,
-            ],
+            sourceIndex: spec.source == sourceId
+                ? outgoingIndices[spec] ?? 0
+                : 0,
+            sourceCount: math.max(1, outgoing?.length ?? 0),
+            targetIndex: spec.target == targetId
+                ? incomingIndices[spec] ?? 0
+                : 0,
+            targetCount: math.max(1, incoming?.length ?? 0),
+            obstacles:
+                labelObstacles.isEmpty && (boundaries?.walls.isEmpty ?? true)
+                ? commonObstacles
+                : List<Rect>.unmodifiable([
+                    ...commonObstacles,
+                    ...?boundaries?.walls,
+                    for (final e in labelObstacles.entries)
+                      if ((labelOwners[e.key] ?? e.key) != spec.id) e.value,
+                  ]),
             occupiedRoutes: occupied,
             waypoints: [
               ...?boundaries?.exits,
@@ -342,7 +446,21 @@ class RelationshipLayout {
           );
         }
       }
-      final routes = router.routeAll(requests);
+      final step = RoutingStep<Map<String, EdgeRoute>>(
+        () => router.routeAll(requests),
+        () => RoutingProtocol.encode(router, requests),
+        (reply) => RoutingProtocol.decode(reply, requests.keys),
+        remote: router is IncrementalRouter
+            ? (session) =>
+                  (router as IncrementalRouter).routeAllAsync(requests, session)
+            : null,
+      );
+      if (requests.isNotEmpty) {
+        yield step;
+      } else {
+        step.result = {};
+      }
+      final routes = step.result;
       for (final entry in routes.entries) {
         final edge = initial[entry.key]!;
         result[entry.key] = edge.copyWith(
@@ -354,7 +472,8 @@ class RelationshipLayout {
         );
         occupied.add(entry.value.points);
       }
-      for (final edge in routeRelationshipBranches(
+      late List<EdgeInfo<E>> branchEdges;
+      yield* relationshipBranchSteps<E>(
         groups: bundles,
         boundaryRouting: boundaryRouting,
         containers: groups,
@@ -367,7 +486,9 @@ class RelationshipLayout {
         router: router,
         idProvider: idProvider,
         occupiedRoutes: occupied,
-      )) {
+        complete: (value) => branchEdges = value,
+      );
+      for (final edge in branchEdges) {
         result[edge.id] = edge;
         occupied.addAll([
           edge.branchPoints!,
@@ -377,8 +498,10 @@ class RelationshipLayout {
       pending.removeWhere((s) => result.containsKey(s.id));
     }
     final ordered = relationships.map((s) => result[s.id]!).toList();
-    return textDirection == TextDirection.rtl
-        ? ordered.map((e) => mirrorRelationship(e, canvasSize.width)).toList()
-        : ordered;
+    complete(
+      textDirection == TextDirection.rtl
+          ? ordered.map((e) => mirrorRelationship(e, canvasSize.width)).toList()
+          : ordered,
+    );
   }
 }

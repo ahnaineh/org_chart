@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../layout.dart';
 import '../layout_coordination.dart';
 import 'dart:typed_data';
@@ -8,7 +9,8 @@ import 'package:pdf/widgets.dart' as pw;
 /// viewer controller, widget key, or rasterization implementation.
 abstract interface class DiagramView {
   Object get owner;
-  RoutingFeedback Function(LayoutResult)? get layoutFeedback;
+  FutureOr<RoutingFeedback> Function(LayoutResult)? get layoutFeedback;
+  void cancelGeometry();
   void center();
   Future<void> centerOnRect(
     Rect rect, {

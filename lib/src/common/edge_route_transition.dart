@@ -62,6 +62,10 @@ class EdgeRouteTransitions {
       old.active = true;
     }
     final result = _interpolate(old, seconds, duration);
+    // Only interpolated geometry needs animation safety checks. Once settled,
+    // result is the final route; even a failed check would return that same
+    // route. Routing owns final-path safety, including changed obstacles.
+    if (!old.active) return result;
     // Safety includes the endpoint segments after snapping the contacts to the
     // current node positions, so moving nodes cannot leave detached edge tips.
     if (!pathAvoidsRectangles(result, obstacles)) {

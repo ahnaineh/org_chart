@@ -1,3 +1,4 @@
+import '../common/edge_label_visibility.dart';
 import '../diagram/routing/relationship_branches.dart';
 import '../diagram/view/scene_coordinates.dart';
 import '../diagram/view/scene_viewport.dart';
@@ -60,6 +61,7 @@ abstract class BaseGraph<E> extends StatefulWidget {
   final EdgeStyle Function(EdgeInfo<E> edge)? edgeStyleProvider;
   final Widget? Function(EdgeInfo<E> edge)? edgeLabelBuilder;
   final EdgeLabelConfig edgeLabelConfig;
+  final EdgeLabelVisibility edgeLabelVisibility;
   final List<EdgeLabelSpec> Function(EdgeInfo<E>)? edgeLabels;
   final EdgeRouter router;
   final Duration edgeTransitionDuration;
@@ -110,6 +112,7 @@ abstract class BaseGraph<E> extends StatefulWidget {
     this.edgeLabelBuilder,
     this.edgeLabels,
     this.edgeLabelConfig = const EdgeLabelConfig(),
+    this.edgeLabelVisibility = const EdgeLabelVisibility(),
     this.router = const OrthogonalEdgeRouter(),
     this.edgeMotionProvider,
     this.edgeTransitionDuration = Duration.zero,
@@ -217,6 +220,11 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
     ]);
     viewerController =
         widget.viewerController ?? CustomInteractiveViewerController();
+    _labelsVisible.value = widget.edgeLabelVisibility.visibleAt(
+      viewerController.scale,
+      wasVisible: true,
+    );
+    viewerController.addListener(_labelZoomChanged);
     _initializeController();
     _initializeTools();
     _motionTicker = createTicker(
@@ -224,6 +232,27 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
           _motionClock.value = _motionOffset + elapsed.inMicroseconds / 1000000,
     );
     _syncMotion();
+  }
+
+  final _labelsVisible = ValueNotifier<bool>(true);
+  bool _labelZoomPending = false;
+
+  void _labelZoomChanged() {
+    final visible = widget.edgeLabelVisibility.visibleAt(
+      viewerController.scale,
+      wasVisible: _labelsVisible.value,
+    );
+    if (visible == _labelsVisible.value || _labelZoomPending) return;
+    _labelZoomPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _labelZoomPending = false;
+      if (!mounted) return;
+      _labelsVisible.value = widget.edgeLabelVisibility.visibleAt(
+        viewerController.scale,
+        wasVisible: _labelsVisible.value,
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   bool _reduceMotion = false;
@@ -266,6 +295,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
       var revision = (_labelMeasurementRevision, controller.contentBounds);
       for (var frame = 0; frame < 12 && stable < 2; frame++) {
         await WidgetsBinding.instance.endOfFrame;
+        await pendingEdgeGeometry;
         if (!mounted) {
           throw StateError('The diagram was detached during export');
         }
@@ -296,6 +326,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
       FlutterDiagramView(
         owner: this,
         layoutFeedback: evaluateLayout,
+        onCancelGeometry: cancelGeometry,
         boundary: _repaintBoundaryKey,
         beforeExport: _prepareExport,
         afterExport: _finishExport,
@@ -609,6 +640,8 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
   @override
   void dispose() {
     _detachController(widget.controller);
+    viewerController.removeListener(_labelZoomChanged);
+    _labelsVisible.dispose();
     _tools.dispose();
     _motionTicker.dispose();
     _motionClock.dispose();
@@ -626,11 +659,13 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
   @override
   void didUpdateWidget(covariant T oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) _lastEdgeGeometry = [];
     if (oldWidget.edgeTransitionDuration != widget.edgeTransitionDuration) {
       _routeTransitions.clear();
     }
     _syncMotion();
-    if (oldWidget.edgeLabelBuilder != widget.edgeLabelBuilder) {
+    if ((oldWidget.edgeLabelBuilder == null) !=
+        (widget.edgeLabelBuilder == null)) {
       _geometryCache = null;
     }
     if (oldWidget.focusNode != widget.focusNode) {
@@ -655,9 +690,11 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
         oldWidget.viewerController != widget.viewerController) {
       _detachController(oldWidget.controller);
       if (oldWidget.viewerController != widget.viewerController) {
+        viewerController.removeListener(_labelZoomChanged);
         if (oldWidget.viewerController == null) viewerController.dispose();
         viewerController =
             widget.viewerController ?? CustomInteractiveViewerController();
+        viewerController.addListener(_labelZoomChanged);
       }
       draggedID = null;
       overlapping = [];
@@ -668,10 +705,24 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
       _initializeController();
     }
     if (toolsChanged) _initializeTools();
+    _labelZoomChanged();
   }
 
   @override
   Widget build(BuildContext context) {
+    // Camera notifications update the transform, not the scene widget tree.
+    // Document changes and virtualization refreshes rebuild this child through
+    // the graph state; the viewer can reuse it between those changes.
+    final scene = RepaintBoundary(
+      key: repaintBoundaryKey,
+      child: Padding(
+        padding: const EdgeInsets.all(8.0),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: buildGraphElements(context),
+        ),
+      ),
+    );
     return Shortcuts(
       shortcuts: {
         LogicalKeySet(LogicalKeyboardKey.escape):
@@ -736,16 +787,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
             SceneViewport(
               viewport: viewport,
               sceneOrigin: () => sceneCoordinates.canvasOrigin,
-              child: RepaintBoundary(
-                key: repaintBoundaryKey,
-                child: Padding(
-                  padding: const EdgeInsets.all(8.0),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: buildGraphElements(context),
-                  ),
-                ),
-              ),
+              child: scene,
             ),
           ),
         ),
@@ -755,7 +797,9 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
 
   Widget buildViewport(Widget child) => child;
 
-  RoutingFeedback Function(LayoutResult)? get evaluateLayout => null;
+  void cancelGeometry() {}
+
+  FutureOr<RoutingFeedback> Function(LayoutResult)? get evaluateLayout => null;
   Map<String, Size> get measuredLabelSizes => Map.unmodifiable(_labelSizes);
 
   void paintBackground(Canvas canvas, Size size) {}
@@ -796,6 +840,8 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
     widget.router,
     widget.edgeStyleProvider,
     widget.edgeLabelConfig,
+    widget.edgeLabels,
+    widget.edgeLabelBuilder != null,
     widget.labelRoutingOptions,
     widget.linePaint.color,
     widget.linePaint.strokeWidth,
@@ -820,13 +866,17 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
     }
     final ids = _labelIndex?.query(viewport).toSet() ?? <String>{};
     // Unmeasured labels are mounted lazily when their route enters the viewport.
-    final edges = _strokePlan!.inViewport(viewport).edges;
+    final edgeIds = _strokePlan!
+        .inViewport(viewport)
+        .edges
+        .map((edge) => edge.id)
+        .toSet();
     return [
       for (final edge in geometry)
         if (edge.data['departing'] != true &&
             (ids.contains(edge.id) ||
                 (!_labelSizes.containsKey(edge.id) &&
-                    edges.any((e) => e.id == edge.relationshipId))))
+                    edgeIds.contains(edge.relationshipId))))
           edge,
     ];
   }
@@ -876,6 +926,18 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
     for (final placement in _labelPlacements.values) {
       include(placement.bounds);
     }
+    // Projection round trips can differ by a few ULPs. Keep the existing
+    // canonical bounds for sub-precision changes instead of scheduling a new
+    // frame that recomputes the same geometry indefinitely.
+    final previous = _scenePaintBounds, next = bounds;
+    if (previous != null &&
+        next != null &&
+        (previous.left - next.left).abs() <= precisionErrorTolerance &&
+        (previous.top - next.top).abs() <= precisionErrorTolerance &&
+        (previous.right - next.right).abs() <= precisionErrorTolerance &&
+        (previous.bottom - next.bottom).abs() <= precisionErrorTolerance) {
+      return;
+    }
     _pendingPaintBounds = bounds;
     if (_scenePaintBounds == bounds || _paintBoundsScheduled) return;
     _paintBoundsScheduled = true;
@@ -886,10 +948,22 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
     });
   }
 
+  Future<void> get pendingEdgeGeometry => Future.value();
+  bool deferEdgeGeometry(Size size) => false;
+  void invalidateEdgeGeometry() {
+    if (!mounted) return;
+    setState(() => _geometryCache = null);
+  }
+
+  List<EdgeInfo<E>> _lastEdgeGeometry = [];
+  LabelRoutingResult<E>? preparedEdgeGeometry(Size size) => null;
+
   List<EdgeInfo<E>> resolveEdgeGeometry(Size size) {
     final coordinates = sceneCoordinates;
     final previous = _previousCoordinates;
-    if (previous != null && previous.bounds != coordinates.bounds) {
+    if (previous != null &&
+        (previous.bounds != coordinates.bounds ||
+            previous.direction != coordinates.direction)) {
       final delta =
           coordinates.toCanvas(Offset.zero) - previous.toCanvas(Offset.zero);
       if (previous.direction == coordinates.direction && delta != Offset.zero) {
@@ -902,6 +976,25 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
           );
         }
       }
+      Offset project(Offset p) => coordinates.toCanvas(previous.toDocument(p));
+      _lastEdgeGeometry = _lastEdgeGeometry
+          .map((e) => transformRelationship(e, project))
+          .toList();
+      _labelPlacements = {
+        for (final e in _labelPlacements.entries)
+          e.key: EdgeLabelPlacement(
+            project(e.value.position),
+            previous.direction == coordinates.direction
+                ? e.value.angle
+                : -e.value.angle,
+            coordinates.rectToCanvas(previous.rectToDocument(e.value.bounds)),
+          ),
+      };
+      _strokePlan = EdgeStrokePlan<E>.build(
+        geometry: _lastEdgeGeometry,
+        linePaint: widget.linePaint,
+        style: widget.edgeStyleProvider,
+      );
       _geometryCache = null;
     }
     _previousCoordinates = coordinates;
@@ -916,7 +1009,42 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
         !listEquals(_geometryConfiguration, geometryConfiguration) ||
         _geometryDirection != direction ||
         !listEquals(_geometryNodes, nodes)) {
-      final initial = buildEdgeGeometry(size);
+      _paintNodeBounds = _nodeBounds(size);
+      final prepared = preparedEdgeGeometry(size);
+      if (prepared == null && deferEdgeGeometry(size)) {
+        if (!identical(_geometryGraph, controller.graph)) {
+          _lastEdgeGeometry = [];
+          _labelPlacements = {};
+        }
+        final visible = controller.visibleIds;
+        final retained = _lastEdgeGeometry
+            .where(
+              (edge) =>
+                  visible.contains(controller.idProvider(edge.source.data)) &&
+                  visible.contains(controller.idProvider(edge.target.data)),
+            )
+            .toList();
+        _strokePlan = EdgeStrokePlan<E>.build(
+          geometry: retained,
+          linePaint: widget.linePaint,
+          style: widget.edgeStyleProvider,
+        );
+        // Keep painting the accepted scene while its replacement is pending.
+        // Completion explicitly invalidates this cache; camera-only redraws
+        // must not rebuild all retained strokes or restart geometry work.
+        _geometryCache = retained;
+        _geometryNodes = nodes;
+        _geometrySize = size;
+        _geometryGraph = controller.graph;
+        _geometryConfiguration = geometryConfiguration;
+        _geometryDirection = direction;
+        _labelIndex = SceneIndex({
+          for (final e in _labelPlacements.entries)
+            e.key: e.value.bounds.inflate(4),
+        });
+        return _geometryCache!;
+      }
+      final initial = prepared?.edges ?? buildEdgeGeometry(size);
       _paintNodeBounds = _nodeBounds(size);
       final currentIds = initial.map((e) => e.id).toSet();
 
@@ -926,7 +1054,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
       final settings = <Object?>[
         widget.edgeLabelConfig,
         widget.edgeLabels,
-        widget.edgeLabelBuilder,
+        widget.edgeLabelBuilder != null,
         widget.edgeStyleProvider,
         size,
         direction,
@@ -939,24 +1067,35 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
         placements: _labelPlacements,
         nodeBounds: _paintNodeBounds,
         config: widget.edgeLabelConfig,
+        physicalPaths:
+            (prepared?.strokes ??
+                    EdgeStrokePlan<E>.build(
+                      geometry: initial,
+                      linePaint: widget.linePaint,
+                      style: widget.edgeStyleProvider,
+                    ))
+                .physicalPaths,
       );
       _labelSizes.removeWhere((id, _) => !labelIds.contains(id));
-      final optimized = LabelRoutingOptimizer.solve<E>(
-        initial: initial,
-        labelEdges: labelGeometry,
-        fixedLabels: fixedLabels,
-        reroute: (obstacles) =>
-            buildEdgeGeometry(size, labelObstacles: obstacles),
-        labelSizes: widget.edgeLabelBuilder == null ? {} : _labelSizes,
-        nodeBounds: _nodeBounds(size),
-        graphSize: size,
-        config: widget.edgeLabelConfig,
-        linePaint: widget.linePaint,
-        style: widget.edgeStyleProvider,
-        options: widget.labelRoutingOptions,
-      );
+      final optimized =
+          prepared ??
+          LabelRoutingOptimizer.solve<E>(
+            initial: initial,
+            labelEdges: labelGeometry,
+            fixedLabels: fixedLabels,
+            reroute: (obstacles) =>
+                buildEdgeGeometry(size, labelObstacles: obstacles),
+            labelSizes: widget.edgeLabelBuilder == null ? {} : _labelSizes,
+            nodeBounds: _nodeBounds(size),
+            graphSize: size,
+            config: widget.edgeLabelConfig,
+            linePaint: widget.linePaint,
+            style: widget.edgeStyleProvider,
+            options: widget.labelRoutingOptions,
+          );
       acceptEdgeGeometry(optimized.edges);
       _geometryCache = [...optimized.edges, ..._exitGeometry(size)];
+      _lastEdgeGeometry = _geometryCache!;
       _labelPlacements = optimized.labels;
       final solvedLabels = labelGeometry(optimized.edges);
       _labels.commit(solvedLabels, _labelSizes, settings);
@@ -1011,18 +1150,30 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
     );
   }
 
-  Map<String, EdgeLabelPlacement> _animatedLabelPlacements(Size size) {
-    final edges = visibleLabelEdges(size);
-    final paths = _resolveStrokePlan(size).terminalPoints;
+  Map<String, EdgeLabelPlacement> _animatedLabelPlacements(
+    Size size,
+    List<EdgeInfo<E>> edges,
+    Map<String, List<Offset>> paths,
+  ) {
+    final missing = {
+      for (final edge in edges)
+        if (!_labelPlacements.containsKey(edge.id)) edge.id,
+    };
     final solved = {
-      ...EdgeLabelLayout.place(
-        edges: edges,
-        sizes: const {},
-        config: widget.edgeLabelConfig,
-        graphSize: size,
-        paths: paths,
-      ),
-      ..._labelPlacements,
+      // Settled labels already have canonical placements. Compute fallback
+      // anchors only for newly mounted labels, never for the whole scene on
+      // every animation or viewport refresh.
+      if (missing.isNotEmpty)
+        ...EdgeLabelLayout.place(
+          edges: edges,
+          labelIds: missing,
+          sizes: const {},
+          config: widget.edgeLabelConfig,
+          graphSize: size,
+          paths: paths,
+        ),
+      for (final edge in edges)
+        if (_labelPlacements[edge.id] case final placement?) edge.id: placement,
     };
     return {
       for (final edge in edges)
@@ -1102,14 +1253,23 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
     if (widget.edgeLabelBuilder != null)
       Positioned.fill(
         child: AnimatedBuilder(
-          animation: Listenable.merge([edgeRepaintListenable, _motionClock]),
+          animation: Listenable.merge([
+            edgeRepaintListenable,
+            _motionClock,
+            _labelsVisible,
+          ]),
           builder: (context, _) => LayoutBuilder(
             builder: (context, constraints) {
+              if (!isExporting && !_labelsVisible.value) {
+                return const SizedBox.shrink();
+              }
               final size = Size(constraints.maxWidth, constraints.maxHeight);
+              final edges = visibleLabelEdges(size);
+              final paths = _resolveStrokePlan(size).terminalPoints;
               return EdgeLabelLayer<E>(
-                edges: visibleLabelEdges(size),
-                paths: _resolveStrokePlan(size).terminalPoints,
-                placements: _animatedLabelPlacements(size),
+                edges: edges,
+                paths: paths,
+                placements: _animatedLabelPlacements(size, edges, paths),
                 measuredSizes: _labelSizes,
                 onMeasured: _onLabelMeasured,
                 labelBuilder: widget.edgeLabelBuilder!,

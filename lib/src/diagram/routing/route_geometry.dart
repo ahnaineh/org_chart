@@ -37,8 +37,11 @@ bool cornerAvoidsRectangles(
   Offset c,
   Iterable<Rect> obstacles,
 ) {
+  if ([a, b, c].any((p) => !p.isFinite)) return false;
+  final bounds = Rect.fromPoints(a, b).expandToInclude(Rect.fromPoints(c, c));
   double cross(Offset p, Offset q) => p.dx * q.dy - p.dy * q.dx;
   for (final rect in obstacles) {
+    if (rect.isEmpty || !bounds.overlaps(rect)) continue;
     if (!pathAvoidsRectangles([a, b, c, a], [rect])) return false;
     final p = rect.center;
     final signs = [

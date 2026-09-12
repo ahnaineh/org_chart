@@ -41,15 +41,43 @@ class EdgeLabelState<E> {
     required Map<String, EdgeLabelPlacement> placements,
     required List<Rect> nodeBounds,
     required EdgeLabelConfig config,
+    List<({List<Offset> points, Set<String> owners})>? physicalPaths,
+    Offset translation = Offset.zero,
+    Size? graphSize,
   }) {
     final fixed = <String, EdgeLabelPlacement>{};
     if (!listEquals(settings, _settings)) return fixed;
+    bool samePath(List<Offset>? old, List<Offset> current) {
+      if (translation == Offset.zero) return listEquals(old, current);
+      if (old == null || old.length != current.length) return false;
+      for (var i = 0; i < old.length; i++) {
+        if (old[i] + translation != current[i]) return false;
+      }
+      return true;
+    }
+
     for (final edge in labels) {
-      final old = placements[edge.id];
+      var old = placements[edge.id];
       if (old == null ||
           _sizes[edge.id] != sizes[edge.id] ||
           _configs[edge.id] != edge.label?.config ||
-          !listEquals(_paths[edge.id], edge.branchPoints ?? edge.points)) {
+          !samePath(_paths[edge.id], edge.branchPoints ?? edge.points)) {
+        continue;
+      }
+      if (translation != Offset.zero) {
+        old = EdgeLabelPlacement(
+          old.position + translation,
+          old.angle,
+          old.bounds.shift(translation),
+        );
+      }
+      final effectiveConfig = edge.label?.config ?? config;
+      if (effectiveConfig.clampToBounds &&
+          graphSize != null &&
+          (old.bounds.left < 0 ||
+              old.bounds.top < 0 ||
+              old.bounds.right > graphSize.width ||
+              old.bounds.bottom > graphSize.height)) {
         continue;
       }
       final rect = old.bounds.inflate(
@@ -57,11 +85,17 @@ class EdgeLabelState<E> {
       );
       if (nodeBounds.any(rect.overlaps) ||
           fixed.values.any((p) => rect.overlaps(p.bounds)) ||
-          routes.any(
-            (other) =>
-                other.id != edge.relationshipId &&
-                LabelRoutingOptimizer.intersects(other.points, rect),
-          )) {
+          (physicalPaths == null
+              ? routes.any(
+                  (other) =>
+                      other.id != edge.relationshipId &&
+                      LabelRoutingOptimizer.intersects(other.points, rect),
+                )
+              : physicalPaths.any(
+                  (path) =>
+                      !path.owners.contains(edge.relationshipId) &&
+                      LabelRoutingOptimizer.intersects(path.points, rect),
+                ))) {
         continue;
       }
       fixed[edge.id] = old;

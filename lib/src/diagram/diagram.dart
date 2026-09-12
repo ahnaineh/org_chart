@@ -1,3 +1,7 @@
+import '../common/edge_label_layout.dart';
+import '../common/edge_stroke_plan.dart';
+import 'worker/message_execution.dart';
+import 'routing/routing_program.dart';
 import 'view/scene_coordinates.dart';
 import 'routing/relationship_branches.dart';
 import '../common/diagram_drag_region.dart';
@@ -33,6 +37,11 @@ class Diagram<E> extends BaseGraph<E> {
   final BranchRouter? branchRouter;
   final GroupBoundaryRouting? boundaryRouting;
   final bool incrementalRouting;
+
+  /// Route settled scenes of at least this many edges in the background.
+  /// Null keeps synchronous incremental routing; zero enables every scene.
+  /// Active drags and node animations retain incremental synchronous routing.
+  final int? backgroundRoutingThreshold;
   final DiagramEditor<E>? editor;
   final bool marqueeSelection;
   final List<Rect> routingObstacles;
@@ -74,6 +83,7 @@ class Diagram<E> extends BaseGraph<E> {
     this.branchRouter,
     this.boundaryRouting,
     this.incrementalRouting = true,
+    this.backgroundRoutingThreshold = 64,
     this.editor,
     this.marqueeSelection = false,
     this.routingObstacles = const [],
@@ -95,6 +105,7 @@ class Diagram<E> extends BaseGraph<E> {
     super.edgeLabelBuilder,
     super.edgeLabels,
     super.edgeLabelConfig,
+    super.edgeLabelVisibility,
     super.optionsBuilder,
     super.onOptionSelect,
     super.viewerController,
@@ -280,7 +291,11 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
   }
 
   void _cameraChanged() {
-    if (!widget.virtualize || _cameraUpdatePending) return;
+    if (!widget.virtualize ||
+        widget.viewportBounds != null ||
+        _cameraUpdatePending) {
+      return;
+    }
     _cameraUpdatePending = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _cameraUpdatePending = false;
@@ -302,15 +317,38 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
       final rect = sceneCoordinates.rectToDocument(
         SceneIndex.pathBounds(points, padding: 0),
       );
-      if (rect.isFinite && rect != _cameraViewport) {
-        setState(() => _cameraViewport = rect);
+      if (!rect.isFinite || rect == _cameraViewport) return;
+      final previous = _cameraViewport;
+      // Keep half the overscan buffer in reserve. Every visible point remains
+      // inside the retained scene while small pans only change its transform.
+      // A size change (zoom/resize) refreshes immediately to bound mounted work.
+      final reserve = widget.viewportCacheExtent / 2;
+      if (previous != null &&
+          (previous.width - rect.width).abs() <= precisionErrorTolerance &&
+          (previous.height - rect.height).abs() <= precisionErrorTolerance &&
+          reserve.isFinite &&
+          reserve > 0) {
+        final retained = previous.inflate(reserve);
+        if (retained.left <= rect.left &&
+            retained.top <= rect.top &&
+            retained.right >= rect.right &&
+            retained.bottom >= rect.bottom) {
+          return;
+        }
       }
+      setState(() => _cameraViewport = rect);
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
   void didUpdateWidget(covariant Diagram<E> oldWidget) {
+    if (!listEquals(_routingConfiguration, geometryConfiguration)) {
+      _routingSession?.cancel();
+    }
+    if (!listEquals(_paintingConfiguration, geometryConfiguration)) {
+      _paintingSession?.cancel();
+    }
     final oldViewer = viewerController;
     oldViewer.removeListener(_cameraChanged);
     super.didUpdateWidget(oldWidget);
@@ -329,6 +367,8 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     viewerController.removeListener(_cameraChanged);
     layoutAnimationController.removeListener(_sceneAnimated);
     widget.editor?.removeListener(_editorChanged);
+    _routingSession?.cancel();
+    _paintingSession?.cancel();
     super.dispose();
   }
 
@@ -351,6 +391,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     widget.relationships,
     widget.branchRouter,
     widget.incrementalRouting,
+    widget.backgroundRoutingThreshold,
     widget.boundaryRouting,
     widget.ports,
     ...widget.routingObstacles,
@@ -606,86 +647,364 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
   ];
 
   @override
-  RoutingFeedback Function(LayoutResult) get evaluateLayout => (candidate) {
-    final nodes = {
+  void cancelGeometry() {
+    _routingSession?.cancel();
+    _paintingSession?.cancel();
+  }
+
+  RoutingSession? _routingSession, _paintingSession;
+  List<Object?>? _paintingConfiguration, _paintingKey;
+  Future<void>? _paintingTask;
+  LayoutResult? _paintedCandidate;
+  Object? _paintingError;
+  IncrementalRouteSnapshot? _settledRouteSnapshot;
+  List<Object?>? _settledRouteConfiguration;
+
+  @override
+  Future<void> get pendingEdgeGeometry async {
+    await _paintingTask;
+    if (_paintingError != null) throw _paintingError!;
+  }
+
+  @override
+  bool deferEdgeGeometry(Size size) {
+    final threshold = widget.backgroundRoutingThreshold;
+    if (threshold != null && threshold < 0) {
+      throw ArgumentError.value(
+        threshold,
+        'backgroundRoutingThreshold',
+        'Must be nonnegative or null',
+      );
+    }
+    if (threshold == null ||
+        controller.sceneGraph.edges.length < threshold ||
+        controller.draggedNodeId != null ||
+        controller.visibleNodes.any((n) => n.position != n.renderPosition)) {
+      _paintingSession?.cancel();
+      return false;
+    }
+    final key = <Object?>[
+      controller.sceneGraph,
+      ...geometryConfiguration,
       for (final n in controller.visibleNodes)
-        controller.idProvider(n.data): Node<E>(
-          data: n.data,
-          size: n.size,
-          renderPosition: candidate.positions[controller.idProvider(n.data)]!,
-          position: candidate.positions[controller.idProvider(n.data)]!,
-        ),
-    };
-    final description = (widget.relationships ?? GraphRelationships<E>())
-        .describe(
-          RelationshipContext(
-            document: controller.sceneDocument,
-            visibleIds: controller.visibleIds,
-            collapsedIds: controller.collapsedIds,
-            feedbackEdges: candidate.feedbackEdges,
-          ),
-        );
-    final labels = EdgeLabelState<E>();
-    final coordinates = SceneCoordinates(candidate.bounds, TextDirection.ltr);
-    final size = candidate.bounds.size;
-    List<EdgeInfo<E>> route(Map<String, Rect> obstacles) =>
-        RelationshipLayout(
-              router: widget.router,
-              branchRouter: widget.branchRouter,
-            )
-            .build(
-              relationships: description,
-              nodes: nodes,
-              orientation: controller.orientation,
-              idProvider: controller.idProvider,
-              canvasSize: size,
-              ports: widget.ports ?? controller.portsFor,
-              routingObstacles: widget.routingObstacles,
-              labelObstacles: {
-                for (final entry in obstacles.entries)
-                  entry.key: coordinates.rectToDocument(entry.value),
-              },
-              labelOwners: labels.owners,
-              groupBounds: _groupBounds(nodes),
-              groups: controller.sceneGraph.groups,
-              boundaryRouting: widget.boundaryRouting,
-            )
-            .map((edge) => transformRelationship(edge, coordinates.toCanvas))
-            .toList();
-    final result = LabelRoutingOptimizer.solve<E>(
-      initial: route(const {}),
-      reroute: route,
-      labelEdges: (edges) => labels.expand(edges, widget.edgeLabels),
-      labelSizes: widget.edgeLabelBuilder == null ? {} : measuredLabelSizes,
-      nodeBounds: nodes.values
-          .map((n) => coordinates.rectToCanvas(n.renderPosition & n.size))
-          .toList(),
-      graphSize: size,
-      config: widget.edgeLabelConfig,
-      linePaint: widget.linePaint,
-      style: widget.edgeStyleProvider,
-      options: widget.labelRoutingOptions,
-    );
-    final quality = RouteQuality.measure([
-      ...result.strokes.terminalPoints.values,
-      ...result.strokes.sharedStrokes.map((stroke) => stroke.$1),
-    ]);
-    final needsRoom =
-        result.remainingConflicts > 0 ||
-        quality.crossings + quality.contacts > 0 ||
-        quality.proximity > 0;
-    return RoutingFeedback(
-      conflicts: result.remainingConflicts,
-      cost:
-          quality.cost() +
-          candidate.bounds.width * candidate.bounds.height * .0001,
-      reservations: {
-        if (needsRoom)
-          for (final id in nodes.keys)
-            id: const RoutingReservation(left: 8, top: 8, right: 8, bottom: 8),
+        (controller.idProvider(n.data), n.renderPosition, n.size),
+      for (final e in measuredLabelSizes.entries) (e.key, e.value),
+    ];
+    if (listEquals(key, _paintingKey)) return true;
+    _paintingSession?.cancel();
+    _paintingKey = key;
+    _paintingError = null;
+    final candidate = LayoutResult(
+      positions: {
+        for (final n in controller.visibleNodes)
+          controller.idProvider(n.data): n.renderPosition,
       },
+      sizes: {
+        for (final n in controller.visibleNodes)
+          controller.idProvider(n.data): n.size,
+      },
+      feedbackEdges: controller.lastLayout?.feedbackEdges ?? {},
     );
-  };
+    _paintingTask = _evaluateCandidate(candidate, background: true)
+        .then<void>((_) {
+          if (!mounted || !identical(_paintingKey, key)) return;
+          _paintedCandidate = candidate;
+          invalidateEdgeGeometry();
+        })
+        .catchError((Object error, StackTrace stack) {
+          if (!mounted || !identical(_paintingKey, key)) return;
+          if (error is GeometryCancelled) {
+            _paintingKey = null;
+          } else {
+            _paintingError = error;
+            FlutterError.reportError(
+              FlutterErrorDetails(
+                exception: error,
+                stack: stack,
+                library: 'dgramz',
+                context: ErrorDescription(
+                  'while routing a scene in the background',
+                ),
+              ),
+            );
+          }
+          invalidateEdgeGeometry();
+        });
+    return true;
+  }
+
+  List<Object?>? _routingConfiguration;
+  final _preparedGeometry =
+      Expando<
+        ({
+          List<Object?> configuration,
+          Object graph,
+          LabelRoutingResult<E> result,
+          SceneCoordinates coordinates,
+          Map<String, Size> labelSizes,
+          Map<String, Size> nodeSizes,
+          IncrementalRouteSnapshot? routes,
+          EdgeLabelState<E> labelState,
+        })
+      >();
+
+  @override
+  Future<RoutingFeedback> Function(LayoutResult) get evaluateLayout =>
+      _evaluateCandidate;
+
+  Future<RoutingFeedback> _evaluateCandidate(
+    LayoutResult candidate, {
+    bool background = false,
+  }) async {
+    final owner = controller;
+    final diagram = widget;
+    final configuration = List<Object?>.of(geometryConfiguration);
+    final measured = measuredLabelSizes;
+    final session = RoutingSession();
+    if (background) {
+      _paintingConfiguration = configuration;
+      _paintingSession?.cancel();
+      _paintingSession = session;
+    } else {
+      _routingConfiguration = configuration;
+      _routingSession?.cancel();
+      _routingSession = session;
+    }
+    final graph = owner.sceneGraph;
+    final before = {
+      for (final n in owner.visibleNodes)
+        owner.idProvider(n.data): (n.position, n.size),
+    };
+    void invalidate() {
+      if (!identical(owner.sceneGraph, graph) ||
+          owner.visibleNodes.length != before.length ||
+          !listEquals(configuration, geometryConfiguration) ||
+          owner.visibleNodes.any(
+            (n) => before[owner.idProvider(n.data)] != (n.position, n.size),
+          )) {
+        session.cancel();
+      }
+    }
+
+    owner.addListener(invalidate);
+    try {
+      final nodes = {
+        for (final n in owner.visibleNodes)
+          owner.idProvider(n.data): Node<E>(
+            data: n.data,
+            size: n.size,
+            renderPosition: candidate.positions[owner.idProvider(n.data)]!,
+            position: candidate.positions[owner.idProvider(n.data)]!,
+          ),
+      };
+      final orientation = owner.orientation;
+      final groups = owner.sceneGraph.groups;
+      final groupBounds = _groupBounds(nodes);
+      final ports = {
+        for (final e in nodes.entries)
+          e.key: List<DiagramPort>.of(
+            (diagram.ports ?? owner.portsFor)(e.value.data),
+          ),
+      };
+      final description = (diagram.relationships ?? GraphRelationships<E>())
+          .describe(
+            RelationshipContext(
+              document: owner.sceneDocument,
+              visibleIds: owner.visibleIds,
+              collapsedIds: owner.collapsedIds,
+              feedbackEdges: candidate.feedbackEdges,
+            ),
+          );
+      final labels = EdgeLabelState<E>();
+      final coordinates = SceneCoordinates(candidate.bounds, TextDirection.ltr);
+      final size = candidate.bounds.size;
+      // Each candidate owns its cache. Label retries keep unaffected routes,
+      // while discarded candidates cannot contaminate another solve.
+      final candidateRouter = diagram.incrementalRouting
+          ? IncrementalRouter(diagram.router)
+          : null;
+      if (background &&
+          candidateRouter != null &&
+          _settledRouteSnapshot != null &&
+          listEquals(configuration, _settledRouteConfiguration)) {
+        candidateRouter.restore(_settledRouteSnapshot!);
+        candidateRouter.retain(description.map((e) => e.id).toSet());
+      }
+      final routeSnapshots = Expando<IncrementalRouteSnapshot>();
+      Future<List<EdgeInfo<E>>> route(Map<String, Rect> obstacles) async {
+        final routed =
+            (await RelationshipLayout(
+                  router: candidateRouter ?? diagram.router,
+                  branchRouter: diagram.branchRouter,
+                ).buildAsync(
+                  session: session,
+                  relationships: description,
+                  nodes: nodes,
+                  orientation: orientation,
+                  idProvider: owner.idProvider,
+                  canvasSize: size,
+                  ports: (value) => ports[owner.idProvider(value)]!,
+                  routingObstacles: diagram.routingObstacles,
+                  labelObstacles: {
+                    for (final entry in obstacles.entries)
+                      entry.key: coordinates.rectToDocument(entry.value),
+                  },
+                  labelOwners: labels.owners,
+                  groupBounds: groupBounds,
+                  groups: groups,
+                  boundaryRouting: diagram.boundaryRouting,
+                ))
+                .map(
+                  (edge) => transformRelationship(edge, coordinates.toCanvas),
+                )
+                .toList();
+        if (candidateRouter != null) {
+          routeSnapshots[routed] = candidateRouter.snapshot();
+        }
+        return routed;
+      }
+
+      // A measured-label update does not change routing inputs. Prefer the
+      // accepted arrangement over an older painted scene, and reuse geometry
+      // only when every layout/routing dependency matches exactly.
+      final previousCandidate = _paintedCandidate ?? owner.lastLayout;
+      var previous = previousCandidate == null
+          ? null
+          : _preparedGeometry[previousCandidate];
+      var reuseRoutes = false;
+      for (final prior in [
+        owner.lastArrangement?.layout,
+        _paintedCandidate,
+        owner.lastLayout,
+      ]) {
+        final prepared = prior == null ? null : _preparedGeometry[prior];
+        if (prepared == null ||
+            !identical(prepared.graph, graph) ||
+            (!background && !mapEquals(prepared.labelSizes, measured)) ||
+            !listEquals(prepared.configuration, configuration) ||
+            prepared.coordinates.bounds != coordinates.bounds ||
+            !mapEquals(prior!.positions, candidate.positions) ||
+            !setEquals(prior.feedbackEdges, candidate.feedbackEdges) ||
+            !mapEquals(prepared.nodeSizes, {
+              for (final e in nodes.entries) e.key: e.value.size,
+            })) {
+          continue;
+        }
+        previous = prepared;
+        reuseRoutes = true;
+        break;
+      }
+      final initial = reuseRoutes
+          ? previous!.result.edges
+          : await route(const {});
+      if (reuseRoutes && previous!.routes != null) {
+        routeSnapshots[initial] = previous.routes!;
+        candidateRouter?.restore(previous.routes!);
+      }
+      final nodeBounds = nodes.values
+          .map((n) => coordinates.rectToCanvas(n.renderPosition & n.size))
+          .toList();
+      final fixed =
+          (background || reuseRoutes) &&
+              previous != null &&
+              identical(previous.graph, graph) &&
+              listEquals(previous.configuration, configuration)
+          ? previous.labelState.preserve(
+              labels: labels.expand(initial, diagram.edgeLabels),
+              routes: initial,
+              settings: configuration,
+              sizes: measured,
+              placements: previous.result.labels,
+              // Extent changes do not move the document's unchanged labels.
+              // Translate their canvas projection before dependency/safety checks.
+              translation:
+                  previous.coordinates.bounds.topLeft -
+                  coordinates.bounds.topLeft,
+              graphSize: size,
+              nodeBounds: nodeBounds,
+              config: diagram.edgeLabelConfig,
+              physicalPaths: EdgeStrokePlan<E>.build(
+                geometry: initial,
+                linePaint: diagram.linePaint,
+                style: diagram.edgeStyleProvider,
+              ).physicalPaths,
+            )
+          : const <String, EdgeLabelPlacement>{};
+      final result = await LabelRoutingOptimizer.solveAsync<E>(
+        checkCancelled: () {
+          if (session.isCancelled) throw const GeometryCancelled();
+        },
+        initial: initial,
+        fixedLabels: fixed,
+        reroute: route,
+        labelEdges: (edges) => labels.expand(edges, diagram.edgeLabels),
+        labelSizes: diagram.edgeLabelBuilder == null ? {} : measured,
+        nodeBounds: nodeBounds,
+        graphSize: size,
+        config: diagram.edgeLabelConfig,
+        linePaint: diagram.linePaint,
+        style: diagram.edgeStyleProvider,
+        options: diagram.labelRoutingOptions,
+      );
+      if (!mapEquals(measured, measuredLabelSizes)) {
+        throw const GeometryCancelled();
+      }
+      if (session.isCancelled) throw const GeometryCancelled();
+      labels.commit(
+        labels.expand(result.edges, diagram.edgeLabels),
+        measured,
+        configuration,
+      );
+      if (background) {
+        // Save only the accepted label/routing pass, never a rejected retry.
+        _settledRouteSnapshot = routeSnapshots[result.edges];
+        _settledRouteConfiguration = configuration;
+      }
+      _preparedGeometry[candidate] = (
+        configuration: configuration,
+        graph: graph,
+        result: result,
+        coordinates: coordinates,
+        labelSizes: measured,
+        nodeSizes: {for (final e in nodes.entries) e.key: e.value.size},
+        routes: routeSnapshots[result.edges],
+        labelState: labels,
+      );
+      // A settled-scene refresh does not negotiate another placement. Avoid
+      // computing a global placement objective whose feedback is discarded.
+      if (background) {
+        return RoutingFeedback(conflicts: result.remainingConflicts, cost: 0);
+      }
+      final quality = RouteQuality.measure([
+        ...result.strokes.terminalPoints.values,
+        ...result.strokes.sharedStrokes.map((stroke) => stroke.$1),
+      ]);
+      final needsRoom =
+          result.remainingConflicts > 0 ||
+          quality.crossings + quality.contacts > 0 ||
+          quality.proximity > 0;
+      return RoutingFeedback(
+        conflicts: result.remainingConflicts,
+        cost:
+            quality.cost() +
+            candidate.bounds.width * candidate.bounds.height * .0001,
+        reservations: {
+          if (needsRoom)
+            for (final id in nodes.keys)
+              id: const RoutingReservation(
+                left: 8,
+                top: 8,
+                right: 8,
+                bottom: 8,
+              ),
+        },
+      );
+    } finally {
+      owner.removeListener(invalidate);
+      if (identical(_routingSession, session)) _routingSession = null;
+      if (identical(_paintingSession, session)) _paintingSession = null;
+    }
+  }
 
   Map<String, Rect> get sceneGroupBounds => _groupBounds({
     for (final node in controller.visibleNodes)
@@ -724,6 +1043,74 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
       pending.removeWhere((g) => result.containsKey(g.id));
     }
     return result;
+  }
+
+  @override
+  LabelRoutingResult<E>? preparedEdgeGeometry(Size size) {
+    for (final arranged in [
+      controller.lastArrangement?.layout,
+      _paintedCandidate,
+    ]) {
+      final prepared = arranged == null ? null : _preparedGeometry[arranged];
+      if (prepared != null &&
+          identical(prepared.graph, controller.sceneGraph) &&
+          listEquals(prepared.configuration, geometryConfiguration) &&
+          mapEquals(prepared.labelSizes, measuredLabelSizes) &&
+          prepared.nodeSizes.length == controller.visibleNodes.length &&
+          controller.visibleNodes.every(
+            (n) =>
+                n.renderPosition ==
+                    arranged!.positions[controller.idProvider(n.data)] &&
+                n.size == prepared.nodeSizes[controller.idProvider(n.data)],
+          )) {
+        _settledRouteSnapshot = prepared.routes;
+        _settledRouteConfiguration = prepared.configuration;
+        Offset project(Offset point) =>
+            sceneCoordinates.toCanvas(prepared.coordinates.toDocument(point));
+        final result = prepared.result;
+        final edges = result.edges
+            .map(
+              (edge) => transformRelationship(
+                edge.copyWith(
+                  source: controller.nodeById(
+                    controller.idProvider(edge.source.data),
+                  ),
+                  target: controller.nodeById(
+                    controller.idProvider(edge.target.data),
+                  ),
+                ),
+                project,
+              ),
+            )
+            .toList();
+        final labels = {
+          for (final e in result.labels.entries)
+            e.key: EdgeLabelPlacement(
+              project(e.value.position),
+              Directionality.of(context) == TextDirection.rtl
+                  ? -e.value.angle
+                  : e.value.angle,
+              sceneCoordinates.rectToCanvas(
+                prepared.coordinates.rectToDocument(e.value.bounds),
+              ),
+            ),
+        };
+        return LabelRoutingResult(
+          edges,
+          EdgeStrokePlan<E>.build(
+            geometry: edges,
+            linePaint: widget.linePaint,
+            style: widget.edgeStyleProvider,
+          ),
+          labels,
+          result.remainingConflicts,
+          result.passes,
+          result.routeConflicts,
+          result.placementConflicts,
+        );
+      }
+    }
+    return null;
   }
 
   @override

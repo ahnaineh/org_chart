@@ -30,6 +30,8 @@ class CrossingStroke {
 /// decorated geometry. Gaps are actual missing segments, never background paint.
 class EdgeCrossingResolver {
   List<Object?> _signature = [];
+  List<Object?> _roundingSignature = [];
+  final _rounded = <String, (List<Offset>, Path, List<PathMetric>)>{};
   Map<String, Path> paths = {};
   Map<String, List<PathMetric>> hitPaths = {};
   int crossings = 0;
@@ -46,12 +48,18 @@ class EdgeCrossingResolver {
       throw ArgumentError('Invalid crossing settings');
     }
     final ids = strokes.keys.toList()..sort();
+    final roundingSignature = <Object?>[
+      renderer.runtimeType,
+      renderer.geometryKey,
+      renderer.cornerRadius,
+      ...renderer.obstacles,
+    ];
     final signature = <Object?>[
       settings.style,
       settings.radius,
       settings.comparisonBudget,
-      renderer.cornerRadius,
-      ...renderer.obstacles,
+      renderer.arrowHeadLength,
+      ...roundingSignature,
       for (final id in ids) ...[
         id,
         strokes[id]!.points.length,
@@ -61,12 +69,23 @@ class EdgeCrossingResolver {
     ];
     if (listEquals(signature, _signature)) return paths;
     _signature = signature;
+    if (!listEquals(roundingSignature, _roundingSignature)) {
+      _roundingSignature = roundingSignature;
+      _rounded.clear();
+    }
+    // Keep the cache bounded to the current painted scene. A viewport change
+    // only rounds newly entering/changed paths, not every retained neighbor.
+    _rounded.removeWhere((id, _) => !strokes.containsKey(id));
+    for (final id in ids) {
+      final points = strokes[id]!.points;
+      if (listEquals(_rounded[id]?.$1, points)) continue;
+      final path = renderer.buildPath(points);
+      _rounded[id] = (List.of(points), path, path.computeMetrics().toList());
+    }
     crossings = 0;
     budgetExceeded = false;
-    paths = {for (final id in ids) id: renderer.buildPath(strokes[id]!.points)};
-    final metrics = {
-      for (final id in ids) id: paths[id]!.computeMetrics().toList(),
-    };
+    paths = {for (final id in ids) id: _rounded[id]!.$2};
+    final metrics = {for (final id in ids) id: _rounded[id]!.$3};
     final segments = <_Segment>[];
     if (settings.style != EdgeCrossingStyle.none) {
       for (final id in ids) {
@@ -136,6 +155,14 @@ class EdgeCrossingResolver {
       if (budgetExceeded) break;
     }
     for (final id in ids) {
+      var decorated = false;
+      for (var m = 0; m < metrics[id]!.length; m++) {
+        if (cuts[(id, m)]?.isNotEmpty ?? false) {
+          decorated = true;
+          break;
+        }
+      }
+      if (!decorated) continue;
       final output = Path();
       for (var m = 0; m < metrics[id]!.length; m++) {
         final metric = metrics[id]![m], centers = cuts[(id, m)] ?? [];
@@ -189,7 +216,9 @@ class EdgeCrossingResolver {
     }
     hitPaths = {};
     for (final id in ids) {
-      final measured = paths[id]!.computeMetrics().toList();
+      final measured = identical(paths[id], _rounded[id]!.$2)
+          ? metrics[id]!
+          : paths[id]!.computeMetrics().toList();
       for (final owner in strokes[id]!.owners) {
         hitPaths.putIfAbsent(owner, () => []).addAll(measured);
       }

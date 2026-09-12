@@ -16,6 +16,18 @@ class EdgeStrokePlan<E> {
     this.sharedOwners,
   );
 
+  /// Visible physical paths and the relationships that own them. Shared stems
+  /// occur once; hidden logical portions are not geometry for collision scoring.
+  late final List<({List<Offset> points, Set<String> owners})> physicalPaths = [
+    for (final edge in edges)
+      (points: terminalPoints[edge.id]!, owners: {edge.relationshipId}),
+    for (final entry in sharedOwners.entries)
+      (
+        points: entry.key,
+        owners: {for (final edge in entry.value.$2) edge.relationshipId},
+      ),
+  ];
+
   late final _edgeIndex = SceneIndex<int>({
     for (var i = 0; i < edges.length; i++)
       i: SceneIndex.pathBounds(edges[i].points, padding: 24),

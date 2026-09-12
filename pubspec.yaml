@@ -3,7 +3,7 @@ description: A Flutter diagram toolkit with graph layouts, org charts, genograms
 version: 0.1.0-alpha.1
 repository: https://github.com/ahnaineh/org_chart
 issue_tracker: https://github.com/ahnaineh/org_chart/issues
-homepage: https://ahnaineh.github.io
+homepage: https://ahnaineh.github.io/org_chart/
 
 
 # publish_to: none

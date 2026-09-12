@@ -1,4 +1,4 @@
-import 'dart:ui';
+import '../geometry/geometry.dart';
 
 /// Immutable bounding-volume hierarchy. Query cost follows intersecting branches,
 /// including routes crossing a viewport whose endpoints are both outside it.

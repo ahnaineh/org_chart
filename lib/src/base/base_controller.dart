@@ -1,3 +1,5 @@
+import '../diagram/worker/message_execution.dart';
+import 'dart:async';
 import '../diagram/layouts/subtree_layout.dart';
 import '../diagram/layout_coordination.dart';
 import '../diagram/layouts/regional_layout.dart';
@@ -422,6 +424,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
   void requestLayout({bool center = true}) {
     _layoutGeneration++;
     _layoutScheduler.cancel();
+    _view?.cancelGeometry();
     _layoutRequested = true;
     _centerAfterLayout = center;
     notifyListeners();
@@ -446,6 +449,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
   void performLayout({bool preservePinned = false}) {
     _layoutGeneration++;
     _layoutScheduler.cancel();
+    _view?.cancelGeometry();
     final visible = visibleIds;
     final sizes = {for (final n in stateNodes) idProvider(n.data): n.size};
     final result = (_layoutOverride ?? layoutAlgorithm).layout(
@@ -492,6 +496,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     transaction(() {
       _layoutGeneration++;
       _layoutScheduler.cancel();
+      _view?.cancelGeometry();
       _applyLayout(result, visible, sizes, applyPadding: false);
       _layoutRequested = false;
       notifyListeners();
@@ -533,6 +538,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     transaction(() {
       _layoutGeneration++;
       _layoutScheduler.cancel();
+      _view?.cancelGeometry();
       _applyLayout(result, visible, sizes, applyPadding: false);
       _layoutRequested = false;
       notifyListeners();
@@ -544,9 +550,10 @@ abstract class BaseGraphController<E> extends ChangeNotifier
   Future<bool> arrange({
     LayoutScheduler? scheduler,
     LayoutRoutingCoordinator coordinator = const LayoutRoutingCoordinator(),
-    RoutingFeedback Function(LayoutResult)? evaluate,
+    FutureOr<RoutingFeedback> Function(LayoutResult)? evaluate,
   }) async {
     final generation = ++_layoutGeneration;
+    _view?.cancelGeometry();
     final graph = sceneGraph, visible = visibleIds;
     final sizes = {for (final n in stateNodes) idProvider(n.data): n.size};
     final positions = {
@@ -561,20 +568,22 @@ abstract class BaseGraphController<E> extends ChangeNotifier
       spacing: spacing,
       runSpacing: runSpacing,
     );
-    final coordinated = await coordinator.solveAsync(
-      base: selectedLayout,
-      request: request,
-      place: (scheduler ?? _layoutScheduler).schedule,
-      evaluate: evaluate ?? _view?.layoutFeedback,
-      cancelled: () =>
-          generation != _layoutGeneration ||
-          !identical(sceneGraph, graph) ||
-          stateNodes.any(
-            (n) =>
-                sizes[idProvider(n.data)] != n.size ||
-                positions[idProvider(n.data)] != n.position,
-          ),
-    );
+    final coordinated = await coordinator
+        .solveAsync(
+          base: selectedLayout,
+          request: request,
+          place: (scheduler ?? _layoutScheduler).schedule,
+          evaluate: evaluate ?? _view?.layoutFeedback,
+          cancelled: () =>
+              generation != _layoutGeneration ||
+              !identical(sceneGraph, graph) ||
+              stateNodes.any(
+                (n) =>
+                    sizes[idProvider(n.data)] != n.size ||
+                    positions[idProvider(n.data)] != n.position,
+              ),
+        )
+        .onError<GeometryCancelled>((error, stack) => null);
     final result = coordinated?.layout;
     if (result == null ||
         generation != _layoutGeneration ||
