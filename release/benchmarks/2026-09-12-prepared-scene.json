@@ -1,0 +1,68 @@
+{
+  "date": "2026-09-12",
+  "sourceManifest": "release/qualification/2026-09-12-prepared-scene-source.json",
+  "sourceSha256": "111418bd669272996197aa1c820999c78efa5da9a4ed146eaf5b07c885ad312d",
+  "fixture": "variable-size-ternary-labelled-v1",
+  "nodes": 100,
+  "viewport": "Size(464.2, 511.1)",
+  "build": "release",
+  "browser": "Codex in-app browser, visible throughout",
+  "changes": [
+    "Reuse prepared relationship geometry when graph, positions, sizes and routing configuration match; retain joint collision validation and rerouting.",
+    "Prefer accepted arrangement geometry over an older painted scene.",
+    "Translate retained label placements across canvas-origin changes, with path, obstacle and bounds validation."
+  ],
+  "beforeInstrumented": {
+    "firstSceneMs": 1967.9,
+    "arrangeMs": 2709.2,
+    "localEditMs": 605.699,
+    "panFrameMedianMs": 17.199,
+    "panFrameP95Ms": 77.299,
+    "panFrameMaxMs": 83.5
+  },
+  "preparedRouteReuseOnly": {
+    "firstSceneMs": 1823.7,
+    "arrangeMs": 2377.6,
+    "localEditMs": 603.1,
+    "panFrameMedianMs": 17.3,
+    "panFrameP95Ms": 39.8,
+    "panFrameMaxMs": 48.5
+  },
+  "combined": {
+    "firstSceneMs": 1812.401,
+    "firstSceneMsMaxHostGapMs": 244,
+    "arranged": true,
+    "arrangeMs": 2307.801,
+    "arrangeMsMaxHostGapMs": 54,
+    "localEditMs": 370.5,
+    "localEditMsMaxHostGapMs": 65,
+    "panFrameMedianMs": 17.199,
+    "panFrameP95Ms": 32.1,
+    "panFrameMaxMs": 51.601,
+    "repeatPanFrameMedianMs": 17,
+    "repeatPanFrameP95Ms": 33.101,
+    "repeatPanFrameMaxMs": 37,
+    "mountedNodes": 13,
+    "mountedLabels": 22,
+    "remainingConflicts": 0,
+    "routeNodeConflicts": 0,
+    "labelPlacementConflicts": 0
+  },
+  "diagnosticEvidence": {
+    "lateMeasuredLabelUpdates": "Before the change, exposing 1-3 additional labels ran 62-67 ms of route preparation within 72-80 ms total geometry evaluations.",
+    "localEdit": "Canvas-bounds changes discarded reusable label placements despite unchanged document paths."
+  },
+  "validation": {
+    "packageTests": 340,
+    "galleryTests": 37,
+    "changedFileAnalysis": "clean",
+    "releaseHarnessBuild": "passed"
+  },
+  "limitations": [
+    "Individual before/after observations, not statistical qualification. Baseline includes temporary diagnostic logging; production build contains no instrumentation.",
+    "Viewport differs from earlier wide-camera benchmarks; do not combine comparisons.",
+    "No memory, device-matrix, or large-scene performance qualification.",
+    "Arrangement remains above the subsecond target. Initial host gap remains 244 ms.",
+    "Combined documentation/gallery and publication staging were not rebuilt. No release gate closed."
+  ]
+}

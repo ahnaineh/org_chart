@@ -1,0 +1,65 @@
+{
+  "scope": "Bounded collision-count pruning experiment; no release performance gate closed",
+  "sourceManifest": "../qualification/2026-09-12-bounded-source.json",
+  "referenceSolverSha256": "e4648a6927ee42426d54d5fe60169ad8fe13dd6e049338835db0db58db1eb4c5",
+  "method": "Flutter test VM, 24 seeded crowded scenes, 35 labels each, signed coordinates, diagonal paths, varying anchors, rotation, overlap and clamping settings. Compare every position, angle and bounds exactly. Two executions reverse solver order. Not browser timing or a statistical confidence interval.",
+  "labelsComparedPerExecution": 840,
+  "exactEquality": true,
+  "samples": [
+    {
+      "order": "reference-first",
+      "referenceUs": 11723661,
+      "boundedUs": 9908828
+    },
+    {
+      "order": "bounded-first",
+      "referenceUs": 11738281,
+      "boundedUs": 9840956
+    }
+  ],
+  "temporaryExperiment": "/tmp/dgramz-label-pruning-experiment",
+  "browserBefore": {
+    "nodes": 100,
+    "viewport": "Size(1422.2, 800.0)",
+    "firstSceneMs": 3010.9,
+    "arrangeMs": 4759.9,
+    "localEditMs": 1309.6,
+    "panFrameMedianMs": 27.5,
+    "panFrameP95Ms": 31.6,
+    "panFrameMaxMs": 34.301,
+    "remainingConflicts": 0,
+    "routeNodeConflicts": 0,
+    "labelPlacementConflicts": 0
+  },
+  "changes": [
+    "Reuse unchanged rounded paths across painted-stroke membership changes (pending batch verified).",
+    "Reject label candidates once collision counts prove they cannot improve the incumbent; preserve exact winning scores.",
+    "Invalidate crossing decorations when arrow size changes, while retaining base rounded paths."
+  ],
+  "validation": {
+    "packageTests": 334,
+    "galleryTests": 37,
+    "analysis": "Full analysis had one test-only super-parameter lint; corrected, then changed-file analysis passed with no issues.",
+    "browserBuild": "release harness built successfully; existing Cupertino font-family warning remains",
+    "releaseGatesClosed": false
+  },
+  "browserAfter": {
+    "nodes": 100,
+    "viewport": "Size(1422.2, 800.0)",
+    "firstSceneMs": 2164.9,
+    "firstSceneMsMaxHostGapMs": 235.9,
+    "arrangeMs": 2962.4,
+    "arrangeMsMaxHostGapMs": 166.201,
+    "localEditMs": 709.399,
+    "localEditMsMaxHostGapMs": 78.1,
+    "panFrameMedianMs": 27.9,
+    "panFrameP95Ms": 32.099,
+    "panFrameMaxMs": 32.6,
+    "remainingConflicts": 0,
+    "routeNodeConflicts": 0,
+    "labelPlacementConflicts": 0,
+    "mountedNodes": 50,
+    "mountedLabels": 61
+  },
+  "browserLimitations": "One before and one after sample at the same viewport, visible in-app Chromium, no concurrent build/test process. Existing path-rounding cache is in both samples; label pruning is the performance-relevant change between them. Timings include scheduling and do not isolate causal effects statistically. Pan remains near 32 ms P95; host gaps remain substantial. Not full-scene release qualification."
+}

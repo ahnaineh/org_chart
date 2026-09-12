@@ -1,0 +1,53 @@
+{
+  "scope": "Camera lifecycle optimization, exploratory browser observations; no release gate closed",
+  "sourceManifest": "../qualification/2026-09-12-camera-source.json",
+  "fixture": "variable-size-ternary-labelled-v1",
+  "nodes": 100,
+  "changes": [
+    "Keep scene widgets outside the camera viewport callback.",
+    "Refresh virtualization when moving beyond half the existing overscan reserve, or on viewport size changes.",
+    "Compute animated-label fallback anchors only for missing canonical placements."
+  ],
+  "validation": {
+    "packageTests": 336,
+    "galleryTests": 37,
+    "changedFileAnalysis": "No issues",
+    "cameraTests": "Small pans reuse node and label widgets, transform advances, out-of-buffer content culls and remounts, selection updates; mouse/touch drag tests pass."
+  },
+  "beforeFallbackRemoval": {
+    "viewport": "Size(790.1, 444.4)",
+    "firstSceneMs": 1766.799,
+    "arrangeMs": 2765.101,
+    "localEditMs": 693.3,
+    "panFrameMedianMs": 17.6,
+    "panFrameP95Ms": 81.7,
+    "panFrameMaxMs": 101.799,
+    "repeatPanFrameMedianMs": 17.8,
+    "repeatPanFrameP95Ms": 42.1,
+    "repeatPanFrameMaxMs": 76.8,
+    "remainingConflicts": 0
+  },
+  "limitations": "Viewport dimensions varied during intermediate exploration. Compare only matching recorded dimensions; a run overlapping a resize was discarded. The final reload returned to 1422.2 x 800. Browser timing is single-sample, not full-scene or physical-device qualification. Combined gallery/docs artifact remains at the earlier release checkpoint.",
+  "final": {
+    "viewport": "Size(1422.2, 800.0)",
+    "firstSceneMs": 2183.1,
+    "firstSceneMsMaxHostGapMs": 267,
+    "arrangeMs": 3007.799,
+    "arrangeMsMaxHostGapMs": 177.4,
+    "localEditMs": 710,
+    "localEditMsMaxHostGapMs": 79.3,
+    "panFrameMedianMs": 16.4,
+    "panFrameP95Ms": 37.9,
+    "panFrameMaxMs": 43,
+    "mountedNodes": 50,
+    "mountedLabels": 61,
+    "remainingConflicts": 0,
+    "routeNodeConflicts": 0,
+    "labelPlacementConflicts": 0,
+    "repeatPanFrameMedianMs": 16.1,
+    "repeatPanFrameP95Ms": 43.8,
+    "repeatPanFrameMaxMs": 55.701
+  },
+  "comparison": "Final viewport matches browserAfter in 2026-09-12-bounded-optimization.json: median pan 27.9 to 16.4 ms, P95 32.099 to 37.9 ms. Typical frames improved but tail latency did not; arrangement and local-edit time are essentially unchanged. Single samples are not statistical qualification.",
+  "viewportOverrideRestored": true
+}

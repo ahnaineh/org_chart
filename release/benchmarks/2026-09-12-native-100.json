@@ -1,0 +1,56 @@
+{
+  "fixture": "variable-size-ternary-with-cross-links-v1",
+  "nodes": 100,
+  "backend": "native",
+  "edges": 108,
+  "environment": {
+    "os": "linux",
+    "osVersion": "Linux 7.0.0-31-generic #31-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 04:26:38 UTC 2026",
+    "dart": "3.11.4 (stable) (Tue Mar 24 01:02:20 2026 -0700) on \"linux_x64\"",
+    "processors": 16
+  },
+  "layoutUs": {
+    "median": 3294,
+    "p95": 6766
+  },
+  "routingUs": {
+    "median": 472523,
+    "p95": 562045
+  },
+  "encodingUs": {
+    "median": 2281,
+    "p95": 8744
+  },
+  "maxHostTimerGapUs": {
+    "median": 6483,
+    "p95": 15460
+  },
+  "requestBytes": 36853,
+  "unavoidedRoutes": 0,
+  "unavoidedEdgeIds": [],
+  "peakProcessRssBytes": 335020032,
+  "samples": [
+    {
+      "layoutUs": 3294,
+      "routingUs": 562045,
+      "encodingUs": 8744,
+      "hostTimerTicksDuringRouting": 110,
+      "maxHostTimerGapUs": 15460
+    },
+    {
+      "layoutUs": 6766,
+      "routingUs": 472523,
+      "encodingUs": 2281,
+      "hostTimerTicksDuringRouting": 94,
+      "maxHostTimerGapUs": 6483
+    },
+    {
+      "layoutUs": 1992,
+      "routingUs": 423964,
+      "encodingUs": 1260,
+      "hostTimerTicksDuringRouting": 84,
+      "maxHostTimerGapUs": 6053
+    }
+  ],
+  "scope": "Headless geometry; remote backend timings include startup, transport, and decoding. JavaScript uses Node worker_threads, not a browser. Host timer gaps are not frame timings. Excludes widget measurement, labels, panning, GPU frames, and browser heap."
+}

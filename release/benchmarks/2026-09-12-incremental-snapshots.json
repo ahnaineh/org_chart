@@ -1,0 +1,58 @@
+{
+  "scope": "Flutter test VM warm incremental obstacle validation, all routes cached; fixture obstacles outside clear straight routes. Not fresh routing or browser latency.",
+  "runs": [
+    {
+      "edges": 100,
+      "obstacles": 100,
+      "beforeAfterUs": [
+        [
+          13192,
+          2407
+        ],
+        [
+          8837,
+          812
+        ],
+        [
+          8050,
+          790
+        ],
+        [
+          6225,
+          658
+        ],
+        [
+          5809,
+          549
+        ]
+      ]
+    },
+    {
+      "edges": 1000,
+      "obstacles": 1000,
+      "beforeAfterUs": [
+        [
+          534804,
+          3645
+        ],
+        [
+          536191,
+          2431
+        ],
+        [
+          507030,
+          2036
+        ],
+        [
+          502777,
+          1747
+        ],
+        [
+          541233,
+          3755
+        ]
+      ]
+    }
+  ],
+  "validation": "Both implementations reused every route. Five alternated runs per size; JIT warm-up included. New obstacle invalidation covered separately with the orthogonal router."
+}

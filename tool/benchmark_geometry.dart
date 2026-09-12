@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:dgramz/src/diagram/worker/message_executor_native.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:dgramz/diagram_layout.dart';
@@ -6,9 +8,13 @@ import 'package:dgramz/src/diagram/layouts/layered_layout.dart';
 
 /// Reproducible headless qualification. This measures geometry/transport only;
 /// it must not be presented as Flutter frame or browser-interaction evidence.
-void main(List<String> args) {
+Future<void> main(List<String> args) async {
   final count = args.isEmpty ? 100 : int.parse(args.first);
   final iterations = args.length < 2 ? 5 : int.parse(args[1]);
+  final backend = args.length < 3 ? 'direct' : args[2];
+  if (!['direct', 'native', 'javascript'].contains(backend)) {
+    throw ArgumentError('Backend must be direct, native, or javascript');
+  }
   if (iterations < 1 || iterations > 100) {
     throw ArgumentError('Use 1–100 samples');
   }
@@ -61,7 +67,47 @@ void main(List<String> args) {
     payloadBytes = utf8.encode(payload).length;
     final encodingTime = clock.elapsedMicroseconds;
     clock.reset();
-    final routes = router.routeAll(requests);
+    var heartbeatCount = 0, maxHeartbeatGapUs = 0, lastHeartbeatUs = 0;
+    final heartbeat = Timer.periodic(const Duration(milliseconds: 5), (_) {
+      final now = clock.elapsedMicroseconds;
+      maxHeartbeatGapUs = math.max(maxHeartbeatGapUs, now - lastHeartbeatUs);
+      lastHeartbeatUs = now;
+      heartbeatCount++;
+    });
+    late Map<String, EdgeRoute> routes;
+    try {
+      switch (backend) {
+        case 'native':
+          final job = startMessage(jsonDecode(payload) as Map<String, dynamic>);
+          routes = RoutingProtocol.decode(await job.result, requests.keys);
+        case 'javascript':
+          final process = await Process.start('node', ['tool/worker_host.cjs']);
+          final output = utf8.decoder.bind(process.stdout).join();
+          final errors = utf8.decoder.bind(process.stderr).join();
+          process.stdin.write(payload);
+          await process.stdin.close();
+          final code = await process.exitCode.timeout(
+            const Duration(seconds: 30),
+            onTimeout: () {
+              process.kill();
+              throw TimeoutException('Compiled worker benchmark timed out');
+            },
+          );
+          if (code != 0) throw StateError(await errors);
+          routes = RoutingProtocol.decode(
+            jsonDecode(await output) as Map,
+            requests.keys,
+          );
+        default:
+          routes = router.routeAll(requests);
+      }
+    } finally {
+      maxHeartbeatGapUs = math.max(
+        maxHeartbeatGapUs,
+        clock.elapsedMicroseconds - lastHeartbeatUs,
+      );
+      heartbeat.cancel();
+    }
     final routingTime = clock.elapsedMicroseconds;
     unavoidedIds = routes.entries
         .where((e) => !e.value.avoidedObstacles)
@@ -87,6 +133,8 @@ void main(List<String> args) {
       'layoutUs': layoutTime,
       'routingUs': routingTime,
       'encodingUs': encodingTime,
+      'hostTimerTicksDuringRouting': heartbeatCount,
+      'maxHostTimerGapUs': maxHeartbeatGapUs,
     });
   }
   Map<String, int> summarize(String key) {
@@ -102,6 +150,7 @@ void main(List<String> args) {
     const JsonEncoder.withIndent('  ').convert({
       'fixture': 'variable-size-ternary-with-cross-links-v1',
       'nodes': count,
+      'backend': backend,
       'edges': graph.edges.length,
       'environment': {
         'os': Platform.operatingSystem,
@@ -112,13 +161,14 @@ void main(List<String> args) {
       'layoutUs': summarize('layoutUs'),
       'routingUs': summarize('routingUs'),
       'encodingUs': summarize('encodingUs'),
+      'maxHostTimerGapUs': summarize('maxHostTimerGapUs'),
       'requestBytes': payloadBytes,
       'unavoidedRoutes': routeConflicts,
       'unavoidedEdgeIds': unavoidedIds,
       'peakProcessRssBytes': ProcessInfo.maxRss,
       'samples': samples,
       'scope':
-          'Headless geometry and JSON transport; excludes widget measurement, panning, GPU frames, browser heap, and worker startup.',
+          'Headless geometry; remote backend timings include startup, transport, and decoding. JavaScript uses Node worker_threads, not a browser. Host timer gaps are not frame timings. Excludes widget measurement, labels, panning, GPU frames, and browser heap.',
     }),
   );
 }

@@ -1,0 +1,114 @@
+{
+  "scope": "Flutter test VM relationship preparation with recording straight router, not orthogonal routing or browser frame latency",
+  "runs": [
+    {
+      "nodes": 100,
+      "star": false,
+      "beforeAfterUs": [
+        [
+          36576,
+          13392
+        ],
+        [
+          7774,
+          5021
+        ],
+        [
+          6728,
+          3850
+        ]
+      ]
+    },
+    {
+      "nodes": 100,
+      "star": true,
+      "beforeAfterUs": [
+        [
+          15757,
+          1439
+        ],
+        [
+          6474,
+          1646
+        ],
+        [
+          7717,
+          2103
+        ]
+      ]
+    },
+    {
+      "nodes": 500,
+      "star": false,
+      "beforeAfterUs": [
+        [
+          19303,
+          6708
+        ],
+        [
+          14405,
+          6079
+        ],
+        [
+          14491,
+          4917
+        ]
+      ]
+    },
+    {
+      "nodes": 500,
+      "star": true,
+      "beforeAfterUs": [
+        [
+          215072,
+          5191
+        ],
+        [
+          216269,
+          4849
+        ],
+        [
+          212170,
+          5323
+        ]
+      ]
+    },
+    {
+      "nodes": 1000,
+      "star": false,
+      "beforeAfterUs": [
+        [
+          62141,
+          13986
+        ],
+        [
+          43177,
+          6673
+        ],
+        [
+          48491,
+          10129
+        ]
+      ]
+    },
+    {
+      "nodes": 1000,
+      "star": true,
+      "beforeAfterUs": [
+        [
+          795369,
+          7385
+        ],
+        [
+          829213,
+          5903
+        ],
+        [
+          844262,
+          7547
+        ]
+      ]
+    }
+  ],
+  "validation": "All captured port indices, counts, endpoint rectangles, feedback flags, ports, parallel indices and obstacle lists identical to pre-change reference. Three alternated runs per fixture. Cold/JIT effects included; not statistical release qualification."
+}

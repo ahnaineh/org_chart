@@ -1,0 +1,84 @@
+{
+  "date": "2026-09-12",
+  "environment": "Linux Codex in-app Chromium, visible tab, Flutter release JavaScript, 464.2 x 511.1 logical viewport; development tasks also ran on this host",
+  "fixture": "variable-size-ternary-labelled-v1",
+  "scope": "Exploratory single samples, not release acceptance or statistical performance guarantees. Values include settling frames. Host timer gaps are not direct input latency. Mounted counts are not heap usage.",
+  "runs": [
+    {
+      "checkpoint": "cooperative labels before incremental retries",
+      "nodes": 100,
+      "firstSceneMs": 6432.101,
+      "arrangeMs": 16950.299,
+      "localEditMs": 4267.601,
+      "panFrameMedianMs": 20.799,
+      "panFrameP95Ms": 36.5,
+      "remainingConflicts": 0
+    },
+    {
+      "checkpoint": "cooperative labels before incremental retries",
+      "nodes": 250,
+      "firstSceneMs": 88971.399,
+      "arrangeMs": 83586.399,
+      "localEditMs": 41819.201,
+      "panFrameMedianMs": 25,
+      "panFrameP95Ms": 70,
+      "remainingConflicts": 3,
+      "routeNodeConflicts": 0,
+      "labelPlacementConflicts": 0
+    },
+    {
+      "checkpoint": "candidate-owned incremental retries",
+      "nodes": 250,
+      "firstSceneMs": 41174.601,
+      "arrangeMs": 54913.399,
+      "localEditMs": 16458.401,
+      "panFrameMedianMs": 16.5,
+      "panFrameP95Ms": 38.401,
+      "remainingConflicts": 9,
+      "routeNodeConflicts": 0,
+      "labelPlacementConflicts": 0
+    },
+    {
+      "checkpoint": "accepted snapshots across background edits, before yielding inside label candidate search",
+      "nodes": 100,
+      "firstSceneMs": 7192.6,
+      "firstSceneMsMaxHostGapMs": 132.4,
+      "arrangeMs": 12751.8,
+      "arrangeMsMaxHostGapMs": 90.299,
+      "localEditMs": 650,
+      "localEditMsMaxHostGapMs": 45.701,
+      "panFrameMedianMs": 45.3,
+      "panFrameP95Ms": 87.901,
+      "panFrameMaxMs": 104.301,
+      "remainingConflicts": 0,
+      "routeNodeConflicts": 0,
+      "labelPlacementConflicts": 0,
+      "mountedNodes": 13,
+      "mountedLabels": 20
+    },
+    {
+      "checkpoint": "indexed lazy label search, cancellation checkpoints, fresh surface per run; before direction-aware A-star",
+      "nodes": 100,
+      "firstSceneMs": 4607.8,
+      "arrangeMs": 2592.801,
+      "localEditMs": 521.6,
+      "panFrameMedianMs": 17.9,
+      "panFrameP95Ms": 59,
+      "remainingConflicts": 0,
+      "routeNodeConflicts": 0,
+      "labelPlacementConflicts": 0
+    },
+    {
+      "checkpoint": "indexed lazy label search, cancellation checkpoints, fresh surface per run; before direction-aware A-star",
+      "nodes": 250,
+      "firstSceneMs": 19384.701,
+      "arrangeMs": 32368.5,
+      "localEditMs": 800.8,
+      "panFrameMedianMs": 16.7,
+      "panFrameP95Ms": 34.701,
+      "remainingConflicts": 0,
+      "routeNodeConflicts": 0,
+      "labelPlacementConflicts": 0
+    }
+  ]
+}

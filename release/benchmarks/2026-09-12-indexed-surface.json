@@ -1,0 +1,37 @@
+{
+  "sourceManifest": "release/qualification/2026-09-12-indexed-source.json",
+  "build": "release",
+  "browser": "Codex in-app browser",
+  "viewport": "Size(464.2, 511.1)",
+  "fixture": "variable-size-ternary-labelled-v1",
+  "nodes": 100,
+  "final": {
+    "firstSceneMs": 1868.8,
+    "firstSceneMsMaxHostGapMs": 285.4,
+    "arrangeMs": 2307.8,
+    "arrangeMsMaxHostGapMs": 90.8,
+    "localEditMs": 286,
+    "localEditMsMaxHostGapMs": 44.8,
+    "panFrameMedianMs": 16.6,
+    "panFrameP95Ms": 32.9,
+    "panFrameMaxMs": 36.4,
+    "mountedNodes": 13,
+    "mountedLabels": 22,
+    "remainingConflicts": 0,
+    "routeNodeConflicts": 0,
+    "labelPlacementConflicts": 0
+  },
+  "preparationOnlyIntermediate": {
+    "firstSceneMs": 1448,
+    "arrangeMs": 2241.3,
+    "localEditMs": 312.099,
+    "panFrameMedianMs": 16.8,
+    "panFrameP95Ms": 31.5
+  },
+  "limitations": [
+    "Individual observations with browser/JIT/scheduling variability; not statistical qualification.",
+    "Previous prepared-scene checkpoint measured local edit 370.5 ms and arrangement 2307.801 ms at the same viewport. Full arrangement did not improve in this final observation.",
+    "Labels remained enabled; no performance gain attributed to zoom hiding.",
+    "No release gate closed. Combined documentation/gallery artifact not rebuilt."
+  ]
+}
