@@ -158,14 +158,24 @@ class RouteContribution {
 
   /// Cost of placing [route] at scene position [index], excluding all terms
   /// that do not involve it.
-  double of(int index, List<Offset> route) {
-    final own = ScoredPath(route);
+  double of(int index, List<Offset> route) => _of(index, ScoredPath(route), -1);
+
+  /// Combined cost of placing two routes, counting their interaction once.
+  double ofBoth(int a, List<Offset> first, int b, List<Offset> second) {
+    final p = ScoredPath(first), q = ScoredPath(second);
+    return _of(a, p, b) + _of(b, q, a) + (a < b ? _pair(p, q) : _pair(q, p));
+  }
+
+  /// Whether the routes at two scene positions cross, touch or share a line.
+  bool interact(int a, int b) => _pair(_scene[a], _scene[b]) > 0;
+
+  double _of(int index, ScoredPath own, int without) {
     var result = own.length + own.bends * bendPenalty;
     final reach = separation * 2 + own.length * 2e-7;
     final left = own.left - reach, right = own.right + reach;
     final top = own.top - reach, bottom = own.bottom + reach;
     for (var i = 0; i < _scene.length; i++) {
-      if (i == index) continue;
+      if (i == index || i == without) continue;
       final other = _scene[i];
       if (other.left > right ||
           other.right < left ||

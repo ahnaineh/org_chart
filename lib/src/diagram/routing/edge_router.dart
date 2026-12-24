@@ -45,21 +45,31 @@ class EdgeRouteRequest {
       withLanes([...occupiedRoutes, ...routes]);
 
   /// Replaces the occupied routes. [lanes] is referenced, not copied.
-  EdgeRouteRequest withLanes(List<List<Offset>> lanes) => EdgeRouteRequest(
+  EdgeRouteRequest withLanes(List<List<Offset>> lanes) => _copy(lanes: lanes);
+
+  /// Moves the automatic attachments to other positions on the same sides.
+  EdgeRouteRequest withPortIndices({int? source, int? target}) =>
+      _copy(sourceIndex: source, targetIndex: target);
+
+  EdgeRouteRequest _copy({
+    List<List<Offset>>? lanes,
+    int? sourceIndex,
+    int? targetIndex,
+  }) => EdgeRouteRequest(
     source: source,
     target: target,
     orientation: orientation,
     selfLoop: selfLoop,
     feedback: feedback,
     parallelIndex: parallelIndex,
-    sourceIndex: sourceIndex,
+    sourceIndex: sourceIndex ?? this.sourceIndex,
     sourceCount: sourceCount,
-    targetIndex: targetIndex,
+    targetIndex: targetIndex ?? this.targetIndex,
     targetCount: targetCount,
     sourcePort: sourcePort,
     targetPort: targetPort,
     obstacles: obstacles,
-    occupiedRoutes: lanes,
+    occupiedRoutes: lanes ?? occupiedRoutes,
     waypoints: waypoints,
   );
 }
@@ -425,7 +435,221 @@ class OrthogonalEdgeRouter extends EdgeRouter {
       if (!changed) break;
     }
     _nudge(requests, result, contribution, slots, frozen);
+    final swapped = _reorderPorts(
+      requests,
+      result,
+      contribution,
+      slots,
+      frozen,
+    );
+    if (swapped != null) {
+      _nudge(swapped, result, contribution, slots, frozen);
+    }
     return result;
+  }
+
+  static const _portSwapBudget = 64;
+
+  /// Exchanges attachments of edges that share a node side and interfere.
+  ///
+  /// Ports are first ordered by where the other nodes are. A route may leave in
+  /// another direction to pass something, and then crosses its neighbour right
+  /// at the node. Returns requests with the accepted order, or null if unchanged.
+  Map<String, EdgeRouteRequest>? _reorderPorts(
+    Map<String, EdgeRouteRequest> requests,
+    Map<String, EdgeRoute> result,
+    RouteContribution contribution,
+    Map<String, int> slots,
+    Set<String> frozen,
+  ) {
+    if (!distributePorts) return null;
+    final current = Map.of(requests);
+    var changed = false, attempts = 0;
+    for (final atSource in const [true, false]) {
+      final groups = <Rect, List<String>>{};
+      for (final id in requests.keys.toList()..sort()) {
+        final r = requests[id]!;
+        if (frozen.contains(id) ||
+            r.selfLoop ||
+            r.feedback ||
+            r.waypoints.isNotEmpty ||
+            (atSource
+                ? r.sourcePort != null || r.sourceCount < 2
+                : r.targetPort != null || r.targetCount < 2)) {
+          continue;
+        }
+        groups.putIfAbsent(atSource ? r.source : r.target, () => []).add(id);
+      }
+      for (final group in groups.values) {
+        for (var pass = 0; pass < 2; pass++) {
+          var improved = false;
+          for (var i = 0; i < group.length; i++) {
+            for (var j = i + 1; j < group.length; j++) {
+              final a = group[i], b = group[j];
+              if (!contribution.interact(slots[a]!, slots[b]!)) continue;
+              if (attempts++ >= _portSwapBudget) {
+                return changed ? current : null;
+              }
+              final ra = current[a]!, rb = current[b]!;
+              final na = atSource
+                  ? ra.withPortIndices(source: rb.sourceIndex)
+                  : ra.withPortIndices(target: rb.targetIndex);
+              final nb = atSource
+                  ? rb.withPortIndices(source: ra.sourceIndex)
+                  : rb.withPortIndices(target: ra.targetIndex);
+              // Both must be attached to the same side.
+              if (_portSide(na, atSource) != _portSide(nb, atSource)) continue;
+              final pa = result[a]!.points, pb = result[b]!.points;
+              var best = contribution.ofBoth(slots[a]!, pa, slots[b]!, pb);
+              best -= 1e-6;
+              (List<Offset>, List<Offset>)? accepted;
+              void consider(List<Offset> x, List<Offset> y) {
+                final cost = contribution.ofBoth(slots[a]!, x, slots[b]!, y);
+                if (cost < best &&
+                    _isOpen(x, na) &&
+                    _isOpen(y, nb) &&
+                    _keepsRoom(x, pa, na) &&
+                    _keepsRoom(y, pb, nb)) {
+                  best = cost;
+                  accepted = (x, y);
+                }
+              }
+
+              // Keep both routes and exchange their ends, turning where either
+              // did or one lane beside it. Search again only if that fails.
+              final turns = _turnsNear(
+                _turn(pa, atSource),
+                _turn(pb, atSource),
+              );
+              final optionsA = [
+                for (final turn in turns) ?_reattach(pa, na, atSource, turn),
+              ];
+              final optionsB = [
+                for (final turn in turns) ?_reattach(pb, nb, atSource, turn),
+              ];
+              for (final x in optionsA) {
+                for (final y in optionsB) {
+                  consider(x, y);
+                }
+              }
+              if (accepted == null) {
+                final lanes = LaneList.over(LaneList.of(ra.occupiedRoutes))
+                  ..addAll([
+                    for (final e in result.entries)
+                      if (e.key != a && e.key != b) e.value.points,
+                  ]);
+                final first = route(na.withLanes(lanes));
+                final second = route(
+                  nb.withLanes(LaneList.over(lanes)..add(first.points)),
+                );
+                if (first.avoidedObstacles && second.avoidedObstacles) {
+                  consider(first.points, second.points);
+                }
+              }
+              if (accepted == null) continue;
+              final (nextA, nextB) = accepted!;
+              current[a] = na;
+              current[b] = nb;
+              result[a] = EdgeRoute(nextA);
+              result[b] = EdgeRoute(nextB);
+              contribution
+                ..replace(slots[a]!, nextA)
+                ..replace(slots[b]!, nextB);
+              improved = changed = true;
+            }
+          }
+          if (!improved) break;
+        }
+      }
+    }
+    return changed ? current : null;
+  }
+
+  /// Where a route first turns after leaving, or last turns before arriving.
+  Offset? _turn(List<Offset> points, bool atSource) => points.length < 3
+      ? null
+      : atSource
+      ? points[1]
+      : points[points.length - 2];
+
+  List<Offset> _turnsNear(Offset? a, Offset? b) => [
+    for (final turn in [a, b])
+      if (turn != null) ...[
+        turn,
+        turn - Offset(edgeSeparation, edgeSeparation),
+        turn + Offset(edgeSeparation, edgeSeparation),
+      ],
+  ];
+
+  /// The same route attached to the port of [request], turning level with
+  /// [turn]. Null when the shape does not allow it.
+  List<Offset>? _reattach(
+    List<Offset> points,
+    EdgeRouteRequest request,
+    bool atSource,
+    Offset turn,
+  ) {
+    if (points.length < 3) return null;
+    final path = atSource ? points : points.reversed.toList();
+    final (start, end) = resolveEndpoints(request);
+    // Aligned ports belong to straight edges and depend on the other end.
+    if ((atSource ? end : start) != path.last) return null;
+    final port = atSource ? start : end;
+    final horizontal = path[0].dy == path[1].dy;
+    if (horizontal ? path[1].dx != path[2].dx : path[1].dy != path[2].dy) {
+      return null;
+    }
+    final Offset first, second;
+    if (horizontal) {
+      first = Offset(turn.dx, port.dy);
+      second = Offset(turn.dx, path[2].dy);
+    } else {
+      first = Offset(port.dx, turn.dy);
+      second = Offset(path[2].dx, turn.dy);
+    }
+    // With a single turn the second run arrives at the other port directly.
+    if (path.length == 3 && second != path[2]) return null;
+    final direction = path[1] - path[0], next = first - port;
+    if (direction.dx * next.dx + direction.dy * next.dy <= 0) return null;
+    final result = _collapse([port, first, second, ...path.skip(3)]);
+    if (result == null) return null;
+    return atSource ? result : result.reversed.toList();
+  }
+
+  /// Whether [next] passes no node more closely than [previous] already did.
+  bool _keepsRoom(
+    List<Offset> next,
+    List<Offset> previous,
+    EdgeRouteRequest request,
+  ) {
+    final room = _bodyRoom;
+    final reach = SceneIndex.pathBounds(next, padding: room);
+    for (final body in request.obstacles) {
+      if (!body.overlaps(reach)) continue;
+      final padded = [body.inflate(room)];
+      if (!pathAvoidsRectangles(next, padded) &&
+          pathAvoidsRectangles(previous, padded)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Preferred distance between nodes and edges that are moved for readability.
+  double get _bodyRoom => math.min(clearance / 2, 8.0);
+
+  bool _isOpen(List<Offset> points, EdgeRouteRequest r) =>
+      pathAvoidsRectangles(points, [
+        if (!r.source.isEmpty) r.source,
+        if (!r.target.isEmpty) r.target,
+      ]) &&
+      pathAvoidsRectangles(points, r.obstacles);
+
+  Offset _portSide(EdgeRouteRequest r, bool atSource) {
+    final (start, end) = resolveEndpoints(r);
+    return atSource
+        ? _outward(start, r.source, r.orientation, true)
+        : _outward(end, r.target, r.orientation, false);
   }
 
   /// Slides interior runs sideways, without changing how a route is connected.
@@ -568,7 +792,7 @@ class OrthogonalEdgeRouter extends EdgeRouter {
     }
     // Do not trade edge separation for hugging a node, unless the route already
     // passed that closely. A slide also lengthens or shortens both neighbours.
-    final room = math.min(clearance / 2, 8.0);
+    final room = _bodyRoom;
     bool clears(List<Offset> path, Rect body) =>
         pathAvoidsRectangles(path, [body.inflate(room)]);
     final run = [candidate[i], candidate[i + 1]];

@@ -228,8 +228,74 @@ class IncrementalRouter extends EdgeRouter {
     );
     return (
       stable,
-      {for (final e in dirty.entries) e.key: e.value.withLanes(lanes(e.value))},
+      {
+        for (final e in _freePorts(requests, stable, dirty).entries)
+          e.key: e.value.withLanes(lanes(e.value)),
+      },
     );
+  }
+
+  /// Assigns dirty edges to attachment positions that no reused route occupies.
+  ///
+  /// A router may exchange ports to remove crossings, so a reused route is not
+  /// necessarily at the position its request asked for.
+  Map<String, EdgeRouteRequest> _freePorts(
+    Map<String, EdgeRouteRequest> requests,
+    Map<String, EdgeRoute> stable,
+    Map<String, EdgeRouteRequest> dirty,
+  ) {
+    if (stable.isEmpty || dirty.isEmpty) return dirty;
+    final result = Map.of(dirty);
+    for (final atSource in const [true, false]) {
+      bool shares(EdgeRouteRequest r) =>
+          !r.selfLoop &&
+          !r.feedback &&
+          (atSource
+              ? r.sourcePort == null && r.sourceCount > 1
+              : r.targetPort == null && r.targetCount > 1);
+      Rect side(EdgeRouteRequest r) => atSource ? r.source : r.target;
+      final waiting = <Rect, List<String>>{};
+      for (final entry in dirty.entries) {
+        if (shares(entry.value)) {
+          waiting.putIfAbsent(side(entry.value), () => []).add(entry.key);
+        }
+      }
+      if (waiting.isEmpty) continue;
+      final taken = <Rect, Set<int>>{};
+      for (final entry in stable.entries) {
+        final r = requests[entry.key]!, rect = side(r);
+        if (!shares(r) || !waiting.containsKey(rect)) continue;
+        final count = atSource ? r.sourceCount : r.targetCount;
+        final p = atSource ? entry.value.points.first : entry.value.points.last;
+        final fraction = r.orientation.isVertical
+            ? (p.dx - rect.left) / rect.width
+            : (p.dy - rect.top) / rect.height;
+        final slot = fraction * (count + 1) - 1;
+        if ((slot - slot.roundToDouble()).abs() < 1e-3) {
+          taken.putIfAbsent(rect, () => {}).add(slot.round());
+        }
+      }
+      for (final entry in taken.entries) {
+        final ids = waiting[entry.key]!;
+        int index(String id) =>
+            atSource ? dirty[id]!.sourceIndex : dirty[id]!.targetIndex;
+        if (!ids.any((id) => entry.value.contains(index(id)))) continue;
+        ids.sort((a, b) => index(a).compareTo(index(b)));
+        final first = dirty[ids.first]!;
+        final count = atSource ? first.sourceCount : first.targetCount;
+        final free = [
+          for (var i = 0; i < count; i++)
+            if (!entry.value.contains(i)) i,
+        ];
+        if (free.length < ids.length) continue;
+        for (var i = 0; i < ids.length; i++) {
+          result[ids[i]] = atSource
+              ? result[ids[i]]!.withPortIndices(source: free[i])
+              : result[ids[i]]!.withPortIndices(target: free[i]);
+        }
+      }
+    }
+    return result;
   }
 
   Map<String, EdgeRoute> _accept(

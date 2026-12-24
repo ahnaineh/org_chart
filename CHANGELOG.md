@@ -13,6 +13,8 @@ The public import is `package:dgramz/dgramz.dart`. It is not published yet.
 - Retry a cancelled first arrangement instead of leaving edges hidden, and keep
   that automatic arrangement out of undo history.
 - Resolve node overlaps at negative coordinates without moving nodes to zero.
+- Reorder automatic ports after routing where edges leaving or entering the same
+  side of a node cross each other.
 - Slide edge segments apart after routing, so unrelated edges no longer share a
   line where there is room, and remove jogs that serve no purpose.
 - Keep chains straight in `LayeredLayout`; long edges no longer pull nodes aside.

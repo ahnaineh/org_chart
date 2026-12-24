@@ -48,57 +48,60 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
         ),
       ),
       margin: const EdgeInsets.all(12),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.tune_rounded,
-                    color: colorScheme.primary,
-                    size: 24,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Diagram settings',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: colorScheme.onSurface,
-                        fontWeight: FontWeight.bold,
+      child: Material(
+        type: MaterialType.transparency,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.tune_rounded,
+                      color: colorScheme.primary,
+                      size: 24,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Diagram settings',
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          color: colorScheme.onSurface,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
+              const SizedBox(height: 8),
 
-            // Layout & Appearance
-            _buildCategoryHeader(context, 'Layout & Appearance'),
-            _buildLayoutSection(context),
-            _buildAppearanceSection(context),
+              // Layout & Appearance
+              _buildCategoryHeader(context, 'Layout & Appearance'),
+              _buildLayoutSection(context),
+              _buildAppearanceSection(context),
 
-            // Navigation & Controls
-            _buildCategoryHeader(context, 'Navigation & Controls'),
-            _buildNodeFocusSection(context),
-            _buildControllerActionsSection(context),
-            _buildScaleSection(context),
-            _buildKeyboardControlsSection(context),
+              // Navigation & Controls
+              _buildCategoryHeader(context, 'Navigation & Controls'),
+              _buildNodeFocusSection(context),
+              _buildControllerActionsSection(context),
+              _buildScaleSection(context),
+              _buildKeyboardControlsSection(context),
 
-            // Interaction
-            _buildCategoryHeader(context, 'Interaction'),
-            _buildInteractionSection(context),
-            _buildAnimationSection(context),
-            _buildInteractiveViewerSection(context),
+              // Interaction
+              _buildCategoryHeader(context, 'Interaction'),
+              _buildInteractionSection(context),
+              _buildAnimationSection(context),
+              _buildInteractiveViewerSection(context),
 
-            // Export & Actions
-            _buildCategoryHeader(context, 'Export & Actions'),
-            _buildActionsSection(context),
-          ],
+              // Export & Actions
+              _buildCategoryHeader(context, 'Export & Actions'),
+              _buildActionsSection(context),
+            ],
+          ),
         ),
       ),
     );
