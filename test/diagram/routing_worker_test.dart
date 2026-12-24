@@ -3,9 +3,9 @@ import 'dart:io';
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/diagram/worker/routing_protocol.dart';
-import 'package:dgramz/src/diagram/worker/geometry_protocol.dart';
-import 'package:dgramz/src/diagram/worker/message_executor_native.dart';
+import 'package:dgramz/src/worker/routing_protocol.dart';
+import 'package:dgramz/src/worker/geometry_protocol.dart';
+import 'package:dgramz/src/worker/message_executor_native.dart';
 
 Map<String, EdgeRouteRequest> fixture(GraphOrientation orientation) => {
   'first': EdgeRouteRequest(

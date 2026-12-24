@@ -1,7 +1,7 @@
 import 'dart:math';
 import 'dart:ui';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/diagram/routing/lane_list.dart';
+import 'package:dgramz/src/routing/lane_list.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Work limits behind smooth dragging, expressed as behaviour, not timings.

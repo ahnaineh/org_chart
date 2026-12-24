@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/base/base_graph.dart';
+import 'package:dgramz/src/widgets/base_graph.dart';
 
 class _CountingRouter extends OrthogonalEdgeRouter {
   int calls = 0;

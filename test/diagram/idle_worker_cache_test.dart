@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/src/diagram/worker/idle_worker_cache.dart';
+import 'package:dgramz/src/worker/idle_worker_cache.dart';
 
 void main() {
   testWidgets(

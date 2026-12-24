@@ -1,8 +1,8 @@
-import '../base/base_controller.dart';
-import '../common/node.dart';
-import '../diagram/graph.dart';
-import '../diagram/layout.dart';
-import '../diagram/layouts/genogram_layout.dart';
+import '../controller/base_controller.dart';
+import '../model/node.dart';
+import '../model/graph.dart';
+import '../layout/layout.dart';
+import '../layout/layouts/genogram_layout.dart';
 
 class GenogramController<E> extends BaseGraphController<E> {
   final String? Function(E) fatherProvider;

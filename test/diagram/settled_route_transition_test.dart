@@ -1,7 +1,7 @@
 import 'dart:collection';
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/src/common/edge_route_transition.dart';
+import 'package:dgramz/src/edges/edge_route_transition.dart';
 
 class CountingObstacles extends ListBase<Rect> {
   final List<Rect> values;

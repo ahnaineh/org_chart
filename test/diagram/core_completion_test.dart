@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/common/edge_scene_painter.dart';
+import 'package:dgramz/src/edges/edge_scene_painter.dart';
 
 DiagramController<String> tree() => DiagramController<String>(
   items: ['a', 'b', 'c', 'd', 'x'],

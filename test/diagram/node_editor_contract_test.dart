@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/common/edge_path_renderer.dart';
+import 'package:dgramz/src/edges/edge_path_renderer.dart';
 
 List<DiagramPort> ports(String id) => [
   const DiagramPort(

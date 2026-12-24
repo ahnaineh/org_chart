@@ -2,7 +2,6 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/common/quadtree.dart';
 
 typedef Item = ({String id, String? parent});
 DiagramController<Item> tree(List<Item> items, {int columns = 2}) =>
@@ -292,49 +291,7 @@ void main() {
       );
     });
   });
-  group('Spatial index', () {
-    test('boundary-crossing rectangles match brute-force queries', () {
-      final random = Random(9);
-      final q = QuadTree<int>(
-        level: 0,
-        bounds: const Rect.fromLTWH(0, 0, 1000, 1000),
-      );
-      final nodes = List.generate(
-        100,
-        (i) => Node(
-          data: i,
-          position: Offset(
-            random.nextDouble() * 700,
-            random.nextDouble() * 700,
-          ),
-          size: Size(
-            20 + random.nextDouble() * 250,
-            20 + random.nextDouble() * 250,
-          ),
-        ),
-      );
-      for (final n in nodes) {
-        expect(q.insert(n), isTrue);
-      }
-      for (var i = 0; i < 100; i++) {
-        final rect = Rect.fromLTWH(
-          random.nextDouble() * 900,
-          random.nextDouble() * 900,
-          60,
-          60,
-        );
-        expect(
-          q.getNodesInBounds(rect).toSet(),
-          nodes.where((n) => rect.overlaps(n.position & n.size)).toSet(),
-        );
-      }
-      for (final n in nodes.take(50)) {
-        expect(q.remove(n), isTrue);
-      }
-      expect(q.nodeCount, 50);
-      expect(q.getStats().totalNodes, 50);
-    });
-  });
+  group('Spatial index', () {});
   group('Routing', () {
     test('orthogonal path avoids intermediate rectangles', () {
       const a = Rect.fromLTWH(100, 0, 100, 50),

@@ -7,13 +7,13 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/common/edge_label_layout.dart';
-import 'package:dgramz/src/common/edge_stroke_plan.dart';
-import 'package:dgramz/src/common/label_routing_optimizer.dart';
-import 'package:dgramz/src/common/path_collision.dart';
-import 'package:dgramz/src/diagram/relationships/relationship_layout.dart';
-import 'package:dgramz/src/diagram/routing/route_geometry.dart';
-import 'package:dgramz/src/diagram/routing/route_quality.dart';
+import 'package:dgramz/src/labels/edge_label_layout.dart';
+import 'package:dgramz/src/edges/edge_stroke_plan.dart';
+import 'package:dgramz/src/labels/label_routing_optimizer.dart';
+import 'package:dgramz/src/geometry/path_collision.dart';
+import 'package:dgramz/src/relationships/relationship_layout.dart';
+import 'package:dgramz/src/geometry/route_geometry.dart';
+import 'package:dgramz/src/routing/route_quality.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

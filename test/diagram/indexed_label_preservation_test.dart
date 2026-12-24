@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/common/edge_label_state.dart';
+import 'package:dgramz/src/labels/edge_label_state.dart';
 
 void main() {
   final node = Node(data: 'n');

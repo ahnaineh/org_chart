@@ -1,7 +1,7 @@
 import 'dart:math';
 import 'dart:ui';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/diagram/routing/route_geometry.dart';
+import 'package:dgramz/src/geometry/route_geometry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

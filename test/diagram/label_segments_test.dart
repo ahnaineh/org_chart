@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/common/edge_label_geometry.dart';
+import 'package:dgramz/src/labels/edge_label_geometry.dart';
 
 void main() {
   test('longest label segment excludes a shared approach before a fork', () {

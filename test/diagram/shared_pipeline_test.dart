@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/common/edge_label_layer.dart';
+import 'package:dgramz/src/widgets/edge_label_layer.dart';
 
 class RecordingRouter extends EdgeRouter {
   final requests = <EdgeRouteRequest>[];

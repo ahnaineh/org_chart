@@ -2,7 +2,7 @@ import 'family_geometry_fixture.dart';
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/diagram/routing/relationship_branches.dart';
+import 'package:dgramz/src/routing/relationship_branches.dart';
 import 'genogram_test.dart' show Person, family;
 
 void main() {

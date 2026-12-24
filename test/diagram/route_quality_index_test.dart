@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:dgramz/src/diagram/routing/route_quality.dart';
+import 'package:dgramz/src/routing/route_quality.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

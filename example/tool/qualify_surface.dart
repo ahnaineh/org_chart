@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
-import 'package:dgramz/src/base/base_graph.dart';
+import 'package:dgramz/src/widgets/base_graph.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:dgramz/dgramz.dart';

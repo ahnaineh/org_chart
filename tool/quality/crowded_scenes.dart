@@ -4,10 +4,10 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/common/edge_stroke_plan.dart';
-import 'package:dgramz/src/diagram/routing/route_geometry.dart';
-import 'package:dgramz/src/diagram/routing/route_quality.dart';
-import 'package:dgramz/src/diagram/worker/routing_protocol.dart';
+import 'package:dgramz/src/edges/edge_stroke_plan.dart';
+import 'package:dgramz/src/geometry/route_geometry.dart';
+import 'package:dgramz/src/routing/route_quality.dart';
+import 'package:dgramz/src/worker/routing_protocol.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/diagram/routing/route_geometry.dart';
+import 'package:dgramz/src/geometry/route_geometry.dart';
 
 void main() {
   test('scene rerouting never worsens its geometric objective', () {

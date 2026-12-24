@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/diagram/layouts/force_tree.dart';
+import 'package:dgramz/src/layout/layouts/force_tree.dart';
 
 void main() {
   test('Barnes-Hut approximates exact forces with far fewer interactions', () {

@@ -1,7 +1,7 @@
 import 'dart:js_interop';
 import 'package:dgramz/diagram_layout.dart';
-import 'package:dgramz/src/diagram/layouts/tree_layout.dart';
-import 'package:dgramz/src/diagram/worker/message_executor_web.dart';
+import 'package:dgramz/src/layout/layouts/tree_layout.dart';
+import 'package:dgramz/src/worker/message_executor_web.dart';
 
 @JS('report')
 external void report(JSString text);

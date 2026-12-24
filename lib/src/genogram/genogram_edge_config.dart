@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:dgramz/src/genogram/genogram_enums.dart';
-import 'package:dgramz/src/genogram/marriage_style.dart';
+import 'genogram_enums.dart';
+import 'marriage_style.dart';
 
 /// Configuration for genogram edge painter styling
 class GenogramEdgeConfig {

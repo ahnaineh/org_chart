@@ -1,4 +1,4 @@
-import '../diagram/diagram.dart';
+import '../widgets/diagram.dart';
 import 'genogram_relationships.dart';
 import 'genogram_controller.dart';
 import 'genogram_edge_config.dart';

@@ -1,11 +1,11 @@
 library;
 
-export 'src/common/edge_label_visibility.dart';
+export 'src/labels/edge_label_visibility.dart';
 
-export 'src/common/edge_path_renderer.dart'
+export 'src/edges/edge_path_renderer.dart'
     show SolidGraphArrow, DashedGraphArrow, GraphArrowStyle, LineEndingType;
-export 'src/common/node_builder_details.dart' show NodeBuilderDetails;
-export 'src/common/edge_models.dart'
+export 'src/widgets/node_details.dart' show NodeBuilderDetails;
+export 'src/edges/edge_models.dart'
     show
         EdgeDecoration,
         EdgeJunction,
@@ -26,9 +26,9 @@ export 'src/genogram/genogram_edge_config.dart' show GenogramEdgeConfig;
 export 'src/genogram/marriage_style.dart'
     show MarriageStyle, MarriageLineStyle, MarriageDecorator, DivorceDecorator;
 export 'src/genogram/genogram_enums.dart' show Gender, MarriageStatus;
-export 'src/base/base_controller.dart'
+export 'src/controller/base_controller.dart'
     show BaseGraphController, GraphOrientation, SizeChangeAction;
-export 'src/base/collision_avoidance.dart'
+export 'src/controller/collision_avoidance.dart'
     show CollisionAvoidance, CollisionAvoidanceSettings;
 export 'package:custom_interactive_viewer/custom_interactive_viewer.dart'
     show
@@ -38,81 +38,78 @@ export 'package:custom_interactive_viewer/custom_interactive_viewer.dart'
         ScrollMode,
         ZoomConfig;
 
-export 'src/diagram/graph.dart';
-export 'src/diagram/layout.dart';
-export 'src/diagram/layouts/tree_layout.dart';
-export 'src/diagram/layouts/layered_layout.dart';
-export 'src/diagram/layouts/circular_layout.dart';
-export 'src/diagram/layouts/genogram_layout.dart';
-export 'src/diagram/routing/edge_router.dart';
-export 'src/diagram/diagram_controller.dart';
-export 'src/diagram/diagram.dart';
-export 'src/common/node.dart' show Node;
-export 'src/diagram/layouts/grouped_layout.dart';
+export 'src/model/graph.dart';
+export 'src/layout/layout.dart';
+export 'src/layout/layouts/tree_layout.dart';
+export 'src/layout/layouts/layered_layout.dart';
+export 'src/layout/layouts/circular_layout.dart';
+export 'src/layout/layouts/genogram_layout.dart';
+export 'src/routing/edge_router.dart';
+export 'src/controller/diagram_controller.dart';
+export 'src/widgets/diagram.dart';
+export 'src/model/node.dart' show Node;
+export 'src/layout/layouts/grouped_layout.dart';
 
-export 'src/diagram/view/diagram_view.dart';
+export 'src/controller/diagram_view.dart';
 
-export 'src/diagram/routing/branch_router.dart';
+export 'src/routing/branch_router.dart';
 
-export 'src/diagram/layouts/radial_tree_layout.dart';
-export 'src/diagram/layouts/force_directed_layout.dart';
+export 'src/layout/layouts/radial_tree_layout.dart';
+export 'src/layout/layouts/force_directed_layout.dart';
 
-export 'src/diagram/model/diagram_document.dart';
+export 'src/model/diagram_document.dart';
 
-export 'src/diagram/editing/diagram_commands.dart';
-export 'src/diagram/editing/diagram_tools.dart';
+export 'src/editing/diagram_commands.dart';
+export 'src/editing/diagram_tools.dart';
 
-export 'src/diagram/relationships/relationships.dart';
-export 'src/diagram/relationships/relationship_layout.dart';
+export 'src/relationships/relationships.dart';
+export 'src/relationships/relationship_layout.dart';
 
-export 'src/diagram/view/diagram_actions.dart';
+export 'src/editing/diagram_actions.dart';
 
-export 'src/diagram/routing/route_quality.dart';
-export 'src/diagram/layouts/constrained_layout.dart';
+export 'src/routing/route_quality.dart';
+export 'src/layout/layouts/constrained_layout.dart';
 
-export 'src/diagram/model/group_projection.dart';
+export 'src/model/group_projection.dart';
 
-export 'src/diagram/model/diagram_archive.dart';
+export 'src/model/diagram_archive.dart';
 
-export 'src/diagram/layout_scheduler.dart';
+export 'src/layout/layout_scheduler.dart';
 
-export 'src/diagram/layouts/subtree_layout.dart';
+export 'src/layout/layouts/subtree_layout.dart';
 
-export 'src/common/edge_label_layout.dart';
-export 'src/common/label_routing_optimizer.dart';
-export 'src/diagram/scene/scene_index.dart';
+export 'src/labels/edge_label_layout.dart';
+export 'src/labels/label_routing_optimizer.dart';
+export 'src/geometry/scene_index.dart';
 
-export 'src/diagram/connections/connection_policy.dart';
-export 'src/common/edge_motion.dart';
-export 'src/diagram/routing/incremental_router.dart';
+export 'src/editing/connection_policy.dart';
+export 'src/edges/edge_motion.dart';
+export 'src/routing/incremental_router.dart';
 
-export 'src/diagram/worker/layout_registry.dart';
-export 'src/diagram/worker/layout_protocol.dart';
+export 'src/worker/layout_registry.dart';
+export 'src/worker/layout_protocol.dart';
 
-export 'src/diagram/layout_execution.dart';
+export 'src/layout/layout_execution.dart';
 
-export 'src/diagram/editing/diagram_editor.dart';
-export 'src/diagram/editing/editor_shortcuts.dart';
-export 'src/diagram/editing/alignment_guides.dart';
-export 'src/diagram/geometry/node_boundary.dart';
-export 'src/diagram/routing/polyline_router.dart';
-export 'src/diagram/layouts/routing_layout.dart';
-export 'src/diagram/routing/group_boundaries.dart';
-export 'src/diagram/layouts/regional_layout.dart';
-export 'src/common/edge_route_transition.dart';
+export 'src/editing/diagram_editor.dart';
+export 'src/editing/editor_shortcuts.dart';
+export 'src/editing/alignment_guides.dart';
+export 'src/geometry/node_boundary.dart';
+export 'src/routing/polyline_router.dart';
+export 'src/layout/layouts/routing_layout.dart';
+export 'src/routing/group_boundaries.dart';
+export 'src/layout/layouts/regional_layout.dart';
+export 'src/edges/edge_route_transition.dart';
 
-export 'src/diagram/worker/executor_native.dart'
-    if (dart.library.js_interop) 'src/diagram/worker/executor_web.dart'
+export 'src/worker/executor_native.dart'
+    if (dart.library.js_interop) 'src/worker/executor_web.dart'
     show startLayout, executeLayout;
-export 'src/diagram/routing/incremental_branch_router.dart';
+export 'src/routing/incremental_branch_router.dart';
 
-export 'src/common/edge_crossings.dart' show EdgeCrossings, EdgeCrossingStyle;
-export 'src/diagram/layouts/reflected_layout.dart';
-export 'src/diagram/layout_coordination.dart';
+export 'src/edges/edge_crossings.dart' show EdgeCrossings, EdgeCrossingStyle;
+export 'src/layout/layouts/reflected_layout.dart';
+export 'src/layout/layout_coordination.dart';
 
-export 'src/diagram/routing/routing_execution.dart';
+export 'src/routing/routing_execution.dart';
 
-export 'src/diagram/routing/routing_program.dart' show RoutingSession;
-
-export 'src/diagram/layout_geometry.dart';
-export 'src/diagram/arrangement.dart';
+export 'src/routing/routing_program.dart' show RoutingSession;

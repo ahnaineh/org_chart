@@ -2,10 +2,10 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/common/edge_crossings.dart';
-import 'package:dgramz/src/common/edge_path_renderer.dart';
-import 'package:dgramz/src/diagram/routing/boundary_branch_router.dart';
-import 'package:dgramz/src/diagram/routing/route_geometry.dart';
+import 'package:dgramz/src/edges/edge_crossings.dart';
+import 'package:dgramz/src/edges/edge_path_renderer.dart';
+import 'package:dgramz/src/routing/boundary_branch_router.dart';
+import 'package:dgramz/src/geometry/route_geometry.dart';
 
 void main() {
   test(

@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
-import 'package:dgramz/src/diagram/worker/executor_native.dart' as native;
+import 'package:dgramz/src/worker/executor_native.dart' as native;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/diagram/routing/routing_program.dart';
-import 'package:dgramz/src/diagram/routing/branch_request.dart';
-import 'package:dgramz/src/diagram/worker/branch_protocol.dart';
+import 'package:dgramz/src/routing/routing_program.dart';
+import 'package:dgramz/src/routing/branch_request.dart';
+import 'package:dgramz/src/worker/branch_protocol.dart';
 
 class CustomRouter extends OrthogonalEdgeRouter {
   int calls = 0;

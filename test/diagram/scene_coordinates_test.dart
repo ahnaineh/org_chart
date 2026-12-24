@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/diagram/view/scene_coordinates.dart';
+import 'package:dgramz/src/geometry/scene_coordinates.dart';
 
 void main() {
   test('signed positions survive archive restore and history', () {

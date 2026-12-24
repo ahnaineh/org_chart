@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/common/edge_stroke_plan.dart';
+import 'package:dgramz/src/edges/edge_stroke_plan.dart';
 
 void main() {
   test('unrelated crossing is not a shared junction', () {

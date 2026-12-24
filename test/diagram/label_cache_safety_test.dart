@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/common/edge_label_state.dart';
+import 'package:dgramz/src/labels/edge_label_state.dart';
 
 void main() {
   test('canvas origin changes preserve labels with current safety checks', () {

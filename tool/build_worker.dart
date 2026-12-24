@@ -5,7 +5,7 @@ Future<void> main() async {
     'compile',
     'js',
     '-O2',
-    'lib/src/diagram/worker/entry.dart',
+    'lib/src/worker/entry.dart',
     '-o',
     'assets/diagram_worker.js',
   ]);

@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/painting.dart';
-import '../common/edge_models.dart';
-import '../diagram/relationships/relationships.dart';
+import '../edges/edge_models.dart';
+import '../relationships/relationships.dart';
 import 'genogram_edge_config.dart';
 import 'genogram_enums.dart';
 
