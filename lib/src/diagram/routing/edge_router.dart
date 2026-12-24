@@ -7,6 +7,7 @@ import 'dart:collection';
 import 'dart:typed_data';
 import '../geometry/geometry.dart';
 import '../layout.dart';
+import '../scene/scene_index.dart';
 
 enum PortSide { left, right, top, bottom }
 
@@ -392,7 +393,7 @@ class OrthogonalEdgeRouter extends EdgeRouter {
         });
       var changed = false;
       for (final id in queue) {
-        if (attempts++ >= optimizationBudget) return result;
+        if (attempts++ >= optimizationBudget) break;
         final old = result[id]!, slot = slots[id]!;
         final cost = contribution.of(slot, old.points);
         if (old.avoidedObstacles &&
@@ -423,7 +424,169 @@ class OrthogonalEdgeRouter extends EdgeRouter {
       }
       if (!changed) break;
     }
+    _nudge(requests, result, contribution, slots, frozen);
     return result;
+  }
+
+  /// Slides interior runs sideways, without changing how a route is connected.
+  ///
+  /// Routes are found one at a time, so later ones can end up on the same line
+  /// as earlier ones, or keep a small jog that no longer serves a purpose. Every
+  /// accepted move strictly improves the scene objective and stays clear of
+  /// bodies; attachment points and their directions never change.
+  void _nudge(
+    Map<String, EdgeRouteRequest> requests,
+    Map<String, EdgeRoute> result,
+    RouteContribution contribution,
+    Map<String, int> slots,
+    Set<String> frozen,
+  ) {
+    final ids = requests.keys.toList()..sort();
+    for (var pass = 0; pass < 3; pass++) {
+      var changed = false;
+      for (final id in ids) {
+        final request = requests[id]!, route = result[id]!, slot = slots[id]!;
+        if (frozen.contains(id) ||
+            !route.avoidedObstacles ||
+            request.waypoints.isNotEmpty ||
+            route.points.length < 4) {
+          continue;
+        }
+        var points = route.points;
+        var cost = contribution.of(slot, points);
+        if (cost <= _costLowerBound(request) + 1e-7) continue;
+        var moved = false;
+        for (var i = 1; i < points.length - 2; i++) {
+          List<Offset>? best;
+          for (final slide in _slides(points, i)) {
+            final candidate = _collapse(slide);
+            if (candidate == null) continue;
+            final next = contribution.of(slot, candidate);
+            if (next < cost - 1e-6 && _slideIsOpen(slide, points, i, request)) {
+              cost = next;
+              best = candidate;
+            }
+          }
+          if (best == null) continue;
+          points = best;
+          moved = true;
+          i = 0;
+          if (points.length < 4) break;
+        }
+        if (!moved) continue;
+        result[id] = EdgeRoute(points);
+        contribution.replace(slot, points);
+        changed = true;
+      }
+      if (!changed) break;
+    }
+  }
+
+  /// Copies of [points] with the run from [i] to [i] + 1 at other positions:
+  /// nearby lanes, and in line with the neighbouring parallel runs.
+  Iterable<List<Offset>> _slides(List<Offset> points, int i) sync* {
+    final a = points[i], b = points[i + 1];
+    final horizontal = a.dy == b.dy;
+    if (!horizontal && a.dx != b.dx) return;
+    // Sliding keeps right angles only between perpendicular neighbours.
+    final before = points[i - 1], after = points[i + 2];
+    if (horizontal
+        ? before.dx != a.dx || after.dx != b.dx
+        : before.dy != a.dy || after.dy != b.dy) {
+      return;
+    }
+    double across(Offset p) => horizontal ? p.dy : p.dx;
+    final at = across(a);
+    final positions = <double>{
+      if (i >= 2) across(points[i - 1]),
+      if (i + 3 < points.length) across(points[i + 2]),
+      for (final step in const [.5, 1.0, 1.5, 2.0, 3.0, 4.0]) ...[
+        at - step * edgeSeparation,
+        at + step * edgeSeparation,
+      ],
+    };
+    bool leaves(Offset port, Offset next, double position) {
+      // The first and last runs must keep their direction and a visible length.
+      final old = across(next) - across(port), now = position - across(port);
+      return old * now > 0 && now.abs() >= math.min(old.abs(), 8);
+    }
+
+    for (final position in positions) {
+      if (position == at ||
+          (i == 1 && !leaves(points.first, a, position)) ||
+          (i == points.length - 3 && !leaves(points.last, b, position))) {
+        continue;
+      }
+      Offset place(Offset p) =>
+          horizontal ? Offset(p.dx, position) : Offset(position, p.dy);
+      yield [...points.take(i), place(a), place(b), ...points.skip(i + 2)];
+    }
+  }
+
+  /// Removes points that no longer turn, including runs that double back on
+  /// themselves. Returns null when that would change an attachment direction.
+  List<Offset>? _collapse(List<Offset> path) {
+    final result = <Offset>[];
+    for (final p in path) {
+      if (result.isNotEmpty && result.last == p) continue;
+      while (result.length > 1) {
+        final a = result[result.length - 2], b = result.last;
+        if ((a.dx == b.dx && b.dx == p.dx) || (a.dy == b.dy && b.dy == p.dy)) {
+          result.removeLast();
+        } else {
+          break;
+        }
+      }
+      if (result.isNotEmpty && result.last == p) continue;
+      result.add(p);
+    }
+    if (result.length < 2) return null;
+    bool sameWay(Offset a, Offset b) =>
+        a.dx.sign == b.dx.sign && a.dy.sign == b.dy.sign;
+    return sameWay(result[1] - result[0], path[1] - path[0]) &&
+            sameWay(
+              result.last - result[result.length - 2],
+              path.last - path[path.length - 2],
+            )
+        ? result
+        : null;
+  }
+
+  bool _slideIsOpen(
+    List<Offset> candidate,
+    List<Offset> previous,
+    int i,
+    EdgeRouteRequest request,
+  ) {
+    final bodies = [
+      if (!request.source.isEmpty) request.source,
+      if (!request.target.isEmpty) request.target,
+    ];
+    if (!pathAvoidsRectangles(candidate, bodies) ||
+        !pathAvoidsRectangles(candidate, request.obstacles)) {
+      return false;
+    }
+    // Do not trade edge separation for hugging a node, unless the route already
+    // passed that closely. A slide also lengthens or shortens both neighbours.
+    final room = math.min(clearance / 2, 8.0);
+    bool clears(List<Offset> path, Rect body) =>
+        pathAvoidsRectangles(path, [body.inflate(room)]);
+    final run = [candidate[i], candidate[i + 1]];
+    for (final body in bodies) {
+      if (!clears(run, body) && clears([previous[i], previous[i + 1]], body)) {
+        return false;
+      }
+    }
+    final changed = candidate.sublist(i - 1, i + 3);
+    final reach = SceneIndex.pathBounds(changed, padding: room);
+    for (final body in request.obstacles) {
+      if (body.overlaps(reach) &&
+          !clears(changed, body) &&
+          clears(previous, body)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Least possible cost of any orthogonal route for [r]: Manhattan distance

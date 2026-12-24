@@ -13,6 +13,12 @@ The public import is `package:dgramz/dgramz.dart`. It is not published yet.
 - Retry a cancelled first arrangement instead of leaving edges hidden, and keep
   that automatic arrangement out of undo history.
 - Resolve node overlaps at negative coordinates without moving nodes to zero.
+- Slide edge segments apart after routing, so unrelated edges no longer share a
+  line where there is room, and remove jogs that serve no purpose.
+- Keep chains straight in `LayeredLayout`; long edges no longer pull nodes aside.
+- Redraw crossing bridges as arcs. The flatter edge always hops, upwards unless a
+  node is in the way, and an edge is never left broken beside a corner. Straight
+  runs are cached, which removes most of the per-frame cost.
 - Try every open lane between two nodes before falling back, keep avoiding other
   edges when a crowded search runs out of budget, and repair the worst routes
   first on graphs of up to 400 edges.

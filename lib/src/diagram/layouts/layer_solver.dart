@@ -304,6 +304,21 @@ class LayerSolver {
       }
       consider();
     }
+    centers.setAll(0, best);
+    _straighten = true;
+    stale = 0;
+    for (var sweep = 0; sweep < sweeps && stale < 6; sweep++) {
+      for (var l = 0; l < layers.length; l++) {
+        _place(
+          sweep.isEven ? l : layers.length - 1 - l,
+          centers,
+          up: true,
+          down: true,
+        );
+      }
+      consider();
+    }
+    _straighten = false;
     return best;
   }
 
@@ -331,9 +346,19 @@ class LayerSolver {
     return centers;
   }
 
-  /// Long edges should stay straight; bends at real nodes are natural.
-  double _weight(int a, int b) =>
-      a >= realCount ? (b >= realCount ? 8 : 2) : (b >= realCount ? 2 : 1);
+  /// Links between nodes are drawn exactly here. Links through virtual points
+  /// only reserve a corridor, which the router is free to leave.
+  double _weight(int a, int b) => a < realCount && b < realCount ? 2 : 1;
+
+  bool _straighten = false;
+
+  /// Least squares spreads one long displacement over many small ones, which
+  /// makes chains wander. Reweighting by the current displacement approaches the
+  /// sum of absolute displacements instead: most links become exactly straight
+  /// and the unavoidable offsets are concentrated in few places.
+  double _pull(int a, int b, Float64List centers) => _straighten
+      ? _weight(a, b) / math.max(.5, (centers[a] - centers[b]).abs())
+      : _weight(a, b);
 
   double _cost(Float64List centers) {
     var result = 0.0;
@@ -365,14 +390,14 @@ class LayerSolver {
       var sum = 0.0, weight = 0.0;
       if (up) {
         for (final n in above[v]) {
-          final w = _weight(n, v);
+          final w = _pull(n, v, centers);
           sum += w * centers[n];
           weight += w;
         }
       }
       if (down) {
         for (final n in below[v]) {
-          final w = _weight(v, n);
+          final w = _pull(v, n, centers);
           sum += w * centers[n];
           weight += w;
         }

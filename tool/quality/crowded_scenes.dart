@@ -135,6 +135,24 @@ void main() {
             (lres.bounds.width * lres.bounds.height).toStringAsFixed(1),
           ),
           'remainingConflicts': remConf,
+          'proximity': q.proximity,
+          ...readability(
+            graph.edges.map((e) => (e.source, e.target)),
+            {
+              for (final e in nodes.entries)
+                e.key: e.value.position & e.value.size,
+            },
+            {
+              for (final e in routed)
+                (e.source.data.id, e.target.data.id): [
+                  for (final o in routed)
+                    if (o.source.data.id == e.source.data.id &&
+                        o.target.data.id == e.target.data.id)
+                      o.points,
+                ],
+            },
+            orientation.isVertical,
+          ),
         };
       }
 
@@ -300,6 +318,56 @@ void main() {
       print('Wrote ${results.length} targeted cases to $outPath');
     },
   );
+}
+
+/// Readability beyond route length: how far each node sits from its best aligned
+/// successor, and how closely edges pass unrelated nodes.
+Map<String, Object> readability(
+  Iterable<(String, String)> links,
+  Map<String, Rect> rects,
+  Map<(String, String), List<List<Offset>>> routes,
+  bool vertical,
+) {
+  final best = <String, double>{};
+  for (final (a, b) in links) {
+    if (a == b) continue;
+    final p = rects[a]!.center, q = rects[b]!.center;
+    if (vertical ? q.dy == p.dy : q.dx == p.dx) continue;
+    final d = vertical ? (p.dx - q.dx).abs() : (p.dy - q.dy).abs();
+    if (d < (best[a] ?? double.infinity)) best[a] = d;
+  }
+  var straight = 0, crowding = 0.0, malformed = 0;
+  for (final entry in routes.entries) {
+    for (final points in entry.value) {
+      if (points.length == 2) straight++;
+      for (var i = 1; i < points.length; i++) {
+        final d = points[i] - points[i - 1];
+        final diagonal = d.dx.abs() > 1e-6 && d.dy.abs() > 1e-6;
+        final back =
+            i > 1 &&
+            d.dx * (points[i - 1] - points[i - 2]).dx +
+                    d.dy * (points[i - 1] - points[i - 2]).dy <
+                -1e-6;
+        if (diagonal || back) malformed++;
+      }
+      for (var i = 1; i < points.length; i++) {
+        final segment = Rect.fromPoints(points[i - 1], points[i]);
+        for (final node in rects.entries) {
+          if (node.key == entry.key.$1 || node.key == entry.key.$2) continue;
+          final near = node.value.inflate(8).intersect(segment.inflate(.01));
+          if (near.width > 0 && near.height > 0) {
+            crowding += near.longestSide;
+          }
+        }
+      }
+    }
+  }
+  return {
+    'drift': best.values.fold<double>(0, (a, b) => a + b),
+    'straight': straight,
+    'malformed': malformed,
+    'crowding': crowding,
+  };
 }
 
 class _FixedPosLayout extends DiagramLayout {

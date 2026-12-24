@@ -1,5 +1,6 @@
 import '../diagram/worker/message_execution.dart';
 import 'dart:async';
+import 'dart:collection';
 import '../diagram/layouts/subtree_layout.dart';
 import '../diagram/layout_coordination.dart';
 import '../diagram/layouts/regional_layout.dart';
@@ -160,7 +161,8 @@ abstract class BaseGraphController<E> extends ChangeNotifier
   }
 
   @override
-  Set<String> get selection => Set.unmodifiable(_selection);
+  Set<String> get selection => _selectionView;
+  late final Set<String> _selectionView = UnmodifiableSetView(_selection);
   Set<String> get manualPositionIds => Set.unmodifiable(_pinned);
   bool get canUndo => _transactions.canUndo;
   bool get canRedo => _transactions.canRedo;

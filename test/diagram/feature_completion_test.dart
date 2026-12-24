@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
@@ -141,10 +142,11 @@ void main() {
       const EdgeCrossings(style: EdgeCrossingStyle.gap),
     );
     expect(resolver.crossings, 1);
-    expect(paths['a']!.computeMetrics().single.length, closeTo(200, .01));
+    expect(paths['b']!.computeMetrics().single.length, closeTo(200, .01));
     expect(
-      paths['b']!.computeMetrics().fold<double>(0, (n, m) => n + m.length),
+      paths['a']!.computeMetrics().fold<double>(0, (n, m) => n + m.length),
       closeTo(190, .1),
+      reason: 'The horizontal edge gives way',
     );
     expect(
       identical(
@@ -167,31 +169,50 @@ void main() {
     );
     expect(resolver.crossings, 0);
   });
-  test('bridges follow rendered geometry and unsafe bridges become gaps', () {
+  test('hops go up and over, flip beside a node, and never break a line', () {
     final resolver = EdgeCrossingResolver();
-    final paths = resolver.resolve(
-      strokes,
-      renderer(),
-      const EdgeCrossings(style: EdgeCrossingStyle.bridge),
-    );
-    final length = paths['b']!.computeMetrics().fold<double>(
-      0,
-      (n, m) => n + m.length,
-    );
-    expect(length, greaterThan(200));
+    const settings = EdgeCrossings(style: EdgeCrossingStyle.bridge);
+    double length(Map<String, Path> paths) =>
+        paths['a']!.computeMetrics().fold<double>(0, (n, m) => n + m.length);
+    final paths = resolver.resolve(strokes, renderer(), settings);
+    // A semicircle of radius 5 replaces 10 units of the straight line.
+    final hop = 190 + 5 * math.pi;
+    expect(length(paths), closeTo(hop, .6));
+    expect(paths['a']!.getBounds().top, closeTo(95, .1));
+    expect(paths['b']!.computeMetrics().single.length, closeTo(200, .01));
     expect(
-      resolver.hitPaths['b']!.fold<double>(0, (n, m) => n + m.length),
-      closeTo(length, .01),
+      resolver.hitPaths['a']!.fold<double>(0, (n, m) => n + m.length),
+      closeTo(length(paths), .01),
     );
+    const above = Rect.fromLTWH(97, 90, 6, 7);
+    const below = Rect.fromLTWH(97, 103, 6, 7);
+    final flipped = resolver.resolve(strokes, renderer([above]), settings);
+    expect(flipped['a']!.getBounds().bottom, closeTo(105, .1));
     final blocked = resolver.resolve(
       strokes,
-      renderer([const Rect.fromLTWH(92, 97, 5, 6)]),
+      renderer([above, below]),
+      settings,
+    );
+    expect(length(blocked), closeTo(200, .01));
+  });
+  test('a crossing beside a corner moves to the edge that has room', () {
+    final paths = EdgeCrossingResolver().resolve(
+      {
+        'a': const CrossingStroke(
+          [Offset(98, 20), Offset(98, 100), Offset(200, 100)],
+          {'a'},
+        ),
+        'b': const CrossingStroke([Offset(100, 0), Offset(100, 200)], {'b'}),
+      },
+      EdgePathRenderer(
+        linePaint: Paint(),
+        cornerRadius: 0,
+        arrowStyle: const SolidGraphArrow(),
+      ),
       const EdgeCrossings(style: EdgeCrossingStyle.bridge),
     );
-    expect(
-      blocked['b']!.computeMetrics().fold<double>(0, (n, m) => n + m.length),
-      lessThan(200),
-    );
+    expect(paths['a']!.computeMetrics().single.length, closeTo(182, .01));
+    expect(paths['b']!.getBounds().right, closeTo(105, .1));
   });
   test(
     'picking follows gaps and bridges rather than the underlying segment',
@@ -199,16 +220,16 @@ void main() {
       final c = DiagramController<String>(
         items: ['x', 'y'],
         idProvider: (s) => s,
-        edges: const [DiagramEdge(id: 'b', source: 'x', target: 'y')],
+        edges: const [DiagramEdge(id: 'a', source: 'x', target: 'y')],
       );
       final editor = DiagramEditor(c), resolver = EdgeCrossingResolver();
       final edge = EdgeInfo<String>(
-        id: 'b',
+        id: 'a',
         type: EdgeType.diagram,
         source: c.nodes.first,
         target: c.nodes.last,
         orientation: GraphOrientation.topToBottom,
-        points: strokes['b']!.points,
+        points: strokes['a']!.points,
         baseStyle: const EdgeStyle(),
       );
       resolver.resolve(
@@ -232,18 +253,18 @@ void main() {
       );
       expect(
         editor.edgesAt(
-          const Offset(95, 100),
+          const Offset(100, 95),
           [edge],
           tolerance: 1,
           renderedPaths: resolver.hitPaths,
         ),
-        ['b'],
+        ['a'],
       );
       editor.dispose();
       c.dispose();
     },
   );
-  test('crossing budget is explicit and endpoints are not gaps', () {
+  test('crossing budget is explicit and touching ends stay whole', () {
     final resolver = EdgeCrossingResolver();
     resolver.resolve(
       strokes,

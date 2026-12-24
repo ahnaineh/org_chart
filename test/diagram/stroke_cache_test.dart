@@ -71,7 +71,7 @@ void main() {
     final resolver = EdgeCrossingResolver();
     const strokes = {
       'a': CrossingStroke([Offset.zero, Offset(100, 0)], {'a'}),
-      'b': CrossingStroke([Offset(20, -50), Offset(20, 50)], {'b'}),
+      'b': CrossingStroke([Offset(80, -50), Offset(80, 15)], {'b'}),
     };
     const settings = EdgeCrossings(style: EdgeCrossingStyle.gap);
     final initial = CountingPathRenderer([]);

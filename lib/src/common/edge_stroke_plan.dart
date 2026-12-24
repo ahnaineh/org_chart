@@ -41,12 +41,31 @@ class EdgeStrokePlan<E> {
     for (var i = 0; i < sharedStrokes.length; i++)
       i: SceneIndex.pathBounds(sharedStrokes[i].$1, padding: 24),
   });
-  EdgeStrokePlan<E> inViewport(Rect bounds) => EdgeStrokePlan._(
-    _edgeIndex.query(bounds).map((i) => edges[i]).toList(),
-    _sharedIndex.query(bounds).map((i) => sharedStrokes[i]).toList(),
-    terminalPoints,
-    sharedOwners,
-  );
+  int _viewportQueries = 0;
+
+  /// Moving scenes query each plan once, where one scan costs less than building
+  /// an index. Camera movement over a settled scene queries repeatedly.
+  EdgeStrokePlan<E> inViewport(Rect bounds) {
+    final indexed = _viewportQueries++ > 0;
+    bool visible(List<Offset> points) =>
+        SceneIndex.pathBounds(points, padding: 24).overlaps(bounds);
+    return EdgeStrokePlan._(
+      indexed
+          ? _edgeIndex.query(bounds).map((i) => edges[i]).toList()
+          : [
+              for (final edge in edges)
+                if (visible(edge.points)) edge,
+            ],
+      indexed
+          ? _sharedIndex.query(bounds).map((i) => sharedStrokes[i]).toList()
+          : [
+              for (final stroke in sharedStrokes)
+                if (visible(stroke.$1)) stroke,
+            ],
+      terminalPoints,
+      sharedOwners,
+    );
+  }
 
   factory EdgeStrokePlan.build({
     required List<EdgeInfo<E>> geometry,

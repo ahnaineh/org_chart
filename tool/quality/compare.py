@@ -2,8 +2,8 @@
 import json,sys,os
 S=os.path.dirname(os.path.abspath(__file__)); k=sys.argv[1]
 a=json.load(open(S+'/baseline.json')); b={**json.load(open(k+'/families.json')),**json.load(open(k+'/crowded.json'))}
-cost=lambda r:r['routeLength']+24*r['routeBends']+80*r['routeCrossings']+8*r['routeOverlap']+120*r['routeContacts']
-M=['routeCrossings','routeOverlap','routeContacts','routeBends','routeLength','area','remainingConflicts','routeNodeHits']
+cost=lambda r:r['routeLength']+24*r['routeBends']+80*r['routeCrossings']+8*r['routeOverlap']+120*r['routeContacts']+2*r.get('proximity',0)+1e6*r.get('malformed',0)+r.get('drift',0)+2*r.get('crowding',0)
+M=['routeCrossings','routeOverlap','routeContacts','routeBends','routeLength','area','drift','straight','crowding','malformed']
 fam={}; bad=[]
 for n in a:
     if n not in b or 'error' in b[n]: print('ERR',n,b.get(n)); continue

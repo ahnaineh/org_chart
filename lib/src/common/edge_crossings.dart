@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import '../diagram/scene/scene_index.dart';
-import '../diagram/routing/route_geometry.dart';
 import 'edge_path_renderer.dart';
 
 enum EdgeCrossingStyle { none, gap, bridge }
@@ -33,10 +32,103 @@ class EdgeCrossingResolver {
   List<Object?> _roundingSignature = [];
   Set<Rect> _roundingObstacles = {};
   final _rounded = <String, (List<Offset>, Path, List<PathMetric>)>{};
+
+  /// Straight pieces of each rounded path, kept until that path changes.
+  final _segments = <String, List<_Segment>>{};
   Map<String, Path> paths = {};
   Map<String, List<PathMetric>> hitPaths = {};
   int crossings = 0;
   bool budgetExceeded = false;
+
+  static const _minimumRadius = 2.0;
+
+  /// Picks the edge that gives way at a crossing. By convention the flatter one
+  /// does, so hops read the same way everywhere. It needs a straight run around
+  /// the crossing; near a corner or an arrow, the other edge or a smaller hop is
+  /// used instead.
+  static (_Segment, double, double)? _chooseHop(
+    (_Segment, double, double) first,
+    (_Segment, double, double) second,
+    EdgeCrossings settings,
+    double arrowLength,
+  ) {
+    // Ending on another edge is a contact, not a crossing.
+    for (final (_, at, length) in [first, second]) {
+      if (at < 1 || at > length - 1) return null;
+    }
+    double slope(_Segment s) {
+      final d = s.b - s.a;
+      return d.distance == 0 ? 1 : d.dy.abs() / d.distance;
+    }
+
+    final difference = slope(first.$1) - slope(second.$1);
+    final firstGives = difference.abs() < 1e-6
+        ? first.$1.id.compareTo(second.$1.id) > 0
+        : difference < 0;
+    double room((_Segment, double, double) side) {
+      final (segment, at, length) = side;
+      return [
+        settings.radius,
+        at - segment.start,
+        segment.end - at,
+        at - 1,
+        length - arrowLength - at,
+      ].reduce(math.min);
+    }
+
+    final ordered = firstGives ? [first, second] : [second, first];
+    final rooms = ordered.map(room).toList();
+    var pick = 0;
+    if (rooms[0] < settings.radius && rooms[1] > rooms[0]) pick = 1;
+    if (rooms[pick] < _minimumRadius) return null;
+    return (ordered[pick].$1, ordered[pick].$2, rooms[pick]);
+  }
+
+  /// Hops go up, or right for vertical runs, unless a node is in the way. Null
+  /// when neither side is open.
+  static bool? _hopDirection(Offset from, Offset to, List<Rect> obstacles) {
+    final d = to - from;
+    final preferred = d.dx.abs() > d.dy.abs() ? d.dx > 0 : d.dy > 0;
+    for (final clockwise in [preferred, !preferred]) {
+      final side = Offset(d.dy, -d.dx) * (clockwise ? .5 : -.5);
+      final area = Rect.fromPoints(
+        from,
+        to,
+      ).expandToInclude(Rect.fromPoints(from + side, to + side));
+      if (!obstacles.any(area.overlaps)) return clockwise;
+    }
+    return null;
+  }
+
+  /// Samples curves finely, and joins consecutive samples that continue in the
+  /// same direction, so that a long straight run is a single segment.
+  static List<_Segment> _segmentsOf(String id, List<PathMetric> metrics) {
+    final result = <_Segment>[];
+    for (var m = 0; m < metrics.length; m++) {
+      final metric = metrics[m];
+      final count = math.max(1, (metric.length / 8).ceil()).clamp(1, 4096);
+      var from = 0.0, a = metric.getTangentForOffset(0)!.position;
+      var to = 0.0, b = a;
+      for (var i = 1; i <= count; i++) {
+        final next = metric.length * i / count;
+        final c = metric.getTangentForOffset(next)!.position;
+        final u = b - a, v = c - a;
+        final straight =
+            to == from ||
+            (v.distance - (next - from)).abs() < 1e-3 &&
+                (u.dx * v.dy - u.dy * v.dx).abs() < 1e-2 * v.distance;
+        if (!straight) {
+          result.add(_Segment(id, m, from, to, a, b));
+          from = to;
+          a = b;
+        }
+        to = next;
+        b = c;
+      }
+      result.add(_Segment(id, m, from, to, a, b));
+    }
+    return result;
+  }
 
   Map<String, Path> resolve(
     Map<String, CrossingStroke> strokes,
@@ -91,11 +183,13 @@ class EdgeCrossingResolver {
     // Keep the cache bounded to the current painted scene. A viewport change
     // only rounds newly entering/changed paths, not every retained neighbor.
     _rounded.removeWhere((id, _) => !strokes.containsKey(id));
+    _segments.removeWhere((id, _) => !_rounded.containsKey(id));
     for (final id in ids) {
       final points = strokes[id]!.points;
       if (listEquals(_rounded[id]?.$1, points)) continue;
       final path = renderer.buildPath(points);
       _rounded[id] = (List.of(points), path, path.computeMetrics().toList());
+      _segments.remove(id);
     }
     crossings = 0;
     budgetExceeded = false;
@@ -104,31 +198,15 @@ class EdgeCrossingResolver {
     final segments = <_Segment>[];
     if (settings.style != EdgeCrossingStyle.none) {
       for (final id in ids) {
-        for (var m = 0; m < metrics[id]!.length; m++) {
-          final metric = metrics[id]![m];
-          final count = math.max(1, (metric.length / 8).ceil()).clamp(1, 4096);
-          for (var i = 0; i < count; i++) {
-            final a = metric.length * i / count,
-                b = metric.length * (i + 1) / count;
-            segments.add(
-              _Segment(
-                id,
-                m,
-                a,
-                b,
-                metric.getTangentForOffset(a)!.position,
-                metric.getTangentForOffset(b)!.position,
-              ),
-            );
-          }
-        }
+        segments.addAll(_segments[id] ??= _segmentsOf(id, metrics[id]!));
       }
     }
     final index = SceneIndex<int>({
       for (var i = 0; i < segments.length; i++)
         i: Rect.fromPoints(segments[i].a, segments[i].b).inflate(.001),
     });
-    final cuts = <(String, int), List<double>>{};
+    // Position along the path, with the radius that fits there.
+    final cuts = <(String, int), List<(double, double)>>{};
     var remaining = settings.comparisonBudget;
     for (var i = 0; i < segments.length; i++) {
       final a = segments[i];
@@ -151,19 +229,17 @@ class EdgeCrossingResolver {
         if (t < -1e-7 || t > 1 + 1e-7 || s < -1e-7 || s > 1 + 1e-7) continue;
         final ad = a.start + (a.end - a.start) * t,
             bd = b.start + (b.end - b.start) * s;
-        // Never decorate endpoints, where arrows and real junctions live.
-        final margin = settings.radius + renderer.arrowHeadLength;
-        if (ad < margin ||
-            bd < margin ||
-            ad > metrics[a.id]![a.metric].length - margin ||
-            bd > metrics[b.id]![b.metric].length - margin) {
-          continue;
-        }
-        final chosen = a.id.compareTo(b.id) > 0 ? a : b;
-        final distance = identical(chosen, a) ? ad : bd;
+        final hop = _chooseHop(
+          (a, ad, metrics[a.id]![a.metric].length),
+          (b, bd, metrics[b.id]![b.metric].length),
+          settings,
+          renderer.arrowHeadLength,
+        );
+        if (hop == null) continue;
+        final (chosen, distance, radius) = hop;
         final list = cuts.putIfAbsent((chosen.id, chosen.metric), () => []);
-        if (!list.any((old) => (old - distance).abs() < .5)) {
-          list.add(distance);
+        if (!list.any((old) => (old.$1 - distance).abs() < .5)) {
+          list.add((distance, radius));
           crossings++;
         }
       }
@@ -181,47 +257,38 @@ class EdgeCrossingResolver {
       final output = Path();
       for (var m = 0; m < metrics[id]!.length; m++) {
         final metric = metrics[id]![m], centers = cuts[(id, m)] ?? [];
-        centers.sort();
+        centers.sort((a, b) => a.$1.compareTo(b.$1));
         var cursor = 0.0;
         for (var c = 0; c < centers.length; c++) {
-          final center = centers[c];
+          final (center, room) = centers[c];
           final radius = math.min(
-            settings.radius,
+            room,
             math.min(
-              c == 0 ? settings.radius : (center - centers[c - 1]) / 2,
-              c + 1 == centers.length
-                  ? settings.radius
-                  : (centers[c + 1] - center) / 2,
+              c == 0 ? room : (center - centers[c - 1].$1) / 2,
+              c + 1 == centers.length ? room : (centers[c + 1].$1 - center) / 2,
             ),
           );
-          if (radius < .25) continue;
+          if (radius < _minimumRadius) continue;
           final start = center - radius, end = center + radius;
           if (start < cursor) continue;
+          final from = metric.getTangentForOffset(start)!.position;
+          final to = metric.getTangentForOffset(end)!.position;
+          bool? clockwise;
+          if (settings.style == EdgeCrossingStyle.bridge) {
+            clockwise = _hopDirection(from, to, renderer.obstacles);
+            // No room beside the line: an ordinary crossing is clearer than a
+            // broken edge.
+            if (clockwise == null) continue;
+          }
           output.addPath(metric.extractPath(cursor, start), Offset.zero);
-          final from = metric.getTangentForOffset(start)!,
-              to = metric.getTangentForOffset(end)!;
-          final delta = to.position - from.position;
-          final normal = delta.distance == 0
-              ? Offset.zero
-              : Offset(-delta.dy, delta.dx) / delta.distance;
-          final control =
-              (from.position + to.position) / 2 + normal * (2 * radius);
-          final straight = (from.vector - to.vector).distance < .01;
-          if (settings.style == EdgeCrossingStyle.bridge &&
-              straight &&
-              cornerAvoidsRectangles(
-                from.position,
-                control,
-                to.position,
-                renderer.obstacles,
-              )) {
-            output.moveTo(from.position.dx, from.position.dy);
-            output.quadraticBezierTo(
-              control.dx,
-              control.dy,
-              to.position.dx,
-              to.position.dy,
-            );
+          if (clockwise != null) {
+            output
+              ..moveTo(from.dx, from.dy)
+              ..arcToPoint(
+                to,
+                radius: Radius.circular(radius),
+                clockwise: clockwise,
+              );
           }
           cursor = end;
         }

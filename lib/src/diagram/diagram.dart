@@ -272,7 +272,8 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
   IncrementalRouteSnapshot? _synchronousSnapshot;
   Object? _lastRoutedLayout;
   Rect? _cameraViewport;
-  SceneIndex<String>? _nodeIndex;
+  SceneIndex<Node<E>>? _nodeIndex;
+  Object? _nodeIndexSource;
   List<(String, Offset, Offset, Size)> _nodeIndexGeometry = [];
   bool _nodeRefreshPending = false;
   bool _cameraUpdatePending = false;
@@ -448,11 +449,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _nodeRefreshPending = false;
       if (!mounted) return;
-      final geometry = [
-        for (final n in controller.visibleNodes)
-          (controller.idProvider(n.data), n.renderPosition, n.position, n.size),
-      ];
-      if (!listEquals(geometry, _nodeIndexGeometry)) setState(() {});
+      if (!listEquals(_nodeGeometry(), _nodeIndexGeometry)) setState(() {});
     });
   }
 
@@ -465,33 +462,44 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
       return controller.visibleNodes;
     }
     _refreshNodesAfterLayout();
-    final nodes = {
-      for (final n in controller.visibleNodes) controller.idProvider(n.data): n,
-    };
-    final geometry = [
-      for (final e in nodes.entries)
-        (e.key, e.value.renderPosition, e.value.position, e.value.size),
-    ];
-    if (!listEquals(geometry, _nodeIndexGeometry) || _nodeIndex == null) {
+    final nodes = controller.visibleNodes;
+    Rect extent(Node<E> n) =>
+        (n.renderPosition & n.size).expandToInclude(n.position & n.size);
+    // While nodes move, their bounds change before an index would be reused.
+    Set<Node<E>>? indexed;
+    final geometry = _nodeGeometry();
+    if (!identical(nodes, _nodeIndexSource) ||
+        !listEquals(geometry, _nodeIndexGeometry)) {
+      _nodeIndexSource = nodes;
       _nodeIndexGeometry = geometry;
-      _nodeIndex = SceneIndex<String>({
-        for (final e in nodes.entries)
-          e.key: (e.value.renderPosition & e.value.size).expandToInclude(
-            e.value.position & e.value.size,
-          ),
+      _nodeIndex = null;
+    }
+    if (!isGeometryInteractive) {
+      final index = _nodeIndex ??= SceneIndex<Node<E>>({
+        for (final n in nodes) n: extent(n),
       });
+      indexed = index.query(bounds).toSet();
     }
-    final ids = _nodeIndex!.query(bounds).toSet();
-    for (final e in nodes.entries) {
-      if (e.value.size.isEmpty ||
-          controller.selection.contains(e.key) ||
-          focusedNodeIds.contains(e.key) ||
-          e.key == draggedID) {
-        ids.add(e.key);
-      }
-    }
-    return ids.map((id) => nodes[id]!);
+    return [
+      for (final n in nodes)
+        if ((indexed == null
+                ? extent(n).overlaps(bounds)
+                : indexed.contains(n)) ||
+            n.size.isEmpty ||
+            _retained(controller.idProvider(n.data)))
+          n,
+    ];
   }
+
+  bool _retained(String id) =>
+      controller.selection.contains(id) ||
+      focusedNodeIds.contains(id) ||
+      id == draggedID;
+
+  List<(String, Offset, Offset, Size)> _nodeGeometry() => [
+    for (final n in controller.visibleNodes)
+      (controller.idProvider(n.data), n.renderPosition, n.position, n.size),
+  ];
 
   @override
   Offset? portPosition(String nodeId, String portId) {
