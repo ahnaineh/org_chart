@@ -2,6 +2,8 @@ import 'dart:ui';
 import '../../common/edge_models.dart';
 import 'branch_router.dart';
 import 'edge_router.dart';
+import 'incremental_router.dart';
+import 'lane_list.dart';
 import '../graph.dart';
 import 'group_boundaries.dart';
 import 'branch_request.dart';
@@ -61,13 +63,22 @@ Iterable<RoutingStep<dynamic>> relationshipBranchSteps<E>({
   required void Function(List<EdgeInfo<E>>) complete,
 }) sync* {
   final result = <EdgeInfo<E>>[];
-  final occupied = <List<Offset>>[...occupiedRoutes];
+  final occupied = LaneList(occupiedRoutes);
+  // Whole bundles are the unit of reuse. Caching their terminals again inside
+  // the edge cache would only duplicate every occupied lane per edge.
+  final incremental = router is IncrementalRouter;
+  final terminalRouter = router is IncrementalRouter ? router.delegate : router;
   final ordered = groups.entries.toList()
     ..sort((a, b) => a.key.compareTo(b.key));
+  final commonObstacles = List<Rect>.unmodifiable([
+    ...rectangles.values,
+    ...routingObstacles,
+  ]);
   for (final group in ordered) {
     final edges = group.value;
     if (edges.isEmpty) continue;
     final first = edges.first;
+    final members = {for (final edge in edges) edge.id};
     final origin = first.points.first;
     Rect parentBounds = rectangles[idProvider(first.source.data)]!;
     for (final member in first.sourceJunction?.members ?? <String>[]) {
@@ -86,13 +97,13 @@ Iterable<RoutingStep<dynamic>> relationshipBranchSteps<E>({
           edge.id: rectangles[idProvider(edge.target.data)]!,
       },
       targetPorts: {for (final edge in edges) edge.id: edge.points.last},
-      obstacles: [
-        ...rectangles.values,
-        ...routingObstacles,
-        for (final e in labelObstacles.entries)
-          if (!edges.any((edge) => edge.id == (labelOwners[e.key] ?? e.key)))
-            e.value,
-      ],
+      obstacles: labelObstacles.isEmpty
+          ? commonObstacles
+          : List<Rect>.unmodifiable([
+              ...commonObstacles,
+              for (final e in labelObstacles.entries)
+                if (!members.contains(labelOwners[e.key] ?? e.key)) e.value,
+            ]),
       orientation: first.orientation,
       occupiedRoutes: occupied,
       boundary: boundaryRouting,
@@ -100,9 +111,10 @@ Iterable<RoutingStep<dynamic>> relationshipBranchSteps<E>({
       groupBounds: groupBounds,
     );
     final step = RoutingStep<BranchRoute>(
-      () => request.route(router, branchRouter),
-      () => BranchProtocol.encode(router, branchRouter, request),
+      () => request.route(terminalRouter, branchRouter),
+      () => BranchProtocol.encode(terminalRouter, branchRouter, request),
       (reply) => BranchProtocol.decode(reply, request.targets.keys.toSet()),
+      local: incremental,
     );
     yield step;
     final route = step.result;

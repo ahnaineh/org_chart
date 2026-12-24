@@ -7,6 +7,10 @@ import 'group_boundaries.dart';
 import 'boundary_branch_router.dart';
 
 /// Measured, application-data-free input for a shared relationship bundle.
+///
+/// [obstacles] and [occupiedRoutes] are shared by every bundle in a scene and
+/// are referenced, not copied. Callers must not mutate them until this request
+/// has been routed or encoded.
 class BranchRequest {
   final String source;
   final Map<String, String> targetIds;
@@ -26,19 +30,15 @@ class BranchRequest {
     required this.parentBounds,
     required Map<String, Rect> targets,
     required Map<String, Offset> targetPorts,
-    required List<Rect> obstacles,
+    required this.obstacles,
     required this.orientation,
-    List<List<Offset>> occupiedRoutes = const [],
+    this.occupiedRoutes = const [],
     this.boundary,
     List<DiagramGroup> groups = const [],
     Map<String, Rect> groupBounds = const {},
   }) : targetIds = Map.unmodifiable(targetIds),
        targets = Map.unmodifiable(targets),
        targetPorts = Map.unmodifiable(targetPorts),
-       obstacles = List.unmodifiable(obstacles),
-       occupiedRoutes = List.unmodifiable(
-         occupiedRoutes.map((p) => List<Offset>.unmodifiable(p)),
-       ),
        groups = List.unmodifiable(groups),
        groupBounds = Map.unmodifiable(groupBounds);
 

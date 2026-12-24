@@ -56,9 +56,15 @@ void main() {
     resolver.resolve(strokes, renderer, const EdgeCrossings());
     expect(
       renderer.builds,
-      5,
-      reason: 'New obstacles invalidate rounded safety',
+      4,
+      reason: 'New obstacles invalidate rounded safety only where they touch',
     );
+    obstacles.add(const Rect.fromLTWH(45, 35, 20, 20));
+    resolver.resolve(strokes, renderer, const EdgeCrossings());
+    expect(renderer.builds, 6, reason: 'Both paths pass this obstacle');
+    obstacles.clear();
+    resolver.resolve(strokes, renderer, const EdgeCrossings());
+    expect(renderer.builds, 8, reason: 'Removed obstacles restore rounding');
   });
 
   test('arrow size invalidates crossing clearance without rerounding', () {

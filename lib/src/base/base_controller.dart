@@ -6,8 +6,8 @@ import '../diagram/layouts/regional_layout.dart';
 import '../diagram/layouts/tree_layout.dart';
 import '../diagram/layout_scheduler.dart';
 import '../diagram/model/diagram_archive.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'dart:typed_data';
 import 'package:pdf/widgets.dart' as pw;
 import '../common/node.dart';
 import '../diagram/view/diagram_view.dart';
@@ -128,13 +128,35 @@ abstract class BaseGraphController<E> extends ChangeNotifier
       _nodes.where((n) => graph.incoming[idProvider(n.data)]!.isEmpty).toList();
   Set<String> get collapsedIds =>
       _nodes.where((n) => n.hideNodes).map((n) => idProvider(n.data)).toSet();
-  Set<String> get visibleIds => sceneGraph.visibleNodes(collapsedIds);
+  ({DiagramGraph graph, Set<String> collapsed, Set<String> ids})? _visibility;
+  List<Node<E>>? _visibleNodes;
+
+  /// Reachable node IDs. Traversal runs only after topology or collapse state
+  /// changes; measurement, routing and painting read this many times per frame.
+  Set<String> get visibleIds {
+    final graph = sceneGraph, collapsed = collapsedIds, cached = _visibility;
+    if (cached != null &&
+        identical(cached.graph, graph) &&
+        setEquals(cached.collapsed, collapsed)) {
+      return cached.ids;
+    }
+    final ids = Set<String>.unmodifiable(graph.visibleNodes(collapsed));
+    _visibility = (graph: graph, collapsed: collapsed, ids: ids);
+    _visibleNodes = null;
+    return ids;
+  }
+
   List<Node<E>> get visibleNodes {
     final ids = visibleIds;
-    return [
+    return _visibleNodes ??= List.unmodifiable([
       for (final id in sceneGraph.nodeIds)
         if (ids.contains(id)) nodeById(id)!,
-    ];
+    ]);
+  }
+
+  void _invalidateVisibility() {
+    _visibility = null;
+    _visibleNodes = null;
   }
 
   @override
@@ -210,7 +232,9 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     }).toList();
     _byId = {for (final n in _nodes) idProvider(n.data): n};
     _document = nextDocument;
+    _invalidateVisibility();
     onGraphChanged();
+    _invalidateVisibility();
     _selection.removeWhere(
       (id) => nodeById(id) == null || !visibleIds.contains(id),
     );

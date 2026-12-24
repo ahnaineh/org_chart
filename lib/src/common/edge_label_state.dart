@@ -56,9 +56,12 @@ class EdgeLabelState<E> {
     List<({List<Offset> points, Set<String> owners})>? physicalPaths,
     Offset translation = Offset.zero,
     Size? graphSize,
+    bool interactive = false,
   }) {
     final fixed = <String, EdgeLabelPlacement>{};
-    if (labels.isEmpty || placements.isEmpty || !listEquals(settings, _settings)) {
+    if (labels.isEmpty ||
+        placements.isEmpty ||
+        !listEquals(settings, _settings)) {
       return fixed;
     }
     bool samePath(List<Offset>? old, List<Offset> current) {
@@ -114,8 +117,14 @@ class EdgeLabelState<E> {
       final rect = old.bounds.inflate(
         (edge.label?.config ?? config).overlapPadding,
       );
-      if (nodeIndex.query(rect).isNotEmpty ||
-          labelIndex.query(rect).any(fixed.containsKey) ||
+      // While nodes move, labels of unmoved routes stay put unless a node covers
+      // them. Lane and label conflicts are negotiated again after movement.
+      if (nodeIndex.query(rect).isNotEmpty) continue;
+      if (interactive) {
+        fixed[edge.id] = old;
+        continue;
+      }
+      if (labelIndex.query(rect).any(fixed.containsKey) ||
           pathIndex
               .query(rect)
               .any(

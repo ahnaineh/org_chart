@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'edge_router.dart';
+import 'lane_list.dart';
 import 'route_geometry.dart';
 import 'routing_program.dart';
 import '../worker/routing_protocol.dart';
@@ -14,6 +15,10 @@ class IncrementalRouter extends EdgeRouter {
   final EdgeRouter delegate;
   final Map<String, _CachedRoute> _cache = {};
   int reused = 0, recomputed = 0;
+
+  /// Route dirty edges with [EdgeRouter.interactive]. Those routes are reused
+  /// while this stays true and solved again by the first settled request.
+  bool provisional = false;
   int _generation = 0;
   IncrementalRouter(this.delegate);
   @override
@@ -147,7 +152,13 @@ class IncrementalRouter extends EdgeRouter {
   Map<String, EdgeRoute> routeAll(Map<String, EdgeRouteRequest> requests) {
     _generation++;
     final pending = _prepare(requests);
-    return _accept(requests, pending.$1, delegate.routeAll(pending.$2));
+    final router = provisional ? delegate.interactive : delegate;
+    return _accept(
+      requests,
+      pending.$1,
+      router.routeAll(pending.$2),
+      provisional: provisional && !identical(router, delegate),
+    );
   }
 
   Future<Map<String, EdgeRoute>> routeAllAsync(
@@ -183,6 +194,7 @@ class IncrementalRouter extends EdgeRouter {
     for (final entry in requests.entries) {
       final old = _cache[entry.key], r = entry.value;
       if (old != null &&
+          (provisional || !old.provisional) &&
           old.route.avoidedObstacles &&
           listEquals(old.signature, _signature(r)) &&
           pathAvoidsRectangles(
@@ -203,21 +215,27 @@ class IncrementalRouter extends EdgeRouter {
         recomputed++;
       }
     }
-    final occupied = stable.values.map((r) => r.points).toList();
+    // Requests usually share one external lane list. Layer stable routes over
+    // it once rather than building an identical list for every dirty edge.
+    final layers = HashMap<List<List<Offset>>, LaneList>.identity();
+    LaneList lanes(EdgeRouteRequest request) => layers.putIfAbsent(
+      request.occupiedRoutes,
+      () =>
+          LaneList.over(LaneList.of(request.occupiedRoutes))
+            ..addAll(stable.values.map((r) => r.points)),
+    );
     return (
       stable,
-      {
-        for (final e in dirty.entries)
-          e.key: e.value.withOccupiedRoutes(occupied),
-      },
+      {for (final e in dirty.entries) e.key: e.value.withLanes(lanes(e.value))},
     );
   }
 
   Map<String, EdgeRoute> _accept(
     Map<String, EdgeRouteRequest> requests,
     Map<String, EdgeRoute> stable,
-    Map<String, EdgeRoute> routed,
-  ) {
+    Map<String, EdgeRoute> routed, {
+    bool provisional = false,
+  }) {
     final result = {...stable, ...routed};
     final obstacleSets = HashMap<List<Rect>, Set<Rect>>.identity();
     for (final request in requests.values) {
@@ -236,6 +254,10 @@ class IncrementalRouter extends EdgeRouter {
         _signature(e.value),
         snapshots[e.value.obstacles]!,
         result[e.key]!,
+        provisional:
+            provisional &&
+            (routed.containsKey(e.key) ||
+                (_cache[e.key]?.provisional ?? false)),
       );
     }
     return result;
@@ -246,7 +268,13 @@ class _CachedRoute {
   final List<Object?> signature;
   final _ObstacleSnapshot obstacles;
   final EdgeRoute route;
-  _CachedRoute(this.signature, this.obstacles, this.route);
+  final bool provisional;
+  _CachedRoute(
+    this.signature,
+    this.obstacles,
+    this.route, {
+    this.provisional = false,
+  });
 }
 
 /// Opaque checkpoint used to commit only an accepted joint optimization pass.

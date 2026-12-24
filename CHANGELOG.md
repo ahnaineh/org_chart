@@ -6,6 +6,12 @@ This is the first release preparation under the new package name `dgramz`.
 The public import is `package:dgramz/dgramz.dart`. It is not published yet.
 
 - Migrate the package, examples, worker asset URLs, and documentation to Dgramz.
+- Drag nodes without re-solving the scene: score only the changed route, keep
+  branches whose surroundings did not change, and reuse unchanged edges and
+  strokes. Routes solved during movement are provisional and are solved again at
+  full quality on release; label negotiation also resumes on release.
+- Add `EdgeRouter.interactive` for routers that offer a faster moving policy.
+- Store search state, occupied lanes and spatial indexes in typed arrays.
 - Add cancellable background routing for built-in strategies with compiled-worker
   parity checks and shared obstacle payloads.
 - Bound routing searches locally, index congestion geometry, and preserve feasible

@@ -1,8 +1,8 @@
 import 'route_geometry.dart';
 import 'endpoint_channel.dart';
+import 'lane_list.dart';
 import 'route_quality.dart';
 import 'dart:math' as math;
-import 'dart:collection';
 import 'dart:typed_data';
 import '../geometry/geometry.dart';
 import '../layout.dart';
@@ -40,23 +40,26 @@ class EdgeRouteRequest {
     this.waypoints = const [],
   });
   EdgeRouteRequest withOccupiedRoutes(List<List<Offset>> routes) =>
-      EdgeRouteRequest(
-        source: source,
-        target: target,
-        orientation: orientation,
-        selfLoop: selfLoop,
-        feedback: feedback,
-        parallelIndex: parallelIndex,
-        sourceIndex: sourceIndex,
-        sourceCount: sourceCount,
-        targetIndex: targetIndex,
-        targetCount: targetCount,
-        sourcePort: sourcePort,
-        targetPort: targetPort,
-        obstacles: obstacles,
-        occupiedRoutes: [...occupiedRoutes, ...routes],
-        waypoints: waypoints,
-      );
+      withLanes([...occupiedRoutes, ...routes]);
+
+  /// Replaces the occupied routes. [lanes] is referenced, not copied.
+  EdgeRouteRequest withLanes(List<List<Offset>> lanes) => EdgeRouteRequest(
+    source: source,
+    target: target,
+    orientation: orientation,
+    selfLoop: selfLoop,
+    feedback: feedback,
+    parallelIndex: parallelIndex,
+    sourceIndex: sourceIndex,
+    sourceCount: sourceCount,
+    targetIndex: targetIndex,
+    targetCount: targetCount,
+    sourcePort: sourcePort,
+    targetPort: targetPort,
+    obstacles: obstacles,
+    occupiedRoutes: lanes,
+    waypoints: waypoints,
+  );
 }
 
 class EdgeRoute {
@@ -71,6 +74,11 @@ abstract class EdgeRouter {
   double get preferredClearance => 12;
   EdgeRoute route(EdgeRouteRequest request);
 
+  /// Router used while attached nodes are moving. Its routes are provisional:
+  /// the surface solves them again with this router once movement stops.
+  /// Override it to trade route quality for latency; the default changes nothing.
+  EdgeRouter get interactive => this;
+
   /// Resolves attachment points without running a route search.
   ///
   /// Custom routers with automatic port policies should override this method.
@@ -84,14 +92,33 @@ abstract class EdgeRouter {
   /// Deterministic scene routing. Later routes can account for occupied lanes.
   Map<String, EdgeRoute> routeAll(Map<String, EdgeRouteRequest> requests) {
     final result = <String, EdgeRoute>{};
-    final occupied = <List<Offset>>[];
+    final shared = _sharedLanes(requests.values);
+    final occupied = shared == null ? LaneList() : LaneList.over(shared);
     for (final id in requests.keys.toList()..sort()) {
-      final next = route(requests[id]!.withOccupiedRoutes(occupied));
+      final request = requests[id]!;
+      final next = route(
+        shared == null
+            ? request.withOccupiedRoutes(occupied)
+            : request.withLanes(occupied),
+      );
       result[id] = next;
       occupied.add(next.points);
     }
     return result;
   }
+}
+
+/// The occupied routes common to every request, when they share one list.
+LaneList? _sharedLanes(Iterable<EdgeRouteRequest> requests) {
+  if (requests.isEmpty) return LaneList();
+  final first = requests.first.occupiedRoutes;
+  for (final request in requests) {
+    if (!identical(request.occupiedRoutes, first) &&
+        (request.occupiedRoutes.isNotEmpty || first.isNotEmpty)) {
+      return null;
+    }
+  }
+  return LaneList.of(first);
 }
 
 class StraightEdgeRouter extends EdgeRouter {
@@ -156,6 +183,31 @@ class OrthogonalEdgeRouter extends EdgeRouter {
     this.optimizationEdgeLimit = 64,
     this.optimizationSegmentLimit = 1024,
   });
+
+  /// Obstacle safety is unchanged. Only the search for cheaper alternatives and
+  /// the scene refinement pass are shortened. Subclasses keep their own policy.
+  @override
+  EdgeRouter get interactive => runtimeType != OrthogonalEdgeRouter
+      ? this
+      : OrthogonalEdgeRouter(
+          clearance: clearance,
+          searchLimit: math.min(searchLimit, 1600),
+          bendPenalty: bendPenalty,
+          crossingPenalty: crossingPenalty,
+          contactPenalty: contactPenalty,
+          overlapPenalty: overlapPenalty,
+          edgeSeparation: edgeSeparation,
+          parallelSpacing: parallelSpacing,
+          loopExtent: loopExtent,
+          feedbackSide: feedbackSide,
+          selfLoopSide: selfLoopSide,
+          distributePorts: distributePorts,
+          coordinateSharedPorts: coordinateSharedPorts,
+          optimizationPasses: 0,
+          optimizationBudget: optimizationBudget,
+          optimizationEdgeLimit: optimizationEdgeLimit,
+          optimizationSegmentLimit: optimizationSegmentLimit,
+        );
   void _validateSettings() {
     if (optimizationPasses < 0 ||
         optimizationBudget < 0 ||
@@ -258,12 +310,17 @@ class OrthogonalEdgeRouter extends EdgeRouter {
         }
       }
     }
+    final shared = _sharedLanes(requests.values);
+    final planned = result.values.map((r) => r.points).toList();
+    final lanes = shared == null
+        ? null
+        : (LaneList.over(shared)..addAll(planned));
     final remaining = {
       for (final e in requests.entries)
         if (!result.containsKey(e.key))
-          e.key: e.value.withOccupiedRoutes(
-            result.values.map((r) => r.points).toList(),
-          ),
+          e.key: lanes == null
+              ? e.value.withOccupiedRoutes(planned)
+              : e.value.withLanes(lanes),
     };
     final coordinated = result.keys.toSet();
     result.addAll(super.routeAll(remaining));
@@ -276,67 +333,95 @@ class OrthogonalEdgeRouter extends EdgeRouter {
     Map<String, EdgeRoute> initial, {
     Set<String> frozen = const {},
   }) {
-    final external = {
-      for (final request in requests.values) ...request.occupiedRoutes,
-    };
-    final externalSegments = external.fold<int>(
-      0,
-      (sum, path) => sum + math.max(0, path.length - 1),
-    );
+    if (requests.length > optimizationEdgeLimit ||
+        optimizationPasses == 0 ||
+        optimizationBudget == 0) {
+      return initial;
+    }
+    final external =
+        _sharedLanes(requests.values) ??
+        LaneList({
+          for (final request in requests.values) ...request.occupiedRoutes,
+        });
+    final externalSegments = external.segmentCount;
     int segments(Iterable<EdgeRoute> routes) => routes.fold(
       0,
       (sum, route) => sum + math.max(0, route.points.length - 1),
     );
     if (externalSegments + segments(initial.values) >
-            optimizationSegmentLimit ||
-        requests.length > optimizationEdgeLimit ||
-        optimizationPasses == 0 ||
-        optimizationBudget == 0) {
+        optimizationSegmentLimit) {
       return initial;
     }
     final result = Map<String, EdgeRoute>.of(initial);
-    double score() =>
-        RouteQuality.measure([
-          ...external,
-          ...result.values.map((r) => r.points),
-        ], separation: edgeSeparation).cost(
-          bendPenalty: bendPenalty,
-          crossingPenalty: crossingPenalty,
-          overlapPenalty: overlapPenalty,
-          contactPenalty: contactPenalty,
-        );
-    var objective = score(), attempts = 0;
+    final order = result.keys.toList();
+    final slots = {
+      for (var i = 0; i < order.length; i++) order[i]: external.length + i,
+    };
+    final contribution = RouteContribution(
+      [
+        for (var i = 0; i < external.length; i++) external.scored(i),
+        for (final route in result.values) ScoredPath(route.points),
+      ],
+      separation: edgeSeparation,
+      bendPenalty: bendPenalty,
+      crossingPenalty: crossingPenalty,
+      overlapPenalty: overlapPenalty,
+      contactPenalty: contactPenalty,
+    );
+    var sceneSegments = externalSegments + segments(result.values);
+    var attempts = 0;
     final ids = requests.keys.toList()..sort();
     for (var pass = 0; pass < optimizationPasses; pass++) {
       var changed = false;
       for (final id in pass.isEven ? ids.reversed : ids) {
         if (frozen.contains(id)) continue;
         if (attempts++ >= optimizationBudget) return result;
-        final old = result[id]!;
-        final candidate = route(
-          requests[id]!.withOccupiedRoutes([
-            for (final e in result.entries)
-              if (e.key != id) e.value.points,
-          ]),
-        );
-        if (!candidate.avoidedObstacles) continue;
-        result[id] = candidate;
-        if (externalSegments + segments(result.values) >
-            optimizationSegmentLimit) {
-          result[id] = old;
+        final old = result[id]!, slot = slots[id]!;
+        final cost = contribution.of(slot, old.points);
+        // A search cannot improve a route already at its objective lower bound.
+        if (old.avoidedObstacles &&
+            cost <= _costLowerBound(requests[id]!) + 1e-7) {
           continue;
         }
-        final next = score();
-        if (!old.avoidedObstacles || next < objective - 1e-7) {
-          objective = next;
+        final candidate = route(
+          requests[id]!.withLanes(
+            LaneList.over(LaneList.of(requests[id]!.occupiedRoutes))..addAll([
+              for (final e in result.entries)
+                if (e.key != id) e.value.points,
+            ]),
+          ),
+        );
+        if (!candidate.avoidedObstacles) continue;
+        final nextSegments =
+            sceneSegments +
+            math.max<int>(0, candidate.points.length - 1) -
+            math.max<int>(0, old.points.length - 1);
+        if (nextSegments > optimizationSegmentLimit) continue;
+        if (!old.avoidedObstacles ||
+            contribution.of(slot, candidate.points) < cost - 1e-7) {
+          result[id] = candidate;
+          contribution.replace(slot, candidate.points);
+          sceneSegments = nextSegments;
           changed = true;
-        } else {
-          result[id] = old;
         }
       }
       if (!changed) break;
     }
     return result;
+  }
+
+  /// Least possible cost of any orthogonal route for [r]: Manhattan distance
+  /// plus the bends forced by its attachment directions, without congestion.
+  double _costLowerBound(EdgeRouteRequest r) {
+    if (r.selfLoop || r.waypoints.isNotEmpty) return double.negativeInfinity;
+    final (start, end) = resolveEndpoints(r);
+    final delta = end - start;
+    final manhattan = delta.dx.abs() + delta.dy.abs();
+    if (delta.dx == 0 || delta.dy == 0) return manhattan;
+    final a = _outward(start, r.source, r.orientation, true);
+    final b = _outward(end, r.target, r.orientation, false);
+    final parallel = (a.dx == 0) == (b.dx == 0);
+    return manhattan + (parallel ? 2 : 1) * bendPenalty;
   }
 
   @override
@@ -470,20 +555,31 @@ class OrthogonalEdgeRouter extends EdgeRouter {
           pathAvoidsRectangles(preferred, [rect, ...r.obstacles])) {
         return EdgeRoute(preferred);
       }
-      return _routeBetween(start, end, sourceDirection, targetDirection, lane, [
-        rect,
-        ...r.obstacles,
-      ], r.occupiedRoutes);
+      return _routeBetween(
+        start,
+        end,
+        sourceDirection,
+        targetDirection,
+        lane,
+        [rect],
+        r.obstacles,
+        LaneList.of(r.occupiedRoutes),
+      );
     }
 
     final (start, end) = resolveEndpoints(r);
     final sourceDirection = _outward(start, r.source, r.orientation, true);
     final targetDirection = _outward(end, r.target, r.orientation, false);
-    return _routeBetween(start, end, sourceDirection, targetDirection, lane, [
-      if (!r.source.isEmpty) r.source,
-      if (!r.target.isEmpty) r.target,
-      ...r.obstacles,
-    ], r.occupiedRoutes);
+    return _routeBetween(
+      start,
+      end,
+      sourceDirection,
+      targetDirection,
+      lane,
+      [if (!r.source.isEmpty) r.source, if (!r.target.isEmpty) r.target],
+      r.obstacles,
+      LaneList.of(r.occupiedRoutes),
+    );
   }
 
   EdgeRoute _routeBetween(
@@ -492,9 +588,25 @@ class OrthogonalEdgeRouter extends EdgeRouter {
     Offset sourceDirection,
     Offset targetDirection,
     double lane,
-    List<Rect> nodeBounds,
-    List<List<Offset>> occupiedRoutes,
+    List<Rect> endpointBounds,
+    List<Rect> sceneBounds,
+    LaneList occupiedRoutes,
   ) {
+    // Only bodies near the connection can affect stubs, direct candidates and
+    // the two local search domains. The unbounded fallback uses the full scene.
+    final reach = Rect.fromPoints(
+      start,
+      end,
+    ).inflate(_searchPadding * 4 + clearance * 2 + 2);
+    final nodeBounds = <Rect>[
+      ...endpointBounds,
+      for (final rect in sceneBounds)
+        if (rect.overlaps(reach) || !rect.isFinite) rect,
+    ];
+    List<Rect> scene(double margin) => [
+      for (final rect in endpointBounds) rect.inflate(margin),
+      for (final rect in sceneBounds) rect.inflate(margin),
+    ];
     // Clearance is a preference. It must not push escape points through nearby
     // nodes or close a corridor that is physically traversable.
     for (final margin in <double>{
@@ -515,22 +627,27 @@ class OrthogonalEdgeRouter extends EdgeRouter {
         continue;
       }
       final obstacles = nodeBounds.map((rect) => rect.inflate(margin)).toList();
+      final budget = _SearchBudget(searchLimit);
       final path =
           _search(
             a,
             b,
             obstacles,
+            () => scene(margin),
             occupiedRoutes,
+            budget,
             startDirection: sourceDirection,
             endDirection: -targetDirection,
           ) ??
-          (occupiedRoutes.isEmpty
+          (occupiedRoutes.isEmpty || !budget.exhausted
               ? null
               : _search(
                   a,
                   b,
                   obstacles,
-                  const [],
+                  () => scene(margin),
+                  LaneList(),
+                  _SearchBudget(searchLimit),
                   startDirection: sourceDirection,
                   endDirection: -targetDirection,
                 ));
@@ -539,7 +656,15 @@ class OrthogonalEdgeRouter extends EdgeRouter {
       // before relaxing clearance or reporting an obstructed connection.
       if (path == null) continue;
       final points = _simplify([start, ...path, end]);
-      if (pathAvoidsRectangles(points, nodeBounds)) {
+      final local = points.every(
+        (p) =>
+            p.dx >= reach.left &&
+            p.dx <= reach.right &&
+            p.dy >= reach.top &&
+            p.dy <= reach.bottom,
+      );
+      if (pathAvoidsRectangles(points, nodeBounds) &&
+          (local || pathAvoidsRectangles(points, sceneBounds))) {
         return EdgeRoute(points);
       }
     }
@@ -568,11 +693,23 @@ class OrthogonalEdgeRouter extends EdgeRouter {
     return result;
   }
 
+  double get _searchPadding =>
+      math.max(32.0, math.max(clearance * 2, edgeSeparation * 3));
+
+  LanePenalties get _penalties => LanePenalties(
+    separation: edgeSeparation,
+    overlap: overlapPenalty,
+    crossing: crossingPenalty,
+    contact: contactPenalty,
+  );
+
   List<Offset>? _search(
     Offset start,
     Offset end,
     List<Rect> obstacles,
-    List<List<Offset>> occupied, {
+    List<Rect> Function() sceneObstacles,
+    LaneList occupied,
+    _SearchBudget budget, {
     Offset? startDirection,
     Offset? endDirection,
   }) {
@@ -596,7 +733,7 @@ class OrthogonalEdgeRouter extends EdgeRouter {
       [start, Offset(end.dx, start.dy), end],
       [start, Offset(start.dx, end.dy), end],
     ];
-    _CongestionIndex? simpleCongestion;
+    final penalties = _penalties;
     List<Offset>? incumbent;
     var upperBound = double.infinity;
     for (final candidate in simple) {
@@ -609,19 +746,15 @@ class OrthogonalEdgeRouter extends EdgeRouter {
               dot(path.last - path[path.length - 2], endDirection) < 0)) {
         continue;
       }
-      simpleCongestion ??= _CongestionIndex(occupied);
       var congestion = 0.0, length = 0.0;
       for (var i = 1; i < path.length; i++) {
         length += (path[i] - path[i - 1]).distance;
-        congestion += simpleCongestion.cost(
+        congestion += occupied.cost(
           path[i - 1],
           path[i],
           start,
           end,
-          separation: edgeSeparation,
-          overlapPenalty: overlapPenalty,
-          crossingPenalty: crossingPenalty,
-          contactPenalty: contactPenalty,
+          penalties,
         );
       }
       if (congestion == 0) return path;
@@ -651,18 +784,14 @@ class OrthogonalEdgeRouter extends EdgeRouter {
           (endDirection != null && dot(end - path[2], endDirection) < 0)) {
         continue;
       }
-      simpleCongestion ??= _CongestionIndex(occupied);
       var congestion = 0.0;
       for (var i = 1; i < path.length; i++) {
-        congestion += simpleCongestion.cost(
+        congestion += occupied.cost(
           path[i - 1],
           path[i],
           start,
           end,
-          separation: edgeSeparation,
-          overlapPenalty: overlapPenalty,
-          crossingPenalty: crossingPenalty,
-          contactPenalty: contactPenalty,
+          penalties,
         );
       }
       final cost = manhattan + 2 * bendPenalty + congestion;
@@ -675,29 +804,21 @@ class OrthogonalEdgeRouter extends EdgeRouter {
     // Search a local visibility grid first. Distant scene geometry must not
     // consume the search budget of a short connection. Expand the domain when
     // a local corridor is blocked; every candidate still uses obstacle checks.
-    final padding = math.max(32.0, math.max(clearance * 2, edgeSeparation * 3));
+    final padding = _searchPadding;
     final envelope = Rect.fromPoints(start, end);
-    final budget = _SearchBudget(searchLimit);
     for (final region in <Rect?>[
       envelope.inflate(padding),
       envelope.inflate(padding * 4),
       null,
     ]) {
-      if (budget.remaining <= 0) return null;
+      if (budget.remaining <= 0) {
+        budget.exhausted = true;
+        return null;
+      }
       final localObstacles = region == null
-          ? obstacles
+          ? sceneObstacles()
           : obstacles.where(region.overlaps).toList();
-      final localOccupied = region == null
-          ? occupied
-          : <List<Offset>>[
-              for (final path in occupied)
-                for (var i = 1; i < path.length; i++)
-                  if (Rect.fromPoints(
-                    path[i - 1],
-                    path[i],
-                  ).inflate(edgeSeparation).overlaps(region))
-                    [path[i - 1], path[i]],
-            ];
+      final localOccupied = occupied.segmentsNear(region, edgeSeparation);
       final result = _searchGrid(
         start,
         end,
@@ -722,7 +843,7 @@ class OrthogonalEdgeRouter extends EdgeRouter {
     Offset start,
     Offset end,
     List<Rect> obstacles,
-    List<List<Offset>> occupied, {
+    Float64List occupied, {
     required Rect? region,
     required _SearchBudget budget,
     required int iterationLimit,
@@ -731,41 +852,14 @@ class OrthogonalEdgeRouter extends EdgeRouter {
     List<Offset>? incumbent,
     double upperBound = double.infinity,
   }) {
-    final xs = <double>{start.dx, end.dx}, ys = <double>{start.dy, end.dy};
-    for (final rect in obstacles) {
-      xs.addAll([rect.left, rect.right]);
-      ys.addAll([rect.top, rect.bottom]);
-    }
-    for (final path in occupied) {
-      for (final p in path) {
-        xs.addAll([p.dx - edgeSeparation, p.dx, p.dx + edgeSeparation]);
-        ys.addAll([p.dy - edgeSeparation, p.dy, p.dy + edgeSeparation]);
-      }
-    }
-    final congestionIndex = _CongestionIndex(occupied);
-    double congestion(Offset a, Offset b) => congestionIndex.cost(
-      a,
-      b,
-      start,
-      end,
-      separation: edgeSeparation,
-      overlapPenalty: overlapPenalty,
-      crossingPenalty: crossingPenalty,
-      contactPenalty: contactPenalty,
-    );
-    if (region != null) {
-      xs.removeWhere((v) => v < region.left || v > region.right);
-      ys.removeWhere((v) => v < region.top || v > region.bottom);
-      xs.addAll([region.left, region.right]);
-      ys.addAll([region.top, region.bottom]);
-    }
-    final x = xs.toList()..sort(), y = ys.toList()..sort();
-    final width = x.length;
-    final first = y.indexOf(start.dy) * width + x.indexOf(start.dx),
-        last = y.indexOf(end.dy) * width + x.indexOf(end.dx);
-    Offset point(int i) => Offset(x[i % width], y[i ~/ width]);
-    double heuristic(Offset p, int incoming) {
-      final dx = (p.dx - end.dx).abs(), dy = (p.dy - end.dy).abs();
+    final x = _axis(start.dx, end.dx, obstacles, occupied, region, true);
+    final y = _axis(start.dy, end.dy, obstacles, occupied, region, false);
+    final width = x.length, height = y.length;
+    final first = _indexOf(y, start.dy) * width + _indexOf(x, start.dx),
+        last = _indexOf(y, end.dy) * width + _indexOf(x, end.dx);
+    final endX = end.dx, endY = end.dy;
+    double heuristic(double px, double py, int incoming) {
+      final dx = (px - endX).abs(), dy = (py - endY).abs();
       final mustBend =
           (dx > 0 && dy > 0) ||
           (dx > 0 && incoming == 2) ||
@@ -775,50 +869,36 @@ class OrthogonalEdgeRouter extends EdgeRouter {
       return dx + dy + (mustBend ? bendPenalty : 0);
     }
 
-    final columnObstacles = <double, List<Rect>>{};
-    final rowObstacles = <double, List<Rect>>{};
-    bool clear(Offset a, Offset b) {
-      if (a.dx == b.dx) {
-        final candidates = columnObstacles.putIfAbsent(
-          a.dx,
-          () =>
-              obstacles.where((r) => a.dx > r.left && a.dx < r.right).toList(),
-        );
-        return !candidates.any(
-          (r) =>
-              math.max(a.dy, b.dy) > r.top && math.min(a.dy, b.dy) < r.bottom,
-        );
+    final congestion = _CongestionIndex(occupied, _penalties);
+    // Blocking intervals per grid line, collected when a line is first used.
+    final columns = List<Float64List?>.filled(width, null);
+    final rows = List<Float64List?>.filled(height, null);
+    double computeLink(int from, bool horizontal) {
+      final col = from % width, row = from ~/ width;
+      final axis = horizontal ? y[row] : x[col];
+      final lo = horizontal ? x[col] : y[row];
+      final hi = horizontal ? x[col + 1] : y[row + 1];
+      final blocked = horizontal
+          ? rows[row] ??= _blockers(obstacles, axis, true)
+          : columns[col] ??= _blockers(obstacles, axis, false);
+      for (var i = 0; i < blocked.length; i += 2) {
+        if (hi > blocked[i] && lo < blocked[i + 1]) return double.infinity;
       }
-      final candidates = rowObstacles.putIfAbsent(
-        a.dy,
-        () => obstacles.where((r) => a.dy > r.top && a.dy < r.bottom).toList(),
-      );
-      return !candidates.any(
-        (r) => math.max(a.dx, b.dx) > r.left && math.min(a.dx, b.dx) < r.right,
-      );
+      return hi - lo + congestion.cost(horizontal, lo, hi, axis, start, end);
     }
 
-    final linkCosts = HashMap<int, double>();
-    double linkCost(int from, int to) => linkCosts.putIfAbsent(
-      math.min(from, to) * 2 + ((from - to).abs() == 1 ? 0 : 1),
-      () {
-        final a = point(from), b = point(to);
-        return clear(a, b)
-            ? (a - b).distance + congestion(a, b)
-            : double.infinity;
-      },
-    );
     // Three states per coordinate: no incoming direction, horizontal, vertical.
+    final states = _SearchStates(width * height);
     final initial = first * 3;
-    final initialEstimate = heuristic(point(first), 0);
-    final queue = _MinHeap()..add((initialEstimate, initialEstimate, initial));
-    final states = _SearchStates()..set(initial, 0, initial);
+    final initialEstimate = heuristic(start.dx, start.dy, 0);
+    final queue = _MinHeap()..add(initialEstimate, initialEstimate, initial);
+    states.set(initial, 0, initial);
     var iterations = 0;
     while (queue.isNotEmpty &&
         iterations++ < iterationLimit &&
         budget.remaining > 0) {
       budget.remaining--;
-      final state = queue.remove().$3;
+      final state = queue.remove();
       if (!states.close(state)) continue;
       final current = state ~/ 3, incoming = state % 3;
       if (current == last) {
@@ -826,173 +906,133 @@ class OrthogonalEdgeRouter extends EdgeRouter {
         var cursor = state;
         while (cursor != initial) {
           cursor = states.previous(cursor);
-          path.add(point(cursor ~/ 3));
+          final cell = cursor ~/ 3;
+          path.add(Offset(x[cell % width], y[cell ~/ width]));
         }
         return path.reversed.toList();
       }
       final row = current ~/ width, col = current % width;
-      final currentPoint = point(current), currentCost = states.cost(state);
-      for (final next in [
-        if (col > 0) current - 1,
-        if (col + 1 < width) current + 1,
-        if (row > 0) current - width,
-        if (row + 1 < y.length) current + width,
-      ]) {
-        final nextPoint = point(next), delta = nextPoint - currentPoint;
-        double dot(Offset a, Offset b) => a.dx * b.dx + a.dy * b.dy;
+      final currentCost = states.cost(state);
+      for (var side = 0; side < 4; side++) {
+        final horizontal = side < 2;
+        final int next, link;
+        switch (side) {
+          case 0:
+            if (col == 0) continue;
+            next = link = current - 1;
+          case 1:
+            if (col + 1 >= width) continue;
+            next = current + 1;
+            link = current;
+          case 2:
+            if (row == 0) continue;
+            next = link = current - width;
+          default:
+            if (row + 1 >= height) continue;
+            next = current + width;
+            link = current;
+        }
+        final nextX = horizontal ? x[next % width] : x[col];
+        final nextY = horizontal ? y[row] : y[next ~/ width];
         if (current == first &&
             startDirection != null &&
-            dot(delta, startDirection) < 0) {
+            (nextX - x[col]) * startDirection.dx +
+                    (nextY - y[row]) * startDirection.dy <
+                0) {
           continue;
         }
         if (next == last &&
             endDirection != null &&
-            dot(delta, endDirection) < 0) {
+            (nextX - x[col]) * endDirection.dx +
+                    (nextY - y[row]) * endDirection.dy <
+                0) {
           continue;
         }
-        final direction = next ~/ width == row ? 1 : 2;
+        final direction = horizontal ? 1 : 2;
         final nextState = next * 3 + direction;
-        if (states.isClosed(nextState)) {
-          continue;
+        if (states.isClosed(nextState)) continue;
+        var linkCost = states.link(link, horizontal);
+        if (linkCost.isNaN) {
+          linkCost = computeLink(link, horizontal);
+          states.setLink(link, horizontal, linkCost);
         }
-        final link = linkCost(current, next);
-        if (!link.isFinite) continue;
+        if (linkCost == double.infinity) continue;
         final cost =
             currentCost +
-            link +
+            linkCost +
             (incoming != 0 && incoming != direction ? bendPenalty : 0);
         if (cost < states.cost(nextState)) {
-          final estimate = heuristic(nextPoint, direction);
+          final estimate = heuristic(nextX, nextY, direction);
           // A known feasible path bounds the search objective. Branches whose
           // lower bound cannot improve it need neither storage nor expansion.
           if (cost + estimate >= upperBound) continue;
           states.set(nextState, cost, state);
-          queue.add((cost + estimate, estimate, nextState));
+          queue.add(cost + estimate, estimate, nextState);
         }
       }
     }
+    if (queue.isNotEmpty) budget.exhausted = true;
     return incumbent;
   }
-}
 
-/// Sparse numeric storage: allocate only pages touched by the bounded search,
-/// never an array proportional to the full Cartesian visibility grid.
-class _SearchStates {
-  static const _pageSize = 256;
-  final _pages = HashMap<int, _SearchPage>();
-  int _page(int state) => state ~/ _pageSize;
-  int _slot(int state) => state % _pageSize;
-  double cost(int state) {
-    final page = _pages[_page(state)], slot = _slot(state);
-    return page == null || page.flags[slot] == 0
+  /// Sorted, distinct visibility coordinates along one axis.
+  Float64List _axis(
+    double start,
+    double end,
+    List<Rect> obstacles,
+    Float64List occupied,
+    Rect? region,
+    bool horizontal,
+  ) {
+    final low = region == null
+        ? double.negativeInfinity
+        : horizontal
+        ? region.left
+        : region.top;
+    final high = region == null
         ? double.infinity
-        : page.costs[slot];
-  }
-
-  bool isClosed(int state) =>
-      (_pages[_page(state)]?.flags[_slot(state)] ?? 0) == 2;
-  bool close(int state) {
-    final page = _pages[_page(state)]!, slot = _slot(state);
-    if (page.flags[slot] == 2) return false;
-    page.flags[slot] = 2;
-    return true;
-  }
-
-  void set(int state, double cost, int previous) {
-    final page = _pages.putIfAbsent(_page(state), _SearchPage.new);
-    final slot = _slot(state);
-    page.flags[slot] = 1;
-    page.costs[slot] = cost;
-    page.parents[slot] = previous.toDouble();
-  }
-
-  int previous(int state) =>
-      _pages[_page(state)]!.parents[_slot(state)].toInt();
-}
-
-class _SearchPage {
-  final costs = Float64List(_SearchStates._pageSize);
-  // Float64 retains integer grid IDs beyond Int32 without wrapping in large
-  // sparse coordinate domains, including the JavaScript worker.
-  final parents = Float64List(_SearchStates._pageSize);
-  final flags = Uint8List(_SearchStates._pageSize);
-}
-
-class _MinHeap {
-  final List<(double, double, int)> _values = [];
-  bool get isNotEmpty => _values.isNotEmpty;
-  // For equal admissible total cost, advance toward the target before exploring
-  // other points on the same plateau. State ID is the deterministic final tie.
-  bool _less((double, double, int) a, (double, double, int) b) =>
-      a.$1 < b.$1 ||
-      (a.$1 == b.$1 && (a.$2 < b.$2 || (a.$2 == b.$2 && a.$3 < b.$3)));
-  void add((double, double, int) value) {
-    _values.add(value);
-    var i = _values.length - 1;
-    while (i > 0) {
-      final parent = (i - 1) ~/ 2;
-      if (!_less(value, _values[parent])) break;
-      _values[i] = _values[parent];
-      i = parent;
+        : horizontal
+        ? region.right
+        : region.bottom;
+    final values = Float64List(
+      4 + obstacles.length * 2 + (occupied.length ~/ 2) * 3,
+    );
+    var size = 0;
+    void add(double v) {
+      if (v >= low && v <= high) values[size++] = v;
     }
-    _values[i] = value;
-  }
 
-  (double, double, int) remove() {
-    final result = _values.first, tail = _values.removeLast();
-    if (_values.isEmpty) return result;
-    var i = 0;
-    while (i * 2 + 1 < _values.length) {
-      var child = i * 2 + 1;
-      if (child + 1 < _values.length &&
-          _less(_values[child + 1], _values[child])) {
-        child++;
-      }
-      if (!_less(_values[child], tail)) break;
-      _values[i] = _values[child];
-      i = child;
+    add(start);
+    add(end);
+    if (region != null) {
+      add(low);
+      add(high);
     }
-    _values[i] = tail;
-    return result;
-  }
-}
-
-class _SearchBudget {
-  int remaining;
-  _SearchBudget(this.remaining);
-}
-
-/// Axis-sorted occupied segments make each grid-link cost a range query rather
-/// than a scan of every path in the scene. Diagonal external paths retain exact
-/// segment intersection handling instead of being treated as vertical lines.
-class _CongestionIndex {
-  final horizontal = <(double, double, double)>[];
-  final vertical = <(double, double, double)>[];
-  final diagonal = <(Offset, Offset)>[];
-  _CongestionIndex(List<List<Offset>> paths) {
-    for (final path in paths) {
-      for (var i = 1; i < path.length; i++) {
-        final a = path[i - 1], b = path[i];
-        if (a == b) continue;
-        if (a.dy == b.dy) {
-          horizontal.add((a.dy, math.min(a.dx, b.dx), math.max(a.dx, b.dx)));
-        } else if (a.dx == b.dx) {
-          vertical.add((a.dx, math.min(a.dy, b.dy), math.max(a.dy, b.dy)));
-        } else {
-          diagonal.add((a, b));
-        }
+    for (final rect in obstacles) {
+      add(horizontal ? rect.left : rect.top);
+      add(horizontal ? rect.right : rect.bottom);
+    }
+    for (var i = horizontal ? 0 : 1; i < occupied.length; i += 2) {
+      final v = occupied[i];
+      add(v - edgeSeparation);
+      add(v);
+      add(v + edgeSeparation);
+    }
+    final sorted = Float64List.sublistView(values, 0, size)..sort();
+    var unique = 0;
+    for (var i = 0; i < size; i++) {
+      if (unique == 0 || sorted[i] != sorted[unique - 1]) {
+        sorted[unique++] = sorted[i];
       }
     }
-    int order((double, double, double) a, (double, double, double) b) =>
-        a.$1.compareTo(b.$1);
-    horizontal.sort(order);
-    vertical.sort(order);
+    return Float64List.sublistView(values, 0, unique);
   }
-  int lowerBound(List<(double, double, double)> values, double lo) {
-    var left = 0, right = values.length;
+
+  static int _indexOf(Float64List sorted, double value) {
+    var left = 0, right = sorted.length;
     while (left < right) {
-      final middle = (left + right) ~/ 2;
-      if (values[middle].$1 < lo) {
+      final middle = (left + right) >> 1;
+      if (sorted[middle] < value) {
         left = middle + 1;
       } else {
         right = middle;
@@ -1001,64 +1041,262 @@ class _CongestionIndex {
     return left;
   }
 
+  static Float64List _blockers(
+    List<Rect> obstacles,
+    double axis,
+    bool horizontal,
+  ) {
+    final result = <double>[];
+    for (final r in obstacles) {
+      if (horizontal) {
+        if (axis > r.top && axis < r.bottom) {
+          result
+            ..add(r.left)
+            ..add(r.right);
+        }
+      } else if (axis > r.left && axis < r.right) {
+        result
+          ..add(r.top)
+          ..add(r.bottom);
+      }
+    }
+    return Float64List.fromList(result);
+  }
+}
+
+/// Sparse numeric storage: allocate only pages touched by the bounded search,
+/// never state proportional to the full Cartesian visibility grid.
+class _SearchStates {
+  static const _cells = 64;
+  static const _states = _cells * 3;
+  final List<_SearchPage?> _pages;
+  _SearchStates(int cells)
+    : _pages = List<_SearchPage?>.filled(cells ~/ _cells + 1, null);
+  double cost(int state) {
+    final page = _pages[state ~/ _states];
+    if (page == null) return double.infinity;
+    return page.costs[state % _states];
+  }
+
+  bool isClosed(int state) {
+    final page = _pages[state ~/ _states];
+    return page != null && page.closed[state % _states] != 0;
+  }
+
+  bool close(int state) {
+    final page = _pages[state ~/ _states]!, slot = state % _states;
+    if (page.closed[slot] != 0) return false;
+    page.closed[slot] = 1;
+    return true;
+  }
+
+  void set(int state, double cost, int previous) {
+    final page = _pages[state ~/ _states] ??= _SearchPage();
+    final slot = state % _states;
+    page.costs[slot] = cost;
+    page.parents[slot] = previous.toDouble();
+  }
+
+  int previous(int state) =>
+      _pages[state ~/ _states]!.parents[state % _states].toInt();
+
+  /// Cached cost of the link leaving [cell] rightwards or downwards; NaN until
+  /// it has been evaluated.
+  double link(int cell, bool horizontal) {
+    final page = _pages[cell ~/ _cells];
+    if (page == null) return double.nan;
+    return page.links[(cell % _cells) * 2 + (horizontal ? 0 : 1)];
+  }
+
+  void setLink(int cell, bool horizontal, double cost) {
+    final page = _pages[cell ~/ _cells] ??= _SearchPage();
+    page.links[(cell % _cells) * 2 + (horizontal ? 0 : 1)] = cost;
+  }
+}
+
+class _SearchPage {
+  final costs = Float64List(_SearchStates._states)
+    ..fillRange(0, _SearchStates._states, double.infinity);
+  // Float64 retains integer grid IDs beyond Int32 without wrapping in large
+  // sparse coordinate domains, including the JavaScript worker.
+  final parents = Float64List(_SearchStates._states);
+  final closed = Uint8List(_SearchStates._states);
+  final links = Float64List(_SearchStates._cells * 2)
+    ..fillRange(0, _SearchStates._cells * 2, double.nan);
+}
+
+/// Binary heap over parallel typed arrays; no record is allocated per entry.
+class _MinHeap {
+  var _totals = Float64List(128), _estimates = Float64List(128);
+  var _states = Float64List(128);
+  int _size = 0;
+  bool get isNotEmpty => _size > 0;
+
+  // For equal admissible total cost, advance toward the target before exploring
+  // other points on the same plateau. State ID is the deterministic final tie.
+  void add(double total, double estimate, int state) {
+    if (_size == _totals.length) {
+      final capacity = _size * 2;
+      _totals = Float64List(capacity)..setAll(0, _totals);
+      _estimates = Float64List(capacity)..setAll(0, _estimates);
+      _states = Float64List(capacity)..setAll(0, _states);
+    }
+    final id = state.toDouble();
+    var i = _size++;
+    while (i > 0) {
+      final parent = (i - 1) >> 1;
+      if (!_less(total, estimate, id, parent)) break;
+      _move(parent, i);
+      i = parent;
+    }
+    _totals[i] = total;
+    _estimates[i] = estimate;
+    _states[i] = id;
+  }
+
+  bool _less(double total, double estimate, double state, int other) {
+    final t = _totals[other];
+    if (total != t) return total < t;
+    final e = _estimates[other];
+    if (estimate != e) return estimate < e;
+    return state < _states[other];
+  }
+
+  void _move(int from, int to) {
+    _totals[to] = _totals[from];
+    _estimates[to] = _estimates[from];
+    _states[to] = _states[from];
+  }
+
+  int remove() {
+    final result = _states[0].toInt(), tail = --_size;
+    if (tail == 0) return result;
+    final total = _totals[tail], estimate = _estimates[tail];
+    final state = _states[tail];
+    var i = 0;
+    while (i * 2 + 1 < tail) {
+      var child = i * 2 + 1;
+      if (child + 1 < tail &&
+          _less(
+            _totals[child + 1],
+            _estimates[child + 1],
+            _states[child + 1],
+            child,
+          )) {
+        child++;
+      }
+      if (_less(total, estimate, state, child)) break;
+      _move(child, i);
+      i = child;
+    }
+    _totals[i] = total;
+    _estimates[i] = estimate;
+    _states[i] = state;
+    return result;
+  }
+}
+
+class _SearchBudget {
+  int remaining;
+
+  /// A search stopped at its limit. Otherwise a failed search visited every
+  /// reachable point, which proves that no route exists: congestion is finite
+  /// and lane coordinates only add points to the obstacle grid.
+  bool exhausted = false;
+  _SearchBudget(this.remaining);
+}
+
+/// Axis-sorted occupied segments make each grid-link cost a range query rather
+/// than a scan of every path in the scene. Diagonal external paths retain exact
+/// segment intersection handling instead of being treated as vertical lines.
+class _CongestionIndex {
+  final LanePenalties penalties;
+  late final Float64List horizontal, vertical, diagonal;
+  _CongestionIndex(Float64List segments, this.penalties) {
+    final h = <int>[], v = <int>[], d = <int>[];
+    for (var i = 0; i < segments.length; i += 4) {
+      if (segments[i + 1] == segments[i + 3]) {
+        h.add(i);
+      } else if (segments[i] == segments[i + 2]) {
+        v.add(i);
+      } else {
+        d.add(i);
+      }
+    }
+    Float64List pack(List<int> order, int axis) {
+      if (axis >= 0) {
+        order.sort((a, b) {
+          final c = segments[a + axis].compareTo(segments[b + axis]);
+          return c == 0 ? a - b : c;
+        });
+      }
+      final result = Float64List(order.length * 4);
+      for (var i = 0; i < order.length; i++) {
+        result.setRange(i * 4, i * 4 + 4, segments, order[i]);
+      }
+      return result;
+    }
+
+    horizontal = pack(h, 1);
+    vertical = pack(v, 0);
+    diagonal = pack(d, -1);
+  }
+
+  static int _lowerBound(Float64List values, int axis, double lo) {
+    var left = 0, right = values.length >> 2;
+    while (left < right) {
+      final middle = (left + right) >> 1;
+      if (values[middle * 4 + axis] < lo) {
+        left = middle + 1;
+      } else {
+        right = middle;
+      }
+    }
+    return left * 4;
+  }
+
   double cost(
-    Offset a,
-    Offset b,
+    bool isHorizontal,
+    double lo,
+    double hi,
+    double axis,
     Offset start,
-    Offset end, {
-    required double separation,
-    required double overlapPenalty,
-    required double crossingPenalty,
-    required double contactPenalty,
-  }) {
-    final isHorizontal = a.dy == b.dy;
-    final lo = isHorizontal ? math.min(a.dx, b.dx) : math.min(a.dy, b.dy);
-    final hi = isHorizontal ? math.max(a.dx, b.dx) : math.max(a.dy, b.dy);
-    final axis = isHorizontal ? a.dy : a.dx;
+    Offset end,
+  ) {
     var result = 0.0;
+    double at(Float64List values, int i) => penalties.segment(
+      isHorizontal,
+      lo,
+      hi,
+      axis,
+      values[i],
+      values[i + 1],
+      values[i + 2],
+      values[i + 3],
+      start,
+      end,
+    );
     final parallel = isHorizontal ? horizontal : vertical;
+    final across = isHorizontal ? 1 : 0;
+    final reach = axis + penalties.separation;
     for (
-      var i = lowerBound(parallel, axis - separation);
-      i < parallel.length && parallel[i].$1 <= axis + separation;
-      i++
+      var i = _lowerBound(parallel, across, axis - penalties.separation);
+      i < parallel.length && parallel[i + across] <= reach;
+      i += 4
     ) {
-      final segment = parallel[i];
-      final distance = (axis - segment.$1).abs();
-      result +=
-          math.max(0, math.min(hi, segment.$3) - math.max(lo, segment.$2)) *
-          overlapPenalty *
-          (distance < 1e-7 ? 1 : (1 - distance / separation) * .25);
+      result += at(parallel, i);
     }
     final perpendicular = isHorizontal ? vertical : horizontal;
+    final along = isHorizontal ? 0 : 1;
     for (
-      var i = lowerBound(perpendicular, lo);
-      i < perpendicular.length && perpendicular[i].$1 <= hi;
-      i++
+      var i = _lowerBound(perpendicular, along, lo);
+      i < perpendicular.length && perpendicular[i + along] < hi;
+      i += 4
     ) {
-      final segment = perpendicular[i];
-      if (segment.$1 >= hi) continue;
-      if (axis > segment.$2 && axis < segment.$3) {
-        result += crossingPenalty;
-      } else if (axis >= segment.$2 && axis <= segment.$3) {
-        final point = isHorizontal
-            ? Offset(segment.$1, axis)
-            : Offset(axis, segment.$1);
-        if (point != start && point != end) result += contactPenalty;
-      }
+      result += at(perpendicular, i);
     }
-    for (final (c, d) in diagonal) {
-      final fraction = isHorizontal
-          ? (axis - c.dy) / (d.dy - c.dy)
-          : (axis - c.dx) / (d.dx - c.dx);
-      if (fraction < 0 || fraction > 1) continue;
-      final point = c + (d - c) * fraction;
-      final at = isHorizontal ? point.dx : point.dy;
-      if (at < lo || at >= hi) continue;
-      if (fraction > 0 && fraction < 1) {
-        result += crossingPenalty;
-      } else if (point != start && point != end) {
-        result += contactPenalty;
-      }
+    for (var i = 0; i < diagonal.length; i += 4) {
+      result += at(diagonal, i);
     }
     return result;
   }

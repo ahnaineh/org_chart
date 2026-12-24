@@ -8,8 +8,16 @@ bool pathAvoidsRectangles(List<Offset> points, Iterable<Rect> rectangles) {
   for (var i = 1; i < points.length; i++) {
     final a = points[i - 1], b = points[i];
     if (a == b) continue;
+    final left = math.min(a.dx, b.dx), right = math.max(a.dx, b.dx);
+    final top = math.min(a.dy, b.dy), bottom = math.max(a.dy, b.dy);
     for (final rect in rectangles) {
-      if (rect.isEmpty) continue;
+      if (rect.right <= left ||
+          rect.left >= right ||
+          rect.bottom <= top ||
+          rect.top >= bottom ||
+          rect.isEmpty) {
+        continue;
+      }
       var lo = 0.0, hi = 1.0;
       bool intersects(double start, double delta, double min, double max) {
         if (delta == 0) return start > min && start < max;

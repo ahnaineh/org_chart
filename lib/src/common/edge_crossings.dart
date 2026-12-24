@@ -31,6 +31,7 @@ class CrossingStroke {
 class EdgeCrossingResolver {
   List<Object?> _signature = [];
   List<Object?> _roundingSignature = [];
+  Set<Rect> _roundingObstacles = {};
   final _rounded = <String, (List<Offset>, Path, List<PathMetric>)>{};
   Map<String, Path> paths = {};
   Map<String, List<PathMetric>> hitPaths = {};
@@ -52,7 +53,6 @@ class EdgeCrossingResolver {
       renderer.runtimeType,
       renderer.geometryKey,
       renderer.cornerRadius,
-      ...renderer.obstacles,
     ];
     final signature = <Object?>[
       settings.style,
@@ -60,6 +60,7 @@ class EdgeCrossingResolver {
       settings.comparisonBudget,
       renderer.arrowHeadLength,
       ...roundingSignature,
+      ...renderer.obstacles,
       for (final id in ids) ...[
         id,
         strokes[id]!.points.length,
@@ -72,6 +73,20 @@ class EdgeCrossingResolver {
     if (!listEquals(roundingSignature, _roundingSignature)) {
       _roundingSignature = roundingSignature;
       _rounded.clear();
+    }
+    // A corner only depends on obstacles within its own path's bounds. Moving
+    // one node must not rebuild every rounded path in the scene.
+    final obstacles = renderer.obstacles.toSet();
+    final moved = [
+      ...obstacles.difference(_roundingObstacles),
+      ..._roundingObstacles.difference(obstacles),
+    ];
+    _roundingObstacles = obstacles;
+    if (moved.isNotEmpty) {
+      _rounded.removeWhere((_, entry) {
+        final bounds = SceneIndex.pathBounds(entry.$1);
+        return moved.any(bounds.overlaps);
+      });
     }
     // Keep the cache bounded to the current painted scene. A viewport change
     // only rounds newly entering/changed paths, not every retained neighbor.

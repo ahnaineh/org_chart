@@ -1246,6 +1246,11 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
       final nodeBounds = nodes.values
           .map((n) => coordinates.rectToCanvas(n.renderPosition & n.size))
           .toList();
+      final initialStrokes = EdgeStrokePlan<E>.build(
+        geometry: initial,
+        linePaint: diagram.linePaint,
+        style: diagram.edgeStyleProvider,
+      );
       final fixed =
           (background || reuseRoutes) &&
               previous != null &&
@@ -1265,11 +1270,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
               graphSize: size,
               nodeBounds: nodeBounds,
               config: diagram.edgeLabelConfig,
-              physicalPaths: EdgeStrokePlan<E>.build(
-                geometry: initial,
-                linePaint: diagram.linePaint,
-                style: diagram.edgeStyleProvider,
-              ).physicalPaths,
+              physicalPaths: initialStrokes.physicalPaths,
             )
           : const <String, EdgeLabelPlacement>{};
       final result = await LabelRoutingOptimizer.solveAsync<E>(
@@ -1277,6 +1278,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
           if (session.isCancelled) throw const GeometryCancelled();
         },
         initial: initial,
+        initialStrokes: initialStrokes,
         fixedLabels: integrated == null
             ? fixed
             : {
@@ -1471,6 +1473,53 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     return null;
   }
 
+  Map<String, (EdgeInfo<E>, EdgeInfo<E>)> _projected = {};
+  SceneCoordinates? _projection;
+
+  /// Projects a document edge onto the canvas. An edge whose route and content
+  /// did not change keeps its identity, so later stages can skip it.
+  EdgeInfo<E> _projectEdge(EdgeInfo<E> edge) {
+    final coordinates = sceneCoordinates, projection = _projection;
+    if (projection == null ||
+        projection.bounds != coordinates.bounds ||
+        projection.direction != coordinates.direction) {
+      _projection = coordinates;
+      _projected = {};
+    }
+    final old = _projected[edge.id];
+    if (old != null && _sameEdge(old.$1, edge)) return old.$2;
+    final result = transformRelationship(edge, coordinates.toCanvas);
+    _projected[edge.id] = (edge, result);
+    return result;
+  }
+
+  static bool _sameEdge<E>(EdgeInfo<E> a, EdgeInfo<E> b) {
+    if (!identical(a.source, b.source) ||
+        !identical(a.target, b.target) ||
+        a.type != b.type ||
+        a.orientation != b.orientation ||
+        a.drawArrow != b.drawArrow ||
+        !identical(a.baseStyle, b.baseStyle) ||
+        !identical(a.decoration, b.decoration) ||
+        a.sourceJunction != null ||
+        b.sourceJunction != null ||
+        a.sharedPaths.length != b.sharedPaths.length ||
+        !listEquals(a.points, b.points) ||
+        !listEquals(a.branchPoints, b.branchPoints) ||
+        !mapEquals(a.data, b.data)) {
+      return false;
+    }
+    for (var i = 0; i < a.sharedPaths.length; i++) {
+      final p = a.sharedPaths[i], q = b.sharedPaths[i];
+      if (p.id != q.id ||
+          !identical(p.style, q.style) ||
+          !listEquals(p.points, q.points)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   @override
   List<EdgeInfo<E>> buildEdgeGeometry(
     Size size, {
@@ -1514,6 +1563,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
       _previousBranchClearance = widget.router.preferredClearance;
     }
     _incrementalBranches!.beginScene();
+    _incrementalRouter!.provisional = isGeometryInteractive;
     _incrementalRouter!.retain(description.map((e) => e.id).toSet());
     final geometry =
         RelationshipLayout(
@@ -1546,10 +1596,11 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
               boundaryRouting: widget.boundaryRouting,
               seededRoutes: seeds,
             )
-            .map(
-              (edge) => transformRelationship(edge, sceneCoordinates.toCanvas),
-            )
+            .map(_projectEdge)
             .toList();
+    if (labelObstacles.isEmpty) {
+      _projected = {for (final e in geometry) e.id: _projected[e.id]!};
+    }
     _routeCandidates[geometry] = _incrementalRouter!.snapshot();
     _incrementalBranches!.endScene();
     _branchCandidates[geometry] = _incrementalBranches!.snapshot();

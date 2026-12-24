@@ -1145,6 +1145,13 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
 
   Future<void> get pendingEdgeGeometry => Future.value();
   bool deferEdgeGeometry(Size size) => false;
+
+  /// Nodes are following a pointer or animating towards their positions.
+  bool get isGeometryInteractive =>
+      !isExporting &&
+      (controller.draggedNodeId != null ||
+          controller.visibleNodes.any((n) => n.position != n.renderPosition));
+  bool _geometryInteractive = false;
   void invalidateEdgeGeometry() {
     if (!mounted) return;
     setState(() => _geometryCache = null);
@@ -1199,7 +1206,9 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
         .map((n) => (n.renderPosition, n.size))
         .toList();
     final direction = Directionality.of(context);
+    final interactive = isGeometryInteractive;
     if (_geometryCache == null ||
+        (_geometryInteractive && !interactive) ||
         _geometrySize != size ||
         !identical(_geometryGraph, controller.graph) ||
         !listEquals(_geometryConfiguration, geometryConfiguration) ||
@@ -1229,6 +1238,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
         // Completion explicitly invalidates this cache; camera-only redraws
         // must not rebuild all retained strokes or restart geometry work.
         _geometryCache = retained;
+        _geometryInteractive = false;
         _geometryNodes = nodes;
         _geometrySize = size;
         _geometryGraph = controller.graph;
@@ -1254,6 +1264,14 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
         widget.edgeStyleProvider,
         direction,
       ];
+      final initialStrokes =
+          prepared?.strokes ??
+          EdgeStrokePlan<E>.build(
+            geometry: initial,
+            linePaint: widget.linePaint,
+            style: widget.edgeStyleProvider,
+            previous: _strokePlan,
+          );
       final fixedLabels = _labels.preserve(
         labels: labeling,
         routes: initial,
@@ -1263,20 +1281,15 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
         graphSize: size,
         nodeBounds: _paintNodeBounds,
         config: widget.edgeLabelConfig,
-        physicalPaths:
-            (prepared?.strokes ??
-                    EdgeStrokePlan<E>.build(
-                      geometry: initial,
-                      linePaint: widget.linePaint,
-                      style: widget.edgeStyleProvider,
-                    ))
-                .physicalPaths,
+        interactive: interactive,
+        physicalPaths: initialStrokes.physicalPaths,
       );
       _labelSizes.removeWhere((id, _) => !labelIds.contains(id));
       final optimized =
           prepared ??
           LabelRoutingOptimizer.solve<E>(
             initial: initial,
+            initialStrokes: initialStrokes,
             labelEdges: labelGeometry,
             fixedLabels: fixedLabels,
             reroute: (obstacles) =>
@@ -1287,8 +1300,19 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
             config: widget.edgeLabelConfig,
             linePaint: widget.linePaint,
             style: widget.edgeStyleProvider,
-            options: widget.labelRoutingOptions,
+            // Follow the pointer with local routes and labels. Whole-scene label
+            // negotiation resumes once, when the interaction settles.
+            options: interactive
+                ? LabelRoutingOptions(
+                    maxPasses: 0,
+                    measureConflicts: false,
+                    padding: widget.labelRoutingOptions.padding,
+                    routeAroundLabels:
+                        widget.labelRoutingOptions.routeAroundLabels,
+                  )
+                : widget.labelRoutingOptions,
           );
+      _geometryInteractive = interactive && prepared == null;
       acceptEdgeGeometry(optimized.edges);
       _geometryCache = [...optimized.edges, ..._exitGeometry(size)];
       _lastEdgeGeometry = _geometryCache!;

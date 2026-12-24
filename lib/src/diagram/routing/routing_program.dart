@@ -9,8 +9,18 @@ class RoutingStep<T> {
   final Map<String, Object?> Function() encode;
   final T Function(Map) decode;
   final Future<T> Function(RoutingSession)? remote;
+
+  /// Run on this isolate, yielding between steps. Suits many small operations
+  /// for which transport would cost more than the computation.
+  final bool local;
   late T result;
-  RoutingStep(this.compute, this.encode, this.decode, {this.remote});
+  RoutingStep(
+    this.compute,
+    this.encode,
+    this.decode, {
+    this.remote,
+    this.local = false,
+  });
   void run() => result = compute();
 }
 
@@ -21,6 +31,7 @@ class RoutingSession {
   bool _cancelled = false;
   bool get isCancelled => _cancelled;
   int remoteOperations = 0, synchronousOperations = 0;
+  final Stopwatch _slice = Stopwatch();
   RoutingSession({
     this.workerUrl = 'assets/packages/dgramz/assets/diagram_worker.js',
   });
@@ -37,6 +48,17 @@ class RoutingSession {
     if (step.remote != null) {
       step.result = await step.remote!(this);
       if (_cancelled) throw const GeometryCancelled();
+      return;
+    }
+    if (step.local) {
+      synchronousOperations++;
+      if (!_slice.isRunning) _slice.start();
+      if (_slice.elapsedMicroseconds >= 4000) {
+        await Future<void>.delayed(Duration.zero);
+        if (_cancelled) throw const GeometryCancelled();
+        _slice.reset();
+      }
+      step.run();
       return;
     }
     Map<String, Object?> message;

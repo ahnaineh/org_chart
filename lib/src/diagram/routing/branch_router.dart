@@ -122,8 +122,15 @@ class BranchRouter {
         : low;
     final left = [cross(origin), ...ends.values.map(cross)].reduce(math.min);
     final right = [cross(origin), ...ends.values.map(cross)].reduce(math.max);
+    // Shared paths must avoid node interiors; union origins intentionally lie
+    // inside the parent envelope, which is not itself an obstacle.
+    bool clear(List<Offset> path) => pathAvoidsRectangles(path, obstacles);
+    bool open(double level) =>
+        clear([origin, point(cross(origin), level)]) &&
+        clear([point(left, level), point(right, level)]);
     final candidates = <double>{preferred};
-    if (high >= low) {
+    // Alternative levels matter only when the preferred channel is blocked.
+    if (high >= low && !open(preferred)) {
       candidates.addAll([low, high]);
       for (final rect in obstacles) {
         for (final value in [near(rect) - clearance, far(rect) + clearance]) {
@@ -136,16 +143,11 @@ class BranchRouter {
         final distance = (a - preferred).abs().compareTo((b - preferred).abs());
         return distance != 0 ? distance : a.compareTo(b);
       });
-    // Shared paths must avoid node interiors; union origins intentionally lie
-    // inside the parent envelope, which is not itself an obstacle.
-    bool clear(List<Offset> path) => pathAvoidsRectangles(path, obstacles);
     var level = preferred;
     List<Offset>? detour;
     var sharedClear = false;
     for (final candidate in ordered) {
-      final stem = [origin, point(cross(origin), candidate)];
-      final bus = [point(left, candidate), point(right, candidate)];
-      if (clear(stem) && clear(bus)) {
+      if (open(candidate)) {
         level = candidate;
         sharedClear = true;
         break;

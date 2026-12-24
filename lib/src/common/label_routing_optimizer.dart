@@ -16,10 +16,15 @@ class LabelRoutingOptions {
   /// this retains label placement and node-safety repair, and reports unresolved
   /// label conflicts rather than silently treating them as solved.
   final bool routeAroundLabels;
+
+  /// Count remaining conflicts. Moving scenes skip this diagnostic, and with it
+  /// every pass that depends on it.
+  final bool measureConflicts;
   const LabelRoutingOptions({
     this.maxPasses = 3,
     this.padding = 4,
     this.routeAroundLabels = true,
+    this.measureConflicts = true,
   });
 }
 
@@ -54,6 +59,7 @@ class LabelRoutingOptimizer {
     required Paint linePaint,
     EdgeStyle Function(EdgeInfo<E>)? style,
     LabelRoutingOptions options = const LabelRoutingOptions(),
+    EdgeStrokePlan<E>? initialStrokes,
   }) {
     late LabelRoutingResult<E> result;
     for (final step in _steps<E>(
@@ -67,6 +73,7 @@ class LabelRoutingOptimizer {
       linePaint: linePaint,
       style: style,
       options: options,
+      initialStrokes: initialStrokes,
       complete: (value) => result = value,
     )) {
       if (step is _LabelRoutingStep<E>) {
@@ -91,6 +98,7 @@ class LabelRoutingOptimizer {
     EdgeStyle Function(EdgeInfo<E>)? style,
     LabelRoutingOptions options = const LabelRoutingOptions(),
     void Function()? checkCancelled,
+    EdgeStrokePlan<E>? initialStrokes,
   }) async {
     checkCancelled?.call();
     late LabelRoutingResult<E> result;
@@ -106,6 +114,7 @@ class LabelRoutingOptimizer {
       style: style,
       options: options,
       checkCancelled: checkCancelled,
+      initialStrokes: initialStrokes,
       complete: (value) => result = value,
     )) {
       checkCancelled?.call();
@@ -131,6 +140,7 @@ class LabelRoutingOptimizer {
     EdgeStyle Function(EdgeInfo<E>)? style,
     LabelRoutingOptions options = const LabelRoutingOptions(),
     void Function()? checkCancelled,
+    EdgeStrokePlan<E>? initialStrokes,
     required void Function(LabelRoutingResult<E>) complete,
   }) sync* {
     if (options.maxPasses < 0 ||
@@ -143,12 +153,23 @@ class LabelRoutingOptimizer {
       for (var i = 0; i < nodeBounds.length; i++) i: nodeBounds[i],
     });
     final original = {for (final e in initial) e.id: e.points};
+    // Placement and evaluation describe the same routed scene.
+    var planned = initial;
+    var plan = initialStrokes;
+    EdgeStrokePlan<E> strokesOf(List<EdgeInfo<E>> edges) {
+      if (plan == null || !identical(planned, edges)) {
+        planned = edges;
+        plan = EdgeStrokePlan<E>.build(
+          geometry: edges,
+          linePaint: linePaint,
+          style: style,
+        );
+      }
+      return plan!;
+    }
+
     _PlacementStep<E> placement(List<EdgeInfo<E>> edges) {
-      final strokes = EdgeStrokePlan<E>.build(
-        geometry: edges,
-        linePaint: linePaint,
-        style: style,
-      );
+      final strokes = strokesOf(edges);
       final labeling = labelEdges?.call(edges) ?? edges;
       return _PlacementStep<E>(
         () => EdgeLabelLayout.place(
@@ -194,11 +215,7 @@ class LabelRoutingOptimizer {
       int passes,
       Map<String, EdgeLabelPlacement> labels,
     ) {
-      final strokes = EdgeStrokePlan<E>.build(
-        geometry: edges,
-        linePaint: linePaint,
-        style: style,
-      );
+      final strokes = strokesOf(edges);
       final labeling = labelEdges?.call(edges) ?? edges;
       final owners = {for (final e in labeling) e.id: e.relationshipId};
       final physicalPaths = strokes.physicalPaths;
@@ -245,6 +262,20 @@ class LabelRoutingOptimizer {
         });
     final initialPlacement = placement(initial);
     yield initialPlacement;
+    if (!options.measureConflicts) {
+      complete(
+        LabelRoutingResult(
+          initial,
+          strokesOf(initial),
+          initialPlacement.result,
+          0,
+          0,
+          0,
+          0,
+        ),
+      );
+      return;
+    }
     var best = evaluate(initial, 0, initialPlacement.result);
     for (
       var pass = 1;
