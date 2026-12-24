@@ -242,7 +242,7 @@ flutter analyze --no-pub
 flutter test --no-pub
 cd example
 flutter test --no-pub
-flutter build web --release
+flutter build web --wasm
 ```
 
 See [MIGRATION.md](MIGRATION.md) for breaking changes and

@@ -47,6 +47,8 @@ Future<void> main() async {
   await run(flutter, [
     'build',
     'web',
+    // Browsers without WasmGC load the JavaScript build automatically.
+    '--wasm',
     '--release',
     '--base-href',
     '${base}gallery/',

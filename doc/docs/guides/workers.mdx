@@ -118,6 +118,14 @@ and incremental edits. Existing tests cover representative large-scene culling
 and worker parity; those fixtures are not a universal throughput guarantee.
 Interactive scale qualification remains required before hosting.
 
+## Build web apps with WebAssembly
+
+Use `flutter build web --wasm`. Dragging runs on the main thread, and the same
+scene took about half the time per frame of the JavaScript build in headless
+Chrome on one laptop: 53 to 24 ms for a 1,000-node organization chart, and 41 to
+14 ms for a labelled 500-node graph. Browsers that lack the required features
+load the JavaScript build automatically. The packaged worker is unaffected.
+
 ## Browser worker reuse
 
 Successful operations using the packaged worker return it to a cache of at most
