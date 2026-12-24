@@ -129,32 +129,6 @@ class LaneList extends ListBase<List<Offset>> {
     }
     return Float64List.sublistView(result, 0, size);
   }
-
-  /// Congestion of one axis-aligned segment against every lane.
-  double cost(Offset a, Offset b, Offset start, Offset end, LanePenalties p) {
-    final horizontal = a.dy == b.dy;
-    final lo = horizontal ? math.min(a.dx, b.dx) : math.min(a.dy, b.dy);
-    final hi = horizontal ? math.max(a.dx, b.dx) : math.max(a.dy, b.dy);
-    final axis = horizontal ? a.dy : a.dx;
-    var result = 0.0;
-    for (final (data, count) in _layers) {
-      for (var at = 0, stop = count * 4; at < stop; at += 4) {
-        result += p.segment(
-          horizontal,
-          lo,
-          hi,
-          axis,
-          data[at],
-          data[at + 1],
-          data[at + 2],
-          data[at + 3],
-          start,
-          end,
-        );
-      }
-    }
-    return result;
-  }
 }
 
 /// Shared exact congestion predicate for one link and one occupied segment.

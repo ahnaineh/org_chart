@@ -44,3 +44,6 @@ tool/benchmark_elk_reference.cjs
 tool/check_elk_reference.dart
 tool/qualify_elk_reference.dart
 test/diagram/elk_reference_metrics_test.dart
+
+# Drawing quality comparison, repository-only.
+tool/quality/

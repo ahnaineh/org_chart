@@ -11,14 +11,14 @@ class EdgeStrokePlan<E> {
   final Map<String, List<Offset>> terminalPoints;
   final Map<List<Offset>, (String, List<EdgeInfo<E>>)> sharedOwners;
   final Map<EdgeInfo<E>, _StrokeFamily<E>> _families;
-  final Paint? _linePaint;
+  final Object? _paintKey;
   EdgeStrokePlan._(
     this.edges,
     this.sharedStrokes,
     this.terminalPoints,
     this.sharedOwners, [
     this._families = const {},
-    this._linePaint,
+    this._paintKey,
   ]);
 
   /// Visible physical paths and the relationships that own them. Shared stems
@@ -79,24 +79,27 @@ class EdgeStrokePlan<E> {
     // Strokes only interact through edges they share. Resolve each connected
     // family separately instead of comparing every stroke with the whole scene.
     final physical = <(int, List<Offset>, Paint, String, List<EdgeInfo<E>>)>[];
+    final paintKey = _appearance(linePaint);
     final families = HashMap<EdgeInfo<E>, _StrokeFamily<E>>.identity();
-    final reusable = style == null && identical(previous?._linePaint, linePaint)
+    final reusable = style == null && previous?._paintKey == paintKey
         ? previous!._families
         : <EdgeInfo<E>, _StrokeFamily<E>>{};
     for (final component in _components(edges, shared.values, owners)) {
       if (component.$1.isEmpty || component.$2.isEmpty) continue;
       // An unchanged family (the same edge objects) has unchanged strokes.
       final old = reusable[component.$2.first];
-      final base = component.$1.first.$1;
       if (old != null && _sameEdges(old.edges, component.$2)) {
-        for (final (order, points, paint, id, members) in old.strokes) {
-          physical.add((base + order, points, paint, id, members));
+        for (final (slot, points, paint, id, members) in old.strokes) {
+          physical.add((component.$1[slot].$1, points, paint, id, members));
         }
         terminalPoints.addAll(old.terminals);
         families[component.$2.first] = old;
         continue;
       }
       final from = physical.length;
+      final slots = {
+        for (var i = 0; i < component.$1.length; i++) component.$1[i].$1: i,
+      };
       _resolveComponent(
         component,
         owners: owners,
@@ -110,7 +113,7 @@ class EdgeStrokePlan<E> {
         component.$2,
         [
           for (final (order, points, paint, id, members) in physical.skip(from))
-            (order - base, points, paint, id, members),
+            (slots[order]!, points, paint, id, members),
         ],
         {
           for (final edge in component.$2)
@@ -131,9 +134,21 @@ class EdgeStrokePlan<E> {
       Map.unmodifiable(terminalPoints),
       Map.unmodifiable(physicalOwners),
       families,
-      linePaint,
+      paintKey,
     );
   }
+
+  /// Paint is mutable and compares by identity; strokes copy its values.
+  static Object _appearance(Paint p) => (
+    p.color,
+    p.strokeWidth,
+    p.style,
+    p.strokeCap,
+    p.strokeJoin,
+    p.strokeMiterLimit,
+    p.blendMode,
+    p.isAntiAlias,
+  );
 
   static bool _sameEdges<E>(List<EdgeInfo<E>> a, List<EdgeInfo<E>> b) {
     if (a.length != b.length) return false;
@@ -372,8 +387,8 @@ class EdgeStrokePlan<E> {
   }
 }
 
-/// Resolved strokes of edges connected through shared stems. Stroke order is
-/// relative to the family's first stroke.
+/// Resolved strokes of edges connected through shared stems. Each stroke refers
+/// to its slot within the family; other families may interleave in the scene.
 class _StrokeFamily<E> {
   final List<EdgeInfo<E>> edges;
   final List<(int, List<Offset>, Paint, String, List<EdgeInfo<E>>)> strokes;

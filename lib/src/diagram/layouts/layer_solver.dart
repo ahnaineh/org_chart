@@ -281,8 +281,10 @@ class LayerSolver {
         widest = l;
       }
     }
-    _low = -width / 2 * widthLimit;
-    _high = width / 2 * widthLimit;
+    if (widthLimit.isFinite) {
+      _low = -width / 2 * widthLimit;
+      _high = width / 2 * widthLimit;
+    }
     for (var l = widest - 1; l >= 0; l--) {
       _place(l, centers, up: false, down: true);
     }
@@ -310,7 +312,7 @@ class LayerSolver {
   double _gap(int a, int b) =>
       (extent[a] + extent[b]) / 2 +
       // Neighbouring edge channels need less room than node bodies.
-      (a >= realCount && b >= realCount ? math.min(spacing, 16) : spacing);
+      spacing;
 
   Float64List _packed() {
     final centers = Float64List(layerOf.length);

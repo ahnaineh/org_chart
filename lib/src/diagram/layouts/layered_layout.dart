@@ -32,6 +32,7 @@ class LayeredLayout extends DiagramLayout {
     this.ranking = LayerRanking.compact,
     this.fixedRanks = const {},
   });
+
   Map<String, int> _rank(DiagramGraph graph) {
     final earliest = Map<String, int>.of(graph.levels());
     if (ranking == LayerRanking.sources || earliest.isEmpty) return earliest;
@@ -286,31 +287,35 @@ class LayeredLayout extends DiagramLayout {
     if (solver.budgetReached) {
       diagnostics.add('Crossing refinement budget reached');
     }
-    final pitch = r.spacing + r.runSpacing;
-    final centers = solver.align(layerPitch: pitch);
-    var origin = double.infinity;
-    for (var i = 0; i < graph.nodeIds.length; i++) {
-      origin = math.min(origin, centers[i] - extent[i] / 2);
-    }
-    final heights = Float64List(lastRank);
+    final heights = Float64List(lastRank), starts = Float64List(lastRank);
     for (var i = 0; i < graph.nodeIds.length; i++) {
       final layer = layerOf[i];
       heights[layer] = math.max(heights[layer], r.main(graph.nodeIds[i]));
     }
-    final positions = <String, Offset>{};
-    final starts = Float64List(lastRank);
     var main = 0.0;
     for (var layer = 0; layer < lastRank; layer++) {
       starts[layer] = main;
       main += heights[layer] + r.runSpacing;
     }
-    for (var i = 0; i < graph.nodeIds.length; i++) {
-      final id = graph.nodeIds[i], layer = layerOf[i];
-      positions[id] = r.point(
-        centers[i] - extent[i] / 2 - origin,
-        starts[layer] + r.levelAlignment.offset(heights[layer], r.main(id)),
-      );
+    Map<String, Offset> place(Float64List centers) {
+      var origin = double.infinity;
+      for (var i = 0; i < graph.nodeIds.length; i++) {
+        origin = math.min(origin, centers[i] - extent[i] / 2);
+      }
+      return {
+        for (var i = 0; i < graph.nodeIds.length; i++)
+          graph.nodeIds[i]: r.point(
+            centers[i] - extent[i] / 2 - origin,
+            starts[layerOf[i]] +
+                r.levelAlignment.offset(
+                  heights[layerOf[i]],
+                  r.main(graph.nodeIds[i]),
+                ),
+          ),
+      };
     }
+
+    final positions = place(solver.align(layerPitch: r.spacing + r.runSpacing));
     return LayoutResult(
       positions: positions,
       sizes: r.sizes,

@@ -250,6 +250,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
   final _routeCandidates = Expando<IncrementalRouteSnapshot>();
   final _branchCandidates = Expando<IncrementalBranchSnapshot>();
   IncrementalBranchRouter? _incrementalBranches;
+  IncrementalBranchSnapshot? _adoptedBranches;
   BranchRouter? _previousBranchRouter;
   double? _previousBranchClearance;
   @override
@@ -258,11 +259,13 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     if (snapshot != null) {
       _incrementalRouter!.restore(snapshot);
       _synchronousSnapshot = snapshot;
-      _settledRouteSnapshot = snapshot;
-      _settledRouteConfiguration = List.of(geometryConfiguration);
+      _settle(snapshot, List.of(geometryConfiguration));
     }
     final branches = _branchCandidates[edges];
-    if (branches != null) _incrementalBranches!.restore(branches);
+    if (branches != null) {
+      _incrementalBranches!.restore(branches);
+      _settledBranchSnapshot = _adoptedBranches = branches;
+    }
   }
 
   IncrementalRouter? _incrementalRouter;
@@ -379,6 +382,17 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     if (oldWidget.editor != widget.editor) {
       oldWidget.editor?.removeListener(_editorChanged);
       _attachEditor();
+    }
+    if (oldWidget.controller != widget.controller) {
+      _settle(null, const []);
+      _incrementalRouter = null;
+      _incrementalBranches = null;
+      _adoptedBranches = null;
+      _synchronousSnapshot = null;
+      _paintedCandidate = null;
+      _paintingKey = null;
+      _projected = {};
+      _descriptionKey = null;
     }
     viewerController.addListener(_cameraChanged);
     _applyKnownSizes();
@@ -937,7 +951,27 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
   LayoutResult? _paintedCandidate;
   Object? _paintingError;
   IncrementalRouteSnapshot? _settledRouteSnapshot;
+  IncrementalBranchSnapshot? _settledBranchSnapshot;
   List<Object?>? _settledRouteConfiguration;
+  Object? _settledLayout;
+
+  /// Records accepted geometry as the starting point for the next local edit.
+  void _settle(
+    IncrementalRouteSnapshot? routes,
+    List<Object?> configuration, [
+    IncrementalBranchSnapshot? branches,
+  ]) {
+    _settledRouteSnapshot = routes;
+    _settledBranchSnapshot = branches;
+    _settledRouteConfiguration = configuration;
+    _settledLayout = controller.lastLayout;
+  }
+
+  /// Accepted routes describe one arrangement. After another layout, undo or a
+  /// controller change, their detours may surround nodes that are gone.
+  bool get _settledIsCurrent =>
+      _settledRouteSnapshot != null &&
+      identical(_settledLayout, controller.lastLayout);
 
   Map<String, EdgeRoute>? _integratedSeeds() {
     final arranged = controller.lastArrangement?.layout;
@@ -1044,6 +1078,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
           Map<String, Size> labelSizes,
           Map<String, Size> nodeSizes,
           IncrementalRouteSnapshot? routes,
+          IncrementalBranchSnapshot? branches,
           EdgeLabelState<E> labelState,
         })
       >();
@@ -1126,22 +1161,39 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
           : null;
       if (background &&
           candidateRouter != null &&
-          _settledRouteSnapshot != null &&
+          _settledIsCurrent &&
           listEquals(configuration, _settledRouteConfiguration)) {
         candidateRouter.restore(_settledRouteSnapshot!);
         candidateRouter.retain(description.map((e) => e.id).toSet());
       }
+      // Whole bundles are cached like routes, and handed to the surface so that
+      // the first drag does not have to rebuild every branch at once.
+      final candidateBranches = diagram.incrementalRouting
+          ? IncrementalBranchRouter(
+              diagram.branchRouter ??
+                  BranchRouter(clearance: diagram.router.preferredClearance),
+            )
+          : null;
+      if (background &&
+          candidateBranches != null &&
+          _settledBranchSnapshot != null &&
+          _settledIsCurrent &&
+          listEquals(configuration, _settledRouteConfiguration)) {
+        candidateBranches.restore(_settledBranchSnapshot!);
+      }
+      final branchSnapshots = Expando<IncrementalBranchSnapshot>();
       final routeSnapshots = Expando<IncrementalRouteSnapshot>();
-      var seeds = candidateRouter != null && _settledRouteSnapshot == null
+      var seeds = candidateRouter != null && !_settledIsCurrent
           ? _integratedSeeds()
           : null;
       Future<List<EdgeInfo<E>>> route(Map<String, Rect> obstacles) async {
         final initialSeeds = seeds;
+        candidateBranches?.beginScene();
         seeds = null;
         final routed =
             (await RelationshipLayout(
                   router: candidateRouter ?? diagram.router,
-                  branchRouter: diagram.branchRouter,
+                  branchRouter: candidateBranches ?? diagram.branchRouter,
                 ).buildAsync(
                   session: session,
                   relationships: description,
@@ -1167,6 +1219,10 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
                 .toList();
         if (candidateRouter != null) {
           routeSnapshots[routed] = candidateRouter.snapshot();
+        }
+        if (candidateBranches != null) {
+          candidateBranches.endScene();
+          branchSnapshots[routed] = candidateBranches.snapshot();
         }
         return routed;
       }
@@ -1252,6 +1308,10 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
         routeSnapshots[initial] = previous.routes!;
         candidateRouter?.restore(previous.routes!);
       }
+      if (reuseRoutes && previous!.branches != null) {
+        branchSnapshots[initial] = previous.branches!;
+        candidateBranches?.restore(previous.branches!);
+      }
       final nodeBounds = nodes.values
           .map((n) => coordinates.rectToCanvas(n.renderPosition & n.size))
           .toList();
@@ -1324,8 +1384,11 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
       );
       if (background) {
         // Save only the accepted label/routing pass, never a rejected retry.
-        _settledRouteSnapshot = routeSnapshots[result.edges];
-        _settledRouteConfiguration = configuration;
+        _settle(
+          routeSnapshots[result.edges],
+          configuration,
+          branchSnapshots[result.edges],
+        );
       }
       _preparedGeometry[candidate] = (
         configuration: configuration,
@@ -1335,6 +1398,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
         labelSizes: measured,
         nodeSizes: {for (final e in nodes.entries) e.key: e.value.size},
         routes: routeSnapshots[result.edges],
+        branches: branchSnapshots[result.edges],
         labelState: labels,
       );
       // A settled-scene refresh does not negotiate another placement. Avoid
@@ -1432,8 +1496,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
                     arranged.positions[controller.idProvider(n.data)] &&
                 n.size == prepared.nodeSizes[controller.idProvider(n.data)],
           )) {
-        _settledRouteSnapshot = prepared.routes;
-        _settledRouteConfiguration = prepared.configuration;
+        _settle(prepared.routes, prepared.configuration, prepared.branches);
         Offset project(Offset point) =>
             sceneCoordinates.toCanvas(prepared.coordinates.toDocument(point));
         final result = prepared.result;
@@ -1585,7 +1648,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     // Continue from the accepted worker/arrangement routes on the first local
     // edit. Request signatures and obstacle checks still invalidate dirty edges.
     if (widget.incrementalRouting &&
-        _settledRouteSnapshot != null &&
+        _settledIsCurrent &&
         !identical(_synchronousSnapshot, _settledRouteSnapshot) &&
         listEquals(_settledRouteConfiguration, geometryConfiguration)) {
       _incrementalRouter!.restore(_settledRouteSnapshot!);
@@ -1600,6 +1663,14 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
       );
       _previousBranchRouter = widget.branchRouter;
       _previousBranchClearance = widget.router.preferredClearance;
+    }
+    if (widget.incrementalRouting &&
+        _settledBranchSnapshot != null &&
+        _settledIsCurrent &&
+        !identical(_adoptedBranches, _settledBranchSnapshot) &&
+        listEquals(_settledRouteConfiguration, geometryConfiguration)) {
+      _incrementalBranches!.restore(_settledBranchSnapshot!);
+      _adoptedBranches = _settledBranchSnapshot;
     }
     _incrementalBranches!.beginScene();
     _incrementalRouter!.provisional = isGeometryInteractive;

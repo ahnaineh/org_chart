@@ -151,7 +151,7 @@ class IncrementalRouter extends EdgeRouter {
   @override
   Map<String, EdgeRoute> routeAll(Map<String, EdgeRouteRequest> requests) {
     _generation++;
-    final pending = _prepare(requests);
+    final pending = _prepare(requests, provisional: provisional);
     final router = provisional ? delegate.interactive : delegate;
     return _accept(
       requests,
@@ -167,7 +167,8 @@ class IncrementalRouter extends EdgeRouter {
   ) async {
     if (session.isCancelled) throw const GeometryCancelled();
     final generation = ++_generation;
-    final pending = _prepare(requests);
+    // Remote work is settled work: provisional routes are never good enough.
+    final pending = _prepare(requests, provisional: false);
     final step = RoutingStep<Map<String, EdgeRoute>>(
       () => delegate.routeAll(pending.$2),
       () => RoutingProtocol.encode(delegate, pending.$2),
@@ -183,8 +184,9 @@ class IncrementalRouter extends EdgeRouter {
   }
 
   (Map<String, EdgeRoute>, Map<String, EdgeRouteRequest>) _prepare(
-    Map<String, EdgeRouteRequest> requests,
-  ) {
+    Map<String, EdgeRouteRequest> requests, {
+    required bool provisional,
+  }) {
     reused = 0;
     recomputed = 0;
     final stable = <String, EdgeRoute>{}, dirty = <String, EdgeRouteRequest>{};

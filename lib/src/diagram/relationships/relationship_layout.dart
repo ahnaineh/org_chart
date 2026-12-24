@@ -16,7 +16,25 @@ import 'relationships.dart';
 /// Resolves declarative attachments, routes links/bundles and applies the scene
 /// transform. Every domain adapter uses this pipeline.
 class RelationshipLayout {
-  static final _sorted = Expando<List<DiagramRelationship>>();
+  static final _sorted =
+      Expando<(List<DiagramRelationship>, List<DiagramRelationship>)>();
+
+  /// Relationships by ID. Surfaces pass the same description while topology is
+  /// unchanged; a list whose elements were edited since is sorted again.
+  static List<DiagramRelationship> _byId(List<DiagramRelationship> input) {
+    final cached = _sorted[input];
+    if (cached != null && cached.$1.length == input.length) {
+      var same = true;
+      for (var i = 0; same && i < input.length; i++) {
+        same = identical(cached.$1[i], input[i]);
+      }
+      if (same) return cached.$2;
+    }
+    final sorted = input.toList()..sort((a, b) => a.id.compareTo(b.id));
+    _sorted[input] = (List.of(input, growable: false), sorted);
+    return sorted;
+  }
+
   final EdgeRouter router;
   final BranchRouter? _branchRouter;
   BranchRouter get branchRouter =>
@@ -274,11 +292,7 @@ class RelationshipLayout {
           : Offset(rect.left + rect.right - shifted.dx, shifted.dy);
     }
 
-    // A scene description is immutable and reused while topology is unchanged.
-    final pending = List.of(
-      _sorted[relationships] ??= relationships.toList()
-        ..sort((a, b) => a.id.compareTo(b.id)),
-    );
+    final pending = List.of(_byId(relationships));
     while (pending.isNotEmpty) {
       bool ready(DiagramRelationship spec) =>
           dependencies(spec).every(result.containsKey);

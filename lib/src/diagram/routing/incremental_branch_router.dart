@@ -73,7 +73,13 @@ class IncrementalBranchRouter extends BranchRouter {
       _compared = 0;
       _changed.clear();
     }
-    if (accepted == null || !identical(entry.validated, accepted)) return false;
+    // The comparison below is positional, so this unit must have seen exactly
+    // as many lanes when it was validated.
+    if (accepted == null ||
+        !identical(entry.validated, accepted) ||
+        entry.laneCount != occupied.length) {
+      return false;
+    }
     for (; _compared < occupied.length; _compared++) {
       final next = occupied[_compared];
       final old = _compared < accepted.length ? accepted[_compared] : null;
@@ -149,7 +155,7 @@ class IncrementalBranchRouter extends BranchRouter {
             ...old.route.branches.values,
           ].every((path) => pathAvoidsRectangles(path, nearby))) {
         reused++;
-        old.validated = occupiedRoutes;
+        old.validate(occupiedRoutes);
         return old.route;
       }
     }
@@ -183,7 +189,7 @@ class IncrementalBranchRouter extends BranchRouter {
       region,
       _near(occupiedRoutes, region),
       route,
-    )..validated = occupiedRoutes;
+    )..validate(occupiedRoutes);
     return route;
   }
 
@@ -240,6 +246,12 @@ class _Entry {
   /// Scene lanes this entry was last checked against. A mismatch, for example
   /// after restoring a snapshot, only costs one exact lane comparison.
   List<List<Offset>>? validated;
+  int laneCount = -1;
+  void validate(List<List<Offset>> scene) {
+    validated = scene;
+    laneCount = scene.length;
+  }
+
   _Entry(this.signature, this.obstacles, this.region, this.lanes, this.route);
 }
 
