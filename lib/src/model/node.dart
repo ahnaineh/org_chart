@@ -1,42 +1,42 @@
-import 'package:flutter/material.dart';
+import 'dart:ui';
 
-/// Represents a node in a graph
+/// One item placed in a diagram.
+///
+/// Controllers own nodes and change them through their methods, which keep
+/// history and listeners up to date. Treat nodes read from a controller as
+/// read-only.
 class Node<E> {
-  /// The position of the node in the graph
-  Offset position;
-
-  /// The measured size of the node widget
-  Size size;
-
-  /// Optional explicit size selected by a resize tool; null uses intrinsic sizing.
-  Size? requestedSize;
-
-  /// The animated position used for rendering and edge calculations
-  Offset renderPosition;
-
-  /// The data that the node contains (custom data type)
+  final String id;
   final E data;
 
-  /// Whether to hide/collapse subnodes
-  bool hideNodes;
+  /// Top-left corner in document coordinates.
+  Offset position;
 
-  /// Creates a new node with the given data
+  /// Where the node is drawn now, while it animates towards [position].
+  Offset renderPosition;
+
+  /// Measured size of the node's widget.
+  Size size;
+
+  /// Size chosen by the user; null lets the widget size itself.
+  Size? requestedSize;
+
+  /// Whether everything reachable only through this node is hidden.
+  bool isCollapsed;
+
   Node({
+    required this.id,
     required this.data,
     this.position = Offset.zero,
+    this.renderPosition = Offset.zero,
     this.size = Size.zero,
     this.requestedSize,
-    this.renderPosition = Offset.zero,
-    this.hideNodes = false,
+    this.isCollapsed = false,
   });
 
-  /// Calculates the offset distance between this node and another node
-  Offset distance(Node other) => other.position - position;
-
-  /// The squared distance between nodes (faster calculation than actual distance)
-  // double get distanceSquared =>
-  //     position.dx * position.dx + position.dy * position.dy;
+  Rect get bounds => position & size;
+  Rect get renderBounds => renderPosition & size;
 
   @override
-  String toString() => 'Node(position: $position, hideNodes: $hideNodes)';
+  String toString() => 'Node($id, $position, $size)';
 }

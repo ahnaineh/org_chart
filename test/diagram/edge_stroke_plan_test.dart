@@ -13,8 +13,8 @@ void main() {
     ) => EdgeInfo(
       id: id,
       type: EdgeType.diagram,
-      source: Node(data: 'source$id'),
-      target: Node(data: id),
+      source: Node(id: 'source$id', data: 'source$id'),
+      target: Node(id: id, data: id),
       orientation: GraphOrientation.leftToRight,
       points: [...shared, ...terminal.skip(1)],
       branchPoints: terminal,
@@ -75,8 +75,8 @@ void main() {
             EdgeInfo<String> edge(String id, double y) => EdgeInfo(
               id: id,
               type: type,
-              source: Node(data: 'parent'),
-              target: Node(data: id),
+              source: Node(id: 'parent', data: 'parent'),
+              target: Node(id: id, data: id),
               orientation: vertical
                   ? GraphOrientation.topToBottom
                   : GraphOrientation.leftToRight,

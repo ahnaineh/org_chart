@@ -16,7 +16,6 @@ class CollisionAvoidanceSettings {
 class CollisionAvoidance {
   static bool resolveGlobal<E>({
     required List<Node<E>> nodes,
-    required String Function(E data) idProvider,
     Set<String> pinnedIds = const {},
     // When provided, resolve only collisions involving these nodes or nodes
     // displaced by them. Unrelated overlaps are left untouched.
@@ -44,16 +43,16 @@ class CollisionAvoidance {
 
       for (int i = 0; i < nodes.length; i++) {
         final Node<E> nodeA = nodes[i];
-        final bool pinA = pinnedIds.contains(idProvider(nodeA.data));
+        final bool pinA = pinnedIds.contains(nodeA.id);
 
         for (int j = i + 1; j < nodes.length; j++) {
           final Node<E> nodeB = nodes[j];
-          final bool pinB = pinnedIds.contains(idProvider(nodeB.data));
+          final bool pinB = pinnedIds.contains(nodeB.id);
 
           if (pinA && pinB) continue;
           if (affected != null &&
-              !affected.contains(idProvider(nodeA.data)) &&
-              !affected.contains(idProvider(nodeB.data))) {
+              !affected.contains(nodeA.id) &&
+              !affected.contains(nodeB.id)) {
             continue;
           }
 
@@ -98,8 +97,8 @@ class CollisionAvoidance {
             );
           }
 
-          if (!pinA) affected?.add(idProvider(nodeA.data));
-          if (!pinB) affected?.add(idProvider(nodeB.data));
+          if (!pinA) affected?.add(nodeA.id);
+          if (!pinB) affected?.add(nodeB.id);
           movedThisIteration = true;
         }
       }

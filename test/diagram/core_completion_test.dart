@@ -245,11 +245,13 @@ void main() {
 
   test('joint optimization reroutes around a measured foreign label', () {
     final a = Node(
+          id: 'a',
           data: 'a',
           renderPosition: Offset.zero,
           size: const Size(20, 20),
         ),
         b = Node(
+          id: 'b',
           data: 'b',
           renderPosition: const Offset(200, 0),
           size: const Size(20, 20),

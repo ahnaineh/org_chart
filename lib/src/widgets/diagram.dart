@@ -439,8 +439,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     }
     _refreshNodesAfterLayout();
     final nodes = controller.visibleNodes;
-    Rect extent(Node<E> n) =>
-        (n.renderPosition & n.size).expandToInclude(n.position & n.size);
+    Rect extent(Node<E> n) => n.renderBounds.expandToInclude(n.bounds);
     // While nodes move, their bounds change before an index would be reused.
     Set<Node<E>>? indexed;
     final geometry = _nodeGeometry();
@@ -462,7 +461,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
                 ? extent(n).overlaps(bounds)
                 : indexed.contains(n)) ||
             n.size.isEmpty ||
-            _retained(controller.idProvider(n.data)))
+            _retained(n.id))
           n,
     ];
   }
@@ -474,7 +473,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
 
   List<(String, Offset, Offset, Size)> _nodeGeometry() => [
     for (final n in controller.visibleNodes)
-      (controller.idProvider(n.data), n.renderPosition, n.position, n.size),
+      (n.id, n.renderPosition, n.position, n.size),
   ];
 
   @override
@@ -494,7 +493,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     (String, String)? closest;
     var distance = 14.0;
     for (final node in controller.visibleNodes) {
-      final id = controller.idProvider(node.data);
+      final id = node.id;
       for (final port in (widget.ports ?? controller.portsFor)(node.data)) {
         final d = (portPosition(id, port.id)! - position).distance;
         if (d < distance) {
@@ -584,7 +583,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
               final handles = <Widget>[];
               if (widget.showPorts) {
                 for (final node in renderedNodes) {
-                  final id = controller.idProvider(node.data);
+                  final id = node.id;
                   for (final port in (widget.ports ?? controller.portsFor)(
                     node.data,
                   )) {
@@ -604,7 +603,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
                 if (edge.id != widget.editableEdgeId || edge.points.isEmpty) {
                   continue;
                 }
-                final source = controller.idProvider(edge.source.data);
+                final source = edge.source.id;
                 handles.add(
                   handle(
                     edge.points.first,
@@ -735,8 +734,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     final key = <Object?>[
       controller.sceneGraph,
       ...geometryConfiguration,
-      for (final n in controller.visibleNodes)
-        (controller.idProvider(n.data), n.renderPosition, n.size),
+      for (final n in controller.visibleNodes) (n.id, n.renderPosition, n.size),
       for (final e in measuredLabelSizes.entries) (e.key, e.value),
     ];
     if (listEquals(key, _paintingKey)) return true;
@@ -745,13 +743,9 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     _paintingError = null;
     final candidate = LayoutResult(
       positions: {
-        for (final n in controller.visibleNodes)
-          controller.idProvider(n.data): n.renderPosition,
+        for (final n in controller.visibleNodes) n.id: n.renderPosition,
       },
-      sizes: {
-        for (final n in controller.visibleNodes)
-          controller.idProvider(n.data): n.size,
-      },
+      sizes: {for (final n in controller.visibleNodes) n.id: n.size},
       feedbackEdges: controller.lastLayout?.feedbackEdges ?? {},
     );
     _paintingTask = _evaluateCandidate(candidate, background: true)
@@ -822,16 +816,13 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     }
     final graph = owner.sceneGraph;
     final before = {
-      for (final n in owner.visibleNodes)
-        owner.idProvider(n.data): (n.position, n.size),
+      for (final n in owner.visibleNodes) n.id: (n.position, n.size),
     };
     void invalidate() {
       if (!identical(owner.sceneGraph, graph) ||
           owner.visibleNodes.length != before.length ||
           !listEquals(configuration, geometryConfiguration) ||
-          owner.visibleNodes.any(
-            (n) => before[owner.idProvider(n.data)] != (n.position, n.size),
-          )) {
+          owner.visibleNodes.any((n) => before[n.id] != (n.position, n.size))) {
         session.cancel();
       }
     }
@@ -840,11 +831,12 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     try {
       final nodes = {
         for (final n in owner.visibleNodes)
-          owner.idProvider(n.data): Node<E>(
+          n.id: Node<E>(
+            id: n.id,
             data: n.data,
             size: n.size,
-            renderPosition: candidate.positions[owner.idProvider(n.data)]!,
-            position: candidate.positions[owner.idProvider(n.data)]!,
+            renderPosition: candidate.positions[n.id]!,
+            position: candidate.positions[n.id]!,
           ),
       };
       final orientation = owner.orientation;
@@ -908,7 +900,6 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
                   relationships: description,
                   nodes: nodes,
                   orientation: orientation,
-                  idProvider: owner.idProvider,
                   canvasSize: size,
                   ports: (value) => ports[owner.idProvider(value)]!,
                   routingObstacles: diagram.routingObstacles,
@@ -977,7 +968,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
         candidateBranches?.restore(previous.branches!);
       }
       final nodeBounds = nodes.values
-          .map((n) => coordinates.rectToCanvas(n.renderPosition & n.size))
+          .map((n) => coordinates.rectToCanvas(n.renderBounds))
           .toList();
       final initialStrokes = EdgeStrokePlan<E>.build(
         geometry: initial,
@@ -1087,10 +1078,8 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     }
   }
 
-  Map<String, Rect> get sceneGroupBounds => _groupBounds({
-    for (final node in controller.visibleNodes)
-      controller.idProvider(node.data): node,
-  });
+  Map<String, Rect> get sceneGroupBounds =>
+      _groupBounds({for (final node in controller.visibleNodes) node.id: node});
 
   Map<String, Rect> _groupBounds(Map<String, Node<E>> nodes) {
     final result = <String, Rect>{};
@@ -1109,7 +1098,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
         Rect? rect;
         for (final id in group.members.where(controller.visibleIds.contains)) {
           final node = nodes[id]!;
-          final next = node.renderPosition & node.size;
+          final next = node.renderBounds;
           rect = rect?.expandToInclude(next) ?? next;
         }
         for (final child in groups.values.where(
@@ -1140,9 +1129,8 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
           prepared.nodeSizes.length == controller.visibleNodes.length &&
           controller.visibleNodes.every(
             (n) =>
-                n.renderPosition ==
-                    arranged!.positions[controller.idProvider(n.data)] &&
-                n.size == prepared.nodeSizes[controller.idProvider(n.data)],
+                n.renderPosition == arranged!.positions[n.id] &&
+                n.size == prepared.nodeSizes[n.id],
           )) {
         _settle(prepared.routes, prepared.configuration, prepared.branches);
         Offset project(Offset point) =>
@@ -1152,12 +1140,8 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
             .map(
               (edge) => transformRelationship(
                 edge.copyWith(
-                  source: controller.nodeById(
-                    controller.idProvider(edge.source.data),
-                  ),
-                  target: controller.nodeById(
-                    controller.idProvider(edge.target.data),
-                  ),
+                  source: controller.nodeById(edge.source.id),
+                  target: controller.nodeById(edge.target.id),
                 ),
                 project,
               ),
@@ -1332,12 +1316,8 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
             )
             .build(
               relationships: description,
-              nodes: {
-                for (final n in controller.visibleNodes)
-                  controller.idProvider(n.data): n,
-              },
+              nodes: {for (final n in controller.visibleNodes) n.id: n},
               orientation: controller.orientation,
-              idProvider: controller.idProvider,
               canvasSize: size,
               textDirection: TextDirection.ltr,
               ports: widget.ports ?? controller.portsFor,

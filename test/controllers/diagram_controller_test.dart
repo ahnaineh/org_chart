@@ -38,34 +38,24 @@ void main() {
     test('Root nodes identification', () {
       final roots = controller.roots;
       expect(roots.length, equals(1));
-      expect(controller.idProvider(roots.first.data), equals('1'));
+      expect(roots.first.id, equals('1'));
     });
 
     test('Get subnodes', () {
-      final ceoNode = controller.nodes.firstWhere(
-        (n) => controller.idProvider(n.data) == '1',
-      );
+      final ceoNode = controller.nodes.firstWhere((n) => n.id == '1');
       final subnodes = controller.childrenOf(ceoNode);
 
       expect(subnodes.length, equals(2));
-      final subnodeIds = subnodes
-          .map((n) => controller.idProvider(n.data))
-          .toSet();
+      final subnodeIds = subnodes.map((n) => n.id).toSet();
       expect(subnodeIds, equals({'2', '3'}));
     });
 
     test('Get level', () {
       final nodes = controller.nodes;
 
-      final ceoNode = nodes.firstWhere(
-        (n) => controller.idProvider(n.data) == '1',
-      );
-      final ctoNode = nodes.firstWhere(
-        (n) => controller.idProvider(n.data) == '2',
-      );
-      final devLeadNode = nodes.firstWhere(
-        (n) => controller.idProvider(n.data) == '4',
-      );
+      final ceoNode = nodes.firstWhere((n) => n.id == '1');
+      final ctoNode = nodes.firstWhere((n) => n.id == '2');
+      final devLeadNode = nodes.firstWhere((n) => n.id == '4');
 
       expect(controller.getLevel(ceoNode), equals(1));
       expect(controller.getLevel(ctoNode), equals(2));
@@ -82,9 +72,7 @@ void main() {
       controller.upsertItem(newEmployee, recalculatePosition: false);
 
       expect(controller.nodes.length, equals(6));
-      final newNode = controller.nodes.firstWhere(
-        (n) => controller.idProvider(n.data) == '6',
-      );
+      final newNode = controller.nodes.firstWhere((n) => n.id == '6');
       expect(newNode.data.managerId, equals('4'));
     });
 
@@ -98,9 +86,7 @@ void main() {
       controller.upsertItem(updatedEmployee, recalculatePosition: false);
 
       expect(controller.nodes.length, equals(5));
-      final updatedNode = controller.nodes.firstWhere(
-        (n) => controller.idProvider(n.data) == '3',
-      );
+      final updatedNode = controller.nodes.firstWhere((n) => n.id == '3');
       expect(updatedNode.data.name, equals('Updated CFO'));
     });
 
@@ -127,9 +113,7 @@ void main() {
 
       // CTO removed, Dev Lead should now have no manager
       expect(controller.nodes.length, equals(4));
-      final devLeadNode = controller.nodes.firstWhere(
-        (n) => controller.idProvider(n.data) == '4',
-      );
+      final devLeadNode = controller.nodes.firstWhere((n) => n.id == '4');
       expect(controller.parentsOf(devLeadNode), isEmpty);
     });
 
@@ -144,9 +128,7 @@ void main() {
 
       // CTO removed, Dev Lead should now report to CEO
       expect(controller.nodes.length, equals(4));
-      final devLeadNode = controller.nodes.firstWhere(
-        (n) => controller.idProvider(n.data) == '4',
-      );
+      final devLeadNode = controller.nodes.firstWhere((n) => n.id == '4');
       expect(controller.parentsOf(devLeadNode).single.data.id, equals('1'));
     });
 
@@ -155,9 +137,7 @@ void main() {
 
       // CTO and Dev Lead should both be removed
       expect(controller.nodes.length, equals(3));
-      final remainingIds = controller.nodes
-          .map((n) => controller.idProvider(n.data))
-          .toSet();
+      final remainingIds = controller.nodes.map((n) => n.id).toSet();
       expect(remainingIds, equals({'1', '3', '5'}));
     });
 
@@ -167,12 +147,8 @@ void main() {
     });
 
     test('Is subnode check', () {
-      final ceoNode = controller.nodes.firstWhere(
-        (n) => controller.idProvider(n.data) == '1',
-      );
-      final devLeadNode = controller.nodes.firstWhere(
-        (n) => controller.idProvider(n.data) == '4',
-      );
+      final ceoNode = controller.nodes.firstWhere((n) => n.id == '1');
+      final devLeadNode = controller.nodes.firstWhere((n) => n.id == '4');
 
       expect(
         controller.isReachable(ceoNode.data.id, devLeadNode.data.id),
@@ -190,23 +166,21 @@ void main() {
     });
 
     test('Get parent', () {
-      final devLeadNode = controller.nodes.firstWhere(
-        (n) => controller.idProvider(n.data) == '4',
-      );
+      final devLeadNode = controller.nodes.firstWhere((n) => n.id == '4');
       final parent = controller.parentsOf(devLeadNode).single;
 
       expect(parent, isNotNull);
-      expect(controller.idProvider(parent.data), equals('2'));
+      expect(parent.id, equals('2'));
     });
 
     test('All leaf check', () {
       final leafNodes = controller.nodes.where((n) {
-        final id = controller.idProvider(n.data);
+        final id = n.id;
         return id == '4' || id == '5';
       }).toList();
 
       final nonLeafNodes = controller.nodes.where((n) {
-        final id = controller.idProvider(n.data);
+        final id = n.id;
         return id == '1' || id == '2';
       }).toList();
 

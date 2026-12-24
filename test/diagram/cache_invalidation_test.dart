@@ -56,18 +56,21 @@ void main() {
   test('an edited relationship list is described again', () {
     final nodes = {
       'a': Node<String>(
+        id: 'a',
         data: 'a',
         position: Offset.zero,
         renderPosition: Offset.zero,
         size: const Size(80, 40),
       ),
       'b': Node<String>(
+        id: 'b',
         data: 'b',
         position: const Offset(0, 120),
         renderPosition: const Offset(0, 120),
         size: const Size(80, 40),
       ),
       'c': Node<String>(
+        id: 'c',
         data: 'c',
         position: const Offset(140, 120),
         renderPosition: const Offset(140, 120),
@@ -82,7 +85,6 @@ void main() {
       relationships: rels,
       nodes: nodes,
       orientation: GraphOrientation.topToBottom,
-      idProvider: (s) => s,
     );
     expect(out1.length, 1);
 
@@ -91,7 +93,6 @@ void main() {
       relationships: rels,
       nodes: nodes,
       orientation: GraphOrientation.topToBottom,
-      idProvider: (s) => s,
     );
     expect(out2.length, 2);
   });
@@ -341,10 +342,10 @@ void main() {
   });
 
   test('reused strokes keep scene order when families interleave', () {
-    final nA = Node<String>(data: 'a', size: const Size(80, 40));
-    final nB = Node<String>(data: 'b', size: const Size(80, 40));
-    final nC = Node<String>(data: 'c', size: const Size(80, 40));
-    final nD = Node<String>(data: 'd', size: const Size(80, 40));
+    final nA = Node<String>(id: 'a', data: 'a', size: const Size(80, 40));
+    final nB = Node<String>(id: 'b', data: 'b', size: const Size(80, 40));
+    final nC = Node<String>(id: 'c', data: 'c', size: const Size(80, 40));
+    final nD = Node<String>(id: 'd', data: 'd', size: const Size(80, 40));
     EdgeInfo<String> mk(
       String id,
       Node<String> s,

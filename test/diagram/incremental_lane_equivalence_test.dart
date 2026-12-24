@@ -24,6 +24,7 @@ void main() => test(
     final nodes = {
       for (final id in ids)
         id: Node<String>(
+          id: id,
           data: id,
           size: sizes[id]!,
           position: r.positions[id]!,
@@ -53,7 +54,6 @@ void main() => test(
             relationships: rel,
             nodes: nodes,
             orientation: GraphOrientation.topToBottom,
-            idProvider: (s) => s,
           );
       b.endScene();
       return [

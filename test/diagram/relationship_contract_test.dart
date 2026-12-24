@@ -23,18 +23,19 @@ void main() {
             ],
             nodes: {
               'a': Node(
+                id: 'a',
                 data: 'a',
                 renderPosition: source.topLeft,
                 size: source.size,
               ),
               'b': Node(
+                id: 'b',
                 data: 'b',
                 renderPosition: target.topLeft,
                 size: target.size,
               ),
             },
             orientation: direction,
-            idProvider: (s) => s,
           )
           .single;
       expect(
@@ -56,8 +57,14 @@ void main() {
     const origin = Offset(1000.1, 1000.1);
     const size = Size(240, 160);
     final nodes = {
-      'source': Node(data: 'source', renderPosition: origin, size: size),
+      'source': Node(
+        id: 'source',
+        data: 'source',
+        renderPosition: origin,
+        size: size,
+      ),
       'target': Node(
+        id: 'target',
         data: 'target',
         renderPosition: const Offset(1500, 1000),
         size: size,
@@ -75,7 +82,6 @@ void main() {
           ],
           nodes: nodes,
           orientation: GraphOrientation.leftToRight,
-          idProvider: (s) => s,
           ports: (_) => [DiagramPort('out', offset: offset)],
         );
     expect((origin & size).width, lessThan(size.width));
@@ -88,16 +94,19 @@ void main() {
   });
   final nodes = {
     'a': Node(
+      id: 'a',
       data: 'a',
       renderPosition: const Offset(0, 0),
       size: const Size(100, 100),
     ),
     'b': Node(
+      id: 'b',
       data: 'b',
       renderPosition: const Offset(0, 200),
       size: const Size(100, 100),
     ),
     'c': Node(
+      id: 'c',
       data: 'c',
       renderPosition: const Offset(300, 0),
       size: const Size(100, 100),
@@ -108,7 +117,6 @@ void main() {
         relationships: relationships,
         nodes: nodes,
         orientation: GraphOrientation.leftToRight,
-        idProvider: (s) => s,
       );
   test('bundle child attachments retain their requested boundary fraction', () {
     final edges = build(const [

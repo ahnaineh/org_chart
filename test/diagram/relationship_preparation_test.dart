@@ -15,9 +15,10 @@ void main() {
   for (final orientation in GraphOrientation.values) {
     test('port ordering and obstacle sharing: $orientation', () {
       final nodes = {
-        'a': Node(data: 'a', size: const Size(80, 50)),
+        'a': Node(id: 'a', data: 'a', size: const Size(80, 50)),
         for (final id in ['b', 'c', 'd'])
           id: Node(
+            id: id,
             data: id,
             size: const Size(80, 50),
             renderPosition: id == 'b'
@@ -42,7 +43,6 @@ void main() {
         relationships: edges,
         nodes: nodes,
         orientation: orientation,
-        idProvider: (s) => s,
         labelObstacles: labels,
       );
       build();

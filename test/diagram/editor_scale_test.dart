@@ -177,11 +177,13 @@ void main() {
           ],
           nodes: {
             'a': Node(
+              id: 'a',
               data: 'a',
               renderPosition: const Offset(30, 40),
               size: const Size(80, 60),
             ),
             'b': Node(
+              id: 'b',
               data: 'b',
               renderPosition: const Offset(300, 40),
               size: const Size(80, 60),
@@ -189,7 +191,6 @@ void main() {
           },
           groupBounds: {'group': const Rect.fromLTWH(0, 0, 160, 140)},
           orientation: GraphOrientation.leftToRight,
-          idProvider: (s) => s,
         )
         .single;
     expect(edge.points.first, const Offset(160, 70));

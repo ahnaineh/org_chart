@@ -706,8 +706,7 @@ class _DiagramScreenState extends State<DiagramScreen> {
                                         graph: controller.graph,
                                         sizes: {
                                           for (final node in controller.nodes)
-                                            controller.idProvider(node.data):
-                                                node.size,
+                                            node.id: node.size,
                                         },
                                         orientation: controller.orientation,
                                         spacing: controller.spacing,

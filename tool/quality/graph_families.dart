@@ -524,6 +524,7 @@ void main() {
         final nodes = <String, Node<String>>{
           for (final id in c.graph.nodeIds)
             id: Node<String>(
+              id: id,
               data: id,
               size: c.sizes[id]!,
               position: layoutRes.positions[id]!,
@@ -564,7 +565,6 @@ void main() {
           relationships: desc,
           nodes: nodes,
           orientation: c.orientation,
-          idProvider: (s) => s,
           canvasSize: layoutRes.bounds.size,
           groupBounds: layoutRes.groupBounds,
           groups: c.graph.groups,
@@ -581,7 +581,6 @@ void main() {
               relationships: desc,
               nodes: nodes,
               orientation: c.orientation,
-              idProvider: (s) => s,
               canvasSize: layoutRes.bounds.size,
               labelObstacles: obs,
               groupBounds: layoutRes.groupBounds,
@@ -825,7 +824,6 @@ void main() {
         relationships: desc,
         nodes: {for (final n in gc.visibleNodes) n.data.id: n},
         orientation: gc.orientation,
-        idProvider: gc.idProvider,
         canvasSize: gc.lastLayout!.bounds.size,
       );
       final strokes = EdgeStrokePlan<_GPerson>.build(

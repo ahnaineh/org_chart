@@ -82,7 +82,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     this.preserveManualPositionsOnSizeChange = true,
     this.collisionSettings = const CollisionAvoidanceSettings(),
     this.historyLimit = 100,
-  }) : _nodes = items.map((e) => Node(data: e)).toList(),
+  }) : _nodes = [for (final e in items) Node(id: idProvider(e), data: e)],
        _spacing = spacing,
        _runSpacing = runSpacing,
        _levelAlignment = levelAlignment,
@@ -123,9 +123,9 @@ abstract class BaseGraphController<E> extends ChangeNotifier
   List<E> get items => _document.items;
   Node<E>? nodeById(String id) => _byId[id];
   List<Node<E>> get roots =>
-      _nodes.where((n) => graph.incoming[idProvider(n.data)]!.isEmpty).toList();
+      _nodes.where((n) => graph.incoming[n.id]!.isEmpty).toList();
   Set<String> get collapsedIds =>
-      _nodes.where((n) => n.hideNodes).map((n) => idProvider(n.data)).toSet();
+      _nodes.where((n) => n.isCollapsed).map((n) => n.id).toSet();
   ({DiagramGraph graph, Set<String> collapsed, Set<String> ids})? _visibility;
   List<Node<E>>? _visibleNodes;
 
@@ -221,15 +221,16 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     _nodes = data.map((item) {
       final old = previous[idProvider(item)];
       return Node(
+        id: idProvider(item),
         data: item,
         position: old?.position ?? Offset.zero,
         size: old?.size ?? Size.zero,
         renderPosition: old?.renderPosition ?? Offset.zero,
         requestedSize: old?.requestedSize,
-        hideNodes: old?.hideNodes ?? false,
+        isCollapsed: old?.isCollapsed ?? false,
       );
     }).toList();
-    _byId = {for (final n in _nodes) idProvider(n.data): n};
+    _byId = {for (final n in _nodes) n.id: n};
     _document = nextDocument;
     _invalidateVisibility();
     onGraphChanged();
@@ -311,7 +312,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
   );
   void changeNodeIndex(Node<E> node, int index) {
     final data = items.toList();
-    final old = data.indexWhere((e) => idProvider(e) == idProvider(node.data));
+    final old = data.indexWhere((e) => idProvider(e) == node.id);
     if (old < 0) throw ArgumentError('Unknown node');
     if (index < -1 || index >= data.length) throw RangeError.index(index, data);
     final item = data.removeAt(old);
@@ -331,9 +332,9 @@ abstract class BaseGraphController<E> extends ChangeNotifier
   void setCollapsed(String id, bool collapsed, {bool center = false}) {
     final n = nodeById(id);
     if (n == null) throw ArgumentError('Unknown node $id');
-    if (n.hideNodes == collapsed) return;
+    if (n.isCollapsed == collapsed) return;
     _remember();
-    n.hideNodes = collapsed;
+    n.isCollapsed = collapsed;
     requestLayout(center: center);
   }
 
@@ -434,13 +435,11 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     notifyListeners();
   }
 
-  void markNodeManuallyPositioned(Node<E> node) =>
-      _pinned.add(idProvider(node.data));
-  void clearManualPosition(Node<E> node) =>
-      _pinned.remove(idProvider(node.data));
+  void markNodeManuallyPositioned(Node<E> node) => _pinned.add(node.id);
+  void clearManualPosition(Node<E> node) => _pinned.remove(node.id);
   void clearManualPositions() => _pinned.clear();
   Offset? getManualPosition(Node<E> node) =>
-      _pinned.contains(idProvider(node.data)) ? node.position : null;
+      _pinned.contains(node.id) ? node.position : null;
   void requestLayout({bool center = true}) {
     _layoutGeneration++;
     _layoutScheduler.cancel();
@@ -471,7 +470,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     _layoutScheduler.cancel();
     _view?.cancelGeometry();
     final visible = visibleIds;
-    final sizes = {for (final n in stateNodes) idProvider(n.data): n.size};
+    final sizes = {for (final n in stateNodes) n.id: n.size};
     final result = (_layoutOverride ?? layoutAlgorithm).layout(
       LayoutRequest(
         graph: sceneGraph.induced(visible, collapsed: collapsedIds),
@@ -497,7 +496,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     if (!visible.contains(root)) {
       throw ArgumentError('Subtree root is not visible');
     }
-    final sizes = {for (final n in visibleNodes) idProvider(n.data): n.size};
+    final sizes = {for (final n in visibleNodes) n.id: n.size};
     final result = SubtreeLayout.arrange(
       request: LayoutRequest(
         graph: sceneGraph.induced(visible, collapsed: collapsedIds),
@@ -507,7 +506,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
         spacing: spacing,
         runSpacing: runSpacing,
       ),
-      positions: {for (final n in visibleNodes) idProvider(n.data): n.position},
+      positions: {for (final n in visibleNodes) n.id: n.position},
       root: root,
       algorithm: layout,
       avoidOutsideNodes: avoidOutsideNodes,
@@ -532,7 +531,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     if (!visible.containsAll(region)) {
       throw ArgumentError('Region must be visible');
     }
-    final sizes = {for (final n in stateNodes) idProvider(n.data): n.size};
+    final sizes = {for (final n in stateNodes) n.id: n.size};
     final result =
         RegionalLayout(
           base: algorithm ?? layoutAlgorithm,
@@ -542,8 +541,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
           feedbackEdges: lastLayout?.feedbackEdges ?? {},
           positions: {
             for (final n in stateNodes)
-              if (visible.contains(idProvider(n.data)))
-                idProvider(n.data): n.position,
+              if (visible.contains(n.id)) n.id: n.position,
           },
         ).layout(
           LayoutRequest(
@@ -577,10 +575,8 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     final generation = ++_layoutGeneration;
     _view?.cancelGeometry();
     final graph = sceneGraph, visible = visibleIds;
-    final sizes = {for (final n in stateNodes) idProvider(n.data): n.size};
-    final positions = {
-      for (final n in stateNodes) idProvider(n.data): n.position,
-    };
+    final sizes = {for (final n in stateNodes) n.id: n.size};
+    final positions = {for (final n in stateNodes) n.id: n.position};
     final selectedLayout = _layoutOverride ?? layoutAlgorithm;
     final request = LayoutRequest(
       graph: graph.induced(visible, collapsed: collapsedIds),
@@ -601,9 +597,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
         visibleIds.length != visible.length ||
         !visibleIds.containsAll(visible) ||
         stateNodes.any(
-          (n) =>
-              sizes[idProvider(n.data)] != n.size ||
-              positions[idProvider(n.data)] != n.position,
+          (n) => sizes[n.id] != n.size || positions[n.id] != n.position,
         );
     CoordinatedLayoutResult? coordinated;
     try {
@@ -665,13 +659,9 @@ abstract class BaseGraphController<E> extends ChangeNotifier
 
   /// Visible nodes covering [node], nearest first.
   List<Node<E>> getOverlapping(Node<E> node) {
-    final rect = node.position & node.size;
+    final rect = node.bounds;
     return visibleNodes
-        .where(
-          (n) =>
-              idProvider(n.data) != idProvider(node.data) &&
-              rect.overlaps(n.position & n.size),
-        )
+        .where((n) => n.id != node.id && rect.overlaps(n.bounds))
         .toList()
       ..sort(
         (a, b) => (a.position - node.position).distanceSquared.compareTo(
@@ -686,7 +676,6 @@ abstract class BaseGraphController<E> extends ChangeNotifier
   }) {
     final moved = CollisionAvoidance.resolveGlobal(
       nodes: visibleNodes,
-      idProvider: idProvider,
       pinnedIds:
           pinnedIds ??
           (preserveManualPositionsOnSizeChange ? _pinned : <String>{}),
@@ -732,7 +721,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     final n = nodeById(id);
     if (n == null || !visibleIds.contains(id)) return;
     await _view?.centerOnRect(
-      n.renderPosition & n.size,
+      n.renderBounds,
       scale: scale,
       animate: animate,
       duration: duration,
@@ -744,10 +733,10 @@ abstract class BaseGraphController<E> extends ChangeNotifier
   Future<pw.Document?> exportAsPdf() async => _view?.exportPdf();
   DiagramArchive<E> archive() => DiagramArchive(
     document: document,
-    positions: {for (final n in stateNodes) idProvider(n.data): n.position},
+    positions: {for (final n in stateNodes) n.id: n.position},
     sizes: {
       for (final n in stateNodes)
-        if (n.requestedSize case final Size size) idProvider(n.data): size,
+        if (n.requestedSize case final Size size) n.id: size,
     },
     pinned: _pinned,
     collapsed: collapsedIds,
@@ -784,11 +773,11 @@ abstract class BaseGraphController<E> extends ChangeNotifier
         relayout: false,
       );
       for (final n in stateNodes) {
-        final id = idProvider(n.data);
+        final id = n.id;
         n.requestedSize = archive.sizes[id];
         n.position = archive.positions[id] ?? n.position;
         n.renderPosition = n.position;
-        n.hideNodes = archive.collapsed.contains(id);
+        n.isCollapsed = archive.collapsed.contains(id);
       }
       _pinned
         ..clear()
@@ -799,13 +788,8 @@ abstract class BaseGraphController<E> extends ChangeNotifier
       _layoutRequested = !visibleIds.every(archive.positions.containsKey);
       _centerAfterLayout = true;
       lastLayout = LayoutResult(
-        positions: {
-          for (final n in visibleNodes) idProvider(n.data): n.position,
-        },
-        sizes: {
-          for (final n in visibleNodes)
-            idProvider(n.data): n.requestedSize ?? n.size,
-        },
+        positions: {for (final n in visibleNodes) n.id: n.position},
+        sizes: {for (final n in visibleNodes) n.id: n.requestedSize ?? n.size},
       );
       updateContentBounds(lastLayout!.bounds.expandToInclude(Rect.zero));
       notifyListeners();
@@ -814,11 +798,11 @@ abstract class BaseGraphController<E> extends ChangeNotifier
 
   DiagramRevision<E> _snapshot() => DiagramRevision(
     document,
-    {for (final n in stateNodes) idProvider(n.data): n.position},
+    {for (final n in stateNodes) n.id: n.position},
     collapsedIds,
     Set.of(_pinned),
-    {for (final n in stateNodes) idProvider(n.data): n.requestedSize},
-    {for (final n in stateNodes) idProvider(n.data): n.size},
+    {for (final n in stateNodes) n.id: n.requestedSize},
+    {for (final n in stateNodes) n.id: n.size},
     Set.of(_selection),
     _layoutRequested,
     _centerAfterLayout,
@@ -828,11 +812,11 @@ abstract class BaseGraphController<E> extends ChangeNotifier
   void _restore(DiagramRevision<E> revision) {
     _install(revision.items, revision.graph);
     for (final n in stateNodes) {
-      n.requestedSize = revision.requestedSizes[idProvider(n.data)];
-      n.size = revision.sizes[idProvider(n.data)]!;
-      n.position = revision.positions[idProvider(n.data)]!;
+      n.requestedSize = revision.requestedSizes[n.id];
+      n.size = revision.sizes[n.id]!;
+      n.position = revision.positions[n.id]!;
       n.renderPosition = n.position;
-      n.hideNodes = revision.collapsed.contains(idProvider(n.data));
+      n.isCollapsed = revision.collapsed.contains(n.id);
     }
     _selection
       ..clear()

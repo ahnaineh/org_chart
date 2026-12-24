@@ -208,6 +208,7 @@ class DiagramController<E> extends BaseGraphController<E>
       for (final item in _scene!.items)
         if (!graph.nodeIds.contains(idProvider(item)))
           idProvider(item): Node(
+            id: idProvider(item),
             data: item,
             position:
                 previous[idProvider(item)]?.position ??
@@ -219,14 +220,10 @@ class DiagramController<E> extends BaseGraphController<E>
             requestedSize: previous[idProvider(item)]?.requestedSize,
           ),
     };
-    final order = {
-      for (var i = 0; i < nodes.length; i++) idProvider(nodes[i].data): i,
-    };
+    final order = {for (var i = 0; i < nodes.length; i++) nodes[i].id: i};
     List<Node<E>> indexed(Iterable<String> ids) => List.unmodifiable(
-      ids.toSet().map((id) => nodeById(id)!).toList()..sort(
-        (a, b) =>
-            order[idProvider(a.data)]!.compareTo(order[idProvider(b.data)]!),
-      ),
+      ids.toSet().map((id) => nodeById(id)!).toList()
+        ..sort((a, b) => order[a.id]!.compareTo(order[b.id]!)),
     );
     _children = {
       for (final id in graph.nodeIds)
@@ -269,11 +266,9 @@ class DiagramController<E> extends BaseGraphController<E>
 
   /// Breadth-first display depth; rootless components use a stable seed.
   @override
-  int getLevel(Node<E> node) => _levels[idProvider(node.data)] ?? 1;
-  List<Node<E>> childrenOf(Node<E> node) =>
-      _children[idProvider(node.data)] ?? const [];
-  List<Node<E>> parentsOf(Node<E> node) =>
-      _parents[idProvider(node.data)] ?? const [];
+  int getLevel(Node<E> node) => _levels[node.id] ?? 1;
+  List<Node<E>> childrenOf(Node<E> node) => _children[node.id] ?? const [];
+  List<Node<E>> parentsOf(Node<E> node) => _parents[node.id] ?? const [];
   bool isReachable(String source, String target) {
     final visited = <String>{source};
     final queue = <String>[source];

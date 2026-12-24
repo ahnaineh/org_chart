@@ -82,8 +82,8 @@ void main() {
       final edge = EdgeInfo<String>(
         id: 'edge',
         type: type,
-        source: Node(data: 'a'),
-        target: Node(data: 'b'),
+        source: Node(id: 'a', data: 'a'),
+        target: Node(id: 'b', data: 'b'),
         orientation: GraphOrientation.leftToRight,
         points: const [Offset(40, 60), Offset(240, 60), Offset(240, 160)],
         baseStyle: const EdgeStyle(),

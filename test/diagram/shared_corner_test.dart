@@ -20,8 +20,8 @@ void main() {
       final edge = EdgeInfo<String>(
         id: 'child',
         type: EdgeType.genogramParentChild,
-        source: Node(data: 'a'),
-        target: Node(data: 'b'),
+        source: Node(id: 'a', data: 'a'),
+        target: Node(id: 'b', data: 'b'),
         orientation: GraphOrientation.leftToRight,
         points: const [
           Offset(20, 20),

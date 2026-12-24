@@ -48,17 +48,19 @@ void main() {
   test('collision handling respects negative scene coordinates', () {
     final nodes = [
       Node(
+        id: 'a',
         data: 'a',
         position: const Offset(-500, -300),
         size: const Size(80, 40),
       ),
       Node(
+        id: 'b',
         data: 'b',
         position: const Offset(-480, -295),
         size: const Size(80, 40),
       ),
     ];
-    CollisionAvoidance.resolveGlobal(nodes: nodes, idProvider: (s) => s);
+    CollisionAvoidance.resolveGlobal(nodes: nodes);
     final a = nodes[0].position & nodes[0].size;
     final b = nodes[1].position & nodes[1].size;
     expect(a.overlaps(b), isFalse);

@@ -3,8 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dgramz/dgramz.dart';
 
 void main() {
-  final source = Node(data: 'source', size: const Size(20, 20));
-  final target = Node(data: 'target', size: const Size(20, 20));
+  final source = Node(id: 'source', data: 'source', size: const Size(20, 20));
+  final target = Node(id: 'target', data: 'target', size: const Size(20, 20));
   EdgeInfo<String> edge(List<Offset> points, {bool hidden = false}) => EdgeInfo(
     id: 'edge',
     type: EdgeType.diagram,

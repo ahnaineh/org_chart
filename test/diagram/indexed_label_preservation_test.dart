@@ -7,7 +7,7 @@ import 'package:dgramz/dgramz.dart';
 import 'package:dgramz/src/labels/edge_label_state.dart';
 
 void main() {
-  final node = Node(data: 'n');
+  final node = Node(id: 'n', data: 'n');
   EdgeInfo<String> edge(int i) => EdgeInfo(
     id: '$i',
     source: node,

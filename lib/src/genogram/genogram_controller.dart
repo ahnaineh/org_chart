@@ -83,7 +83,7 @@ class GenogramController<E> extends BaseGraphController<E> {
     _spouses = {for (final id in graph.nodeIds) id: []};
     final pairs = <(String, String)>{};
     for (final n in nodes) {
-      final id = idProvider(n.data);
+      final id = n.id;
       for (final other in spousesProvider(n.data) ?? <String>[]) {
         if (!graph.incoming.containsKey(other) || other == id) continue;
         final pair = id.compareTo(other) < 0 ? (id, other) : (other, id);
@@ -101,19 +101,17 @@ class GenogramController<E> extends BaseGraphController<E> {
   }
 
   @override
-  int getLevel(Node<E> node) => _levels[idProvider(node.data)] ?? 1;
+  int getLevel(Node<E> node) => _levels[node.id] ?? 1;
   bool isMale(E data) => genderProvider(data) == 0;
   bool isFemale(E data) => genderProvider(data) == 1;
-  List<Node<E>> getParents(Node<E> node) => graph
-      .incoming[idProvider(node.data)]!
-      .map((e) => nodeById(e.source)!)
-      .toList();
+  List<Node<E>> getParents(Node<E> node) =>
+      graph.incoming[node.id]!.map((e) => nodeById(e.source)!).toList();
   List<Node<E>> getChildren(List<Node<E>> parents) {
     final ids = {
       for (final n in parents)
-        for (final e in graph.outgoing[idProvider(n.data)]!) e.target,
+        for (final e in graph.outgoing[n.id]!) e.target,
     };
-    return nodes.where((n) => ids.contains(idProvider(n.data))).toList();
+    return nodes.where((n) => ids.contains(n.id)).toList();
   }
 
   List<Node<E>> getSpouseList(E data) =>

@@ -206,7 +206,7 @@ class RenderGraphLayout<E> extends RenderBox
           if (controller.sizeChangeAction ==
               SizeChangeAction.collisionAvoidance) {
             sizeChangeCollisionRequested = true;
-            _sizeChangedIds.add(controller.idProvider(node.data));
+            _sizeChangedIds.add(node.id);
           }
         }
       }
@@ -255,7 +255,6 @@ class RenderGraphLayout<E> extends RenderBox
             : <String>{};
         collisionPerformed = CollisionAvoidance.resolveGlobal(
           nodes: controller.visibleNodes,
-          idProvider: controller.idProvider,
           pinnedIds: pinnedIds,
           affectedIds: _sizeChangedIds,
           settings: controller.collisionSettings,
@@ -321,8 +320,8 @@ class RenderGraphLayout<E> extends RenderBox
   Rect _calculateContentBounds() {
     var bounds = _paintBounds?.expandToInclude(Rect.zero) ?? Rect.zero;
     for (final node in controller.visibleNodes) {
-      bounds = bounds.expandToInclude(node.position & node.size);
-      bounds = bounds.expandToInclude(node.renderPosition & node.size);
+      bounds = bounds.expandToInclude(node.bounds);
+      bounds = bounds.expandToInclude(node.renderBounds);
     }
     for (final group in controller.lastLayout?.groupBounds.values ?? <Rect>[]) {
       bounds = bounds.expandToInclude(group);
@@ -338,7 +337,7 @@ class RenderGraphLayout<E> extends RenderBox
   Offset _paintOffset(Node<E> node) => SceneCoordinates(
     controller.contentBounds,
     _textDirection,
-  ).rectToCanvas(node.renderPosition & node.size).topLeft;
+  ).rectToCanvas(node.renderBounds).topLeft;
 
   void _syncParentOffsets() {
     RenderBox? child = firstChild;
@@ -358,7 +357,7 @@ class RenderGraphLayout<E> extends RenderBox
 
     final positionsChanged = controller.visibleNodes.any(
       (node) =>
-          controller.idProvider(node.data) != controller.draggedNodeId &&
+          node.id != controller.draggedNodeId &&
           node.renderPosition != node.position,
     );
 
@@ -404,7 +403,7 @@ class RenderGraphLayout<E> extends RenderBox
         ? 0
         : _curve.transform(_animationController.value);
     for (final node in controller.visibleNodes) {
-      if (controller.idProvider(node.data) == controller.draggedNodeId) {
+      if (node.id == controller.draggedNodeId) {
         node.renderPosition = node.position;
       } else if (_isAnimating) {
         final start = _startPositions[node] ?? node.renderPosition;

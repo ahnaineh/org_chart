@@ -17,7 +17,6 @@ List<EdgeInfo<E>> routeRelationshipBranches<E>({
   required Map<String, Rect> rectangles,
   required BranchRouter branchRouter,
   required EdgeRouter router,
-  required String Function(E) idProvider,
   List<Rect> routingObstacles = const [],
   Map<String, Rect> labelObstacles = const {},
   Map<String, String> labelOwners = const {},
@@ -32,7 +31,6 @@ List<EdgeInfo<E>> routeRelationshipBranches<E>({
     rectangles: rectangles,
     branchRouter: branchRouter,
     router: router,
-    idProvider: idProvider,
     routingObstacles: routingObstacles,
     labelObstacles: labelObstacles,
     labelOwners: labelOwners,
@@ -52,7 +50,6 @@ Iterable<RoutingStep<dynamic>> relationshipBranchSteps<E>({
   required Map<String, Rect> rectangles,
   required BranchRouter branchRouter,
   required EdgeRouter router,
-  required String Function(E) idProvider,
   List<Rect> routingObstacles = const [],
   Map<String, Rect> labelObstacles = const {},
   Map<String, String> labelOwners = const {},
@@ -80,22 +77,17 @@ Iterable<RoutingStep<dynamic>> relationshipBranchSteps<E>({
     final first = edges.first;
     final members = {for (final edge in edges) edge.id};
     final origin = first.points.first;
-    Rect parentBounds = rectangles[idProvider(first.source.data)]!;
+    Rect parentBounds = rectangles[first.source.id]!;
     for (final member in first.sourceJunction?.members ?? <String>[]) {
       final rect = rectangles[member];
       if (rect != null) parentBounds = parentBounds.expandToInclude(rect);
     }
     final request = BranchRequest(
-      source: idProvider(first.source.data),
-      targetIds: {
-        for (final edge in edges) edge.id: idProvider(edge.target.data),
-      },
+      source: first.source.id,
+      targetIds: {for (final edge in edges) edge.id: edge.target.id},
       origin: origin,
       parentBounds: parentBounds,
-      targets: {
-        for (final edge in edges)
-          edge.id: rectangles[idProvider(edge.target.data)]!,
-      },
+      targets: {for (final edge in edges) edge.id: rectangles[edge.target.id]!},
       targetPorts: {for (final edge in edges) edge.id: edge.points.last},
       obstacles: labelObstacles.isEmpty
           ? commonObstacles

@@ -49,21 +49,25 @@ void compare(List<EdgeInfo<String>> a, List<EdgeInfo<String>> b) {
 void main() {
   final nodes = {
     'a': Node(
+      id: 'a',
       data: 'a',
       renderPosition: const Offset(-150, -120),
       size: const Size(80, 60),
     ),
     'b': Node(
+      id: 'b',
       data: 'b',
       renderPosition: const Offset(-150, 60),
       size: const Size(80, 60),
     ),
     'c': Node(
+      id: 'c',
       data: 'c',
       renderPosition: const Offset(200, -100),
       size: const Size(80, 60),
     ),
     'd': Node(
+      id: 'd',
       data: 'd',
       renderPosition: const Offset(200, 100),
       size: const Size(80, 60),
@@ -102,7 +106,6 @@ void main() {
         relationships: family,
         nodes: nodes,
         orientation: GraphOrientation.leftToRight,
-        idProvider: (s) => s,
         session: session,
       );
       compare(
@@ -111,7 +114,6 @@ void main() {
           relationships: family,
           nodes: nodes,
           orientation: GraphOrientation.leftToRight,
-          idProvider: (s) => s,
         ),
       );
       expect(session.remoteOperations, 1);
@@ -129,7 +131,6 @@ void main() {
         ],
         nodes: nodes,
         orientation: GraphOrientation.leftToRight,
-        idProvider: (s) => s,
         session: session,
       );
       expect(result.single.points, isNotEmpty);
@@ -145,7 +146,6 @@ void main() {
         relationships: family,
         nodes: nodes,
         orientation: GraphOrientation.leftToRight,
-        idProvider: (s) => s,
         session: session,
       ),
       throwsA(isA<GeometryCancelled>()),
@@ -281,7 +281,7 @@ void main() {
   test(
     'async label pass awaits rerouting and preserves measured placement',
     () async {
-      final node = Node(data: 'a', size: const Size(20, 20));
+      final node = Node(id: 'a', data: 'a', size: const Size(20, 20));
       EdgeInfo<String> edge(String id, List<Offset> points) => EdgeInfo(
         id: id,
         baseStyle: const EdgeStyle(),
@@ -328,7 +328,7 @@ void main() {
   test(
     'cancellation interrupts a crowded label search before rerouting',
     () async {
-      final node = Node(data: 'a', size: const Size(20, 20));
+      final node = Node(id: 'a', data: 'a', size: const Size(20, 20));
       var checkpoints = 0, reroutes = 0;
       final operation = LabelRoutingOptimizer.solveAsync<String>(
         initial: [

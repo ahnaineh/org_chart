@@ -5,7 +5,7 @@ import 'package:dgramz/src/labels/edge_label_state.dart';
 
 void main() {
   test('canvas origin changes preserve labels with current safety checks', () {
-    final node = Node(data: 'n', size: const Size(20, 20));
+    final node = Node(id: 'n', data: 'n', size: const Size(20, 20));
     EdgeInfo<String> edge(Offset shift) => EdgeInfo(
       id: 'e',
       type: EdgeType.diagram,
@@ -56,7 +56,7 @@ void main() {
   });
 
   test('cached labels are validated against painted foreign strokes', () {
-    final node = Node(data: 'node', size: const Size(20, 20));
+    final node = Node(id: 'node', data: 'node', size: const Size(20, 20));
     EdgeInfo<String> edge(String id, List<Offset> points) => EdgeInfo(
       id: id,
       baseStyle: const EdgeStyle(),

@@ -125,6 +125,7 @@ void main() {
       final nodes = {
         for (final id in ids)
           id: Node<String>(
+            id: id,
             data: id,
             size: sizes[id]!,
             position: placed.positions[id]!,
@@ -148,7 +149,6 @@ void main() {
           relationships: description,
           nodes: nodes,
           orientation: GraphOrientation.topToBottom,
-          idProvider: (s) => s,
         );
         final ports = <(String, Offset)>{};
         for (final edge in edges) {

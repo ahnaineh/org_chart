@@ -51,6 +51,7 @@ void main() {
         final nodes = <String, Node<_Node>>{
           for (final id in graph.nodeIds)
             id: Node<_Node>(
+              id: id,
               data: _Node(id),
               position: lres.positions[id]!,
               renderPosition: lres.positions[id]!,
@@ -80,7 +81,6 @@ void main() {
           relationships: rels,
           nodes: nodes,
           orientation: orientation,
-          idProvider: (n) => n.id,
           canvasSize: lres.bounds.size,
         );
         var routeNodeHits = 0, avoidedFalse = 0;
@@ -104,7 +104,6 @@ void main() {
               relationships: rels,
               nodes: nodes,
               orientation: orientation,
-              idProvider: (n) => n.id,
               canvasSize: lres.bounds.size,
               labelObstacles: obs,
             ),

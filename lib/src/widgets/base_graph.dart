@@ -373,8 +373,8 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
             widget.onConnectionRejected?.call(problem),
         hitTestNode: (point) {
           for (final node in editingController.visibleNodes.reversed) {
-            if ((node.renderPosition & node.size).contains(point)) {
-              return editingController.idProvider(node.data);
+            if ((node.renderBounds).contains(point)) {
+              return node.id;
             }
           }
           return null;
@@ -382,7 +382,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
         nodeIds: () => editingController.visibleIds,
         nodeBounds: (id) {
           final node = editingController.nodeById(id)!;
-          return node.renderPosition & node.size;
+          return node.renderBounds;
         },
         onDrop: (id) {
           final node = editingController.nodeById(id)!;
@@ -488,8 +488,8 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
     }
     _departingEdges.removeWhere(
       (id, entry) =>
-          next.contains(controller.idProvider(entry.$1.source.data)) &&
-          next.contains(controller.idProvider(entry.$1.target.data)),
+          next.contains(entry.$1.source.id) &&
+          next.contains(entry.$1.target.id),
     );
     if (widget.duration != Duration.zero) {
       final progress = Curves.easeInOut.transform(_visibilityAnimation.value);
@@ -508,18 +508,18 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
         if (node == null) continue;
         final ancestor = _visibleAncestor(id, next);
         final copy = Node<E>(
+          id: node.id,
           data: node.data,
           size: node.size,
           position: node.position,
           renderPosition: node.renderPosition,
           requestedSize: node.requestedSize,
-          hideNodes: node.hideNodes,
+          isCollapsed: node.isCollapsed,
         );
         _departingNodes[id] = (copy, node.renderPosition, ancestor);
       }
       for (final edge in oldEdges) {
-        final source = controller.idProvider(edge.source.data),
-            target = controller.idProvider(edge.target.data);
+        final source = edge.source.id, target = edge.target.id;
         if (leaving.contains(source) || leaving.contains(target)) {
           _departingEdges[edge.id] = (
             edge,
@@ -540,12 +540,8 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
     final t = Curves.easeInOut.transform(_visibilityAnimation.value);
     return [
       for (final entry in _departingEdges.values)
-        if (!controller.visibleIds.contains(
-              controller.idProvider(entry.$1.target.data),
-            ) ||
-            !controller.visibleIds.contains(
-              controller.idProvider(entry.$1.source.data),
-            ))
+        if (!controller.visibleIds.contains(entry.$1.target.id) ||
+            !controller.visibleIds.contains(entry.$1.source.id))
           entry.$1.copyWith(
             points: entry.$1.points.map((point) {
               final node = controller.nodeById(entry.$2 ?? '');
@@ -612,7 +608,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
                                   item: node.data,
                                   level: 0,
                                   hideNodes: ({hide, center = true}) {},
-                                  nodesHidden: node.hideNodes,
+                                  nodesHidden: node.isCollapsed,
                                   isBeingDragged: false,
                                   isOverlapped: false,
                                 ),
@@ -820,7 +816,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
   Map<String, EdgeLabelPlacement> _labelPlacements = {};
   List<Rect> _paintNodeBounds = [];
   List<Rect> _nodeBounds(Size size) => controller.visibleNodes
-      .map((n) => sceneCoordinates.rectToCanvas(n.renderPosition & n.size))
+      .map((n) => sceneCoordinates.rectToCanvas(n.renderBounds))
       .toList();
   void _onLabelMeasured(String id, Size size) {
     if (!mounted || _labelSizes[id] == size) return;
@@ -1036,8 +1032,8 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
         final retained = _lastEdgeGeometry
             .where(
               (edge) =>
-                  visible.contains(controller.idProvider(edge.source.data)) &&
-                  visible.contains(controller.idProvider(edge.target.data)),
+                  visible.contains(edge.source.id) &&
+                  visible.contains(edge.target.id),
             )
             .toList();
         _strokePlan = EdgeStrokePlan<E>.build(
@@ -1348,11 +1344,11 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
     final nodes = renderedNodes;
     // Preserve stable order except for the dragged node, which paints last.
     final ordered = [
-      ...nodes.where((n) => controller.idProvider(n.data) != draggedID),
-      ...nodes.where((n) => controller.idProvider(n.data) == draggedID),
+      ...nodes.where((n) => n.id != draggedID),
+      ...nodes.where((n) => n.id == draggedID),
     ];
     return ordered.map((node) {
-      final id = controller.idProvider(node.data);
+      final id = node.id;
       return GraphNode<E>(
         key: ValueKey(id),
         node: node,
@@ -1403,15 +1399,14 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
                         NodeBuilderDetails<E>(
                           item: node.data,
                           level: controller.getLevel(node),
-                          nodesHidden: node.hideNodes,
+                          nodesHidden: node.isCollapsed,
                           isSelected: controller.selection.contains(id),
                           hideNodes: ({hide, center = true}) =>
                               toggleHideNodes(node, hide, center),
                           isBeingDragged: id == draggedID,
                           isOverlapped:
                               overlapping.isNotEmpty &&
-                              controller.idProvider(overlapping.first.data) ==
-                                  id,
+                              overlapping.first.id == id,
                         ),
                       ),
                       if (widget.isResizable &&
@@ -1470,14 +1465,10 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
   }
 
   void toggleHideNodes(Node<E> node, bool? hide, bool center) {
-    final newValue = hide ?? !node.hideNodes;
-    if (newValue == node.hideNodes) return;
+    final newValue = hide ?? !node.isCollapsed;
+    if (newValue == node.isCollapsed) return;
 
-    widget.controller.setCollapsed(
-      widget.controller.idProvider(node.data),
-      newValue,
-      center: center,
-    );
+    widget.controller.setCollapsed(node.id, newValue, center: center);
   }
 
   Future<void> showNodeMenu(BuildContext context, Node<E> node) async {

@@ -12,16 +12,19 @@ void main() {
     addTearDown(controller.dispose);
     final nodes = {
       'root': Node(
+        id: 'root',
         data: 'root',
         renderPosition: const Offset(0, 100),
         size: const Size(100, 100),
       ),
       'z-upper': Node(
+        id: 'z-upper',
         data: 'z-upper',
         renderPosition: const Offset(300, 0),
         size: const Size(100, 100),
       ),
       'a-lower': Node(
+        id: 'a-lower',
         data: 'a-lower',
         renderPosition: const Offset(300, 200),
         size: const Size(100, 100),
@@ -40,7 +43,6 @@ void main() {
           ).describe(context),
           nodes: nodes,
           orientation: GraphOrientation.leftToRight,
-          idProvider: (s) => s,
         );
     final split = geometry(false, true);
     final upper = split.singleWhere((e) => e.target.data == 'z-upper');

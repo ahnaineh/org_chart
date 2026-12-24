@@ -49,7 +49,6 @@ class RelationshipLayout {
     required List<DiagramRelationship> relationships,
     required Map<String, Node<E>> nodes,
     required GraphOrientation orientation,
-    required String Function(E) idProvider,
     Size canvasSize = Size.zero,
     TextDirection textDirection = TextDirection.ltr,
     List<DiagramPort> Function(E)? ports,
@@ -65,7 +64,6 @@ class RelationshipLayout {
       relationships: relationships,
       nodes: nodes,
       orientation: orientation,
-      idProvider: idProvider,
       canvasSize: canvasSize,
       textDirection: textDirection,
       ports: ports,
@@ -87,7 +85,6 @@ class RelationshipLayout {
     required List<DiagramRelationship> relationships,
     required Map<String, Node<E>> nodes,
     required GraphOrientation orientation,
-    required String Function(E) idProvider,
     Size canvasSize = Size.zero,
     TextDirection textDirection = TextDirection.ltr,
     List<DiagramPort> Function(E)? ports,
@@ -104,7 +101,6 @@ class RelationshipLayout {
       relationships: relationships,
       nodes: nodes,
       orientation: orientation,
-      idProvider: idProvider,
       canvasSize: canvasSize,
       textDirection: textDirection,
       ports: ports,
@@ -125,7 +121,6 @@ class RelationshipLayout {
     required List<DiagramRelationship> relationships,
     required Map<String, Node<E>> nodes,
     required GraphOrientation orientation,
-    required String Function(E) idProvider,
     Size canvasSize = Size.zero,
     TextDirection textDirection = TextDirection.ltr,
     List<DiagramPort> Function(E)? ports,
@@ -148,8 +143,7 @@ class RelationshipLayout {
       specs[spec.id] = spec;
     }
     final rectangles = {
-      for (final e in nodes.entries)
-        e.key: e.value.renderPosition & e.value.size,
+      for (final e in nodes.entries) e.key: e.value.renderBounds,
     };
     final commonObstacles = List<Rect>.unmodifiable([
       ...rectangles.values,
@@ -402,8 +396,7 @@ class RelationshipLayout {
           final group = bundles.putIfAbsent(spec.bundleId!, () => []);
           if (group.isNotEmpty &&
               (group.first.points.first != edge.points.first ||
-                  (group.first.sourceJunction?.id ??
-                          idProvider(group.first.source.data)) !=
+                  (group.first.sourceJunction?.id ?? group.first.source.id) !=
                       (edge.sourceJunction?.id ?? sourceId))) {
             throw ArgumentError(
               'Bundle members must share an attachment: ${spec.bundleId}',
@@ -504,7 +497,6 @@ class RelationshipLayout {
         rectangles: rectangles,
         branchRouter: branchRouter,
         router: router,
-        idProvider: idProvider,
         occupiedRoutes: occupied,
         complete: (value) => branchEdges = value,
       );

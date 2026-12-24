@@ -17,11 +17,8 @@ class FamilyGeometryFixture<E> {
             collapsedIds: controller.collapsedIds,
           ),
         ),
-    nodes: {
-      for (final n in controller.visibleNodes) controller.idProvider(n.data): n,
-    },
+    nodes: {for (final n in controller.visibleNodes) n.id: n},
     orientation: controller.orientation,
-    idProvider: controller.idProvider,
     canvasSize: size,
   );
 }
