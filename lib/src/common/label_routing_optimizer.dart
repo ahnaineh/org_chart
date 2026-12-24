@@ -11,7 +11,16 @@ import '../diagram/scene/scene_index.dart';
 class LabelRoutingOptions {
   final int maxPasses;
   final double padding;
-  const LabelRoutingOptions({this.maxPasses = 3, this.padding = 4});
+
+  /// Allow additional routing passes to avoid measured edge labels. Disabling
+  /// this retains label placement and node-safety repair, and reports unresolved
+  /// label conflicts rather than silently treating them as solved.
+  final bool routeAroundLabels;
+  const LabelRoutingOptions({
+    this.maxPasses = 3,
+    this.padding = 4,
+    this.routeAroundLabels = true,
+  });
 }
 
 class LabelRoutingResult<E> {
@@ -239,12 +248,16 @@ class LabelRoutingOptimizer {
     var best = evaluate(initial, 0, initialPlacement.result);
     for (
       var pass = 1;
-      pass <= options.maxPasses && best.remainingConflicts > 0;
+      pass <= options.maxPasses &&
+          (options.routeAroundLabels
+              ? best.remainingConflicts > 0
+              : best.routeConflicts > 0);
       pass++
     ) {
       final step = _LabelRoutingStep<E>({
-        for (final e in best.labels.entries)
-          e.key: e.value.bounds.inflate(options.padding),
+        if (options.routeAroundLabels)
+          for (final e in best.labels.entries)
+            e.key: e.value.bounds.inflate(options.padding),
       });
       yield step;
       final nextPlacement = placement(step.result);

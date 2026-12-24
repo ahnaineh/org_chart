@@ -81,8 +81,11 @@ Native execution uses a cancellable isolate; browser execution uses the packaged
 scheduler terminates superseded jobs. Custom future executors can only discard
 stale results. `LayoutRegistry` recursively serializes built-in and registered
 algorithms; custom browser algorithms must register matching codecs in both the
-host and a custom worker entrypoint. Worker jobs terminate on completion/error,
-and browser jobs time out after 30 seconds. There is no silent UI-thread fallback.
+host and a custom worker entrypoint. Successful packaged browser workers are
+reused exclusively between operations, with at most two idle workers retained for
+30 seconds. Cancellation, errors and timeouts terminate workers; custom worker
+URLs keep per-job lifetimes. Native jobs terminate on completion. Browser jobs
+time out after 30 seconds. There is no silent UI-thread fallback.
 Run `dart tool/build_worker.dart` after algorithm changes. Attached-surface
 arrangement also awaits built-in ordinary and family-branch routing, including
 routing passes requested by measured-label optimization. Synchronous and async
@@ -97,6 +100,25 @@ Asynchronous label placement cooperatively yields inside candidate searches, reu
 scene indexes, and lazily enumerates nearby positions. Accepted routing snapshots
 seed background edits; rejected passes remain isolated. Native layout requests, like browser requests, omit
 application payloads and copy measured sizes into plain geometry values.
+
+
+### Integrated arrangement results
+
+`Diagram.arrangementBackend` selects an optional joint engine for initial display
+and explicit arrangement. The surface supplies an `ArrangementRequest` with
+measured label sizes, relationship semantics, ports and layout input; the backend
+returns a cancellable job. `LayoutResult.geometry` carries independent routes and
+measured label rectangles with the placement. The surface validates and retains a compatible
+result instead of replacing its routes with a second engine. Worker transport and
+reflection preserve that geometry; changed measurements or scene state invalidate
+it. Shared strokes, rounding, crossing decoration, animation and picking still
+use the common renderer. Later document edits resume incremental routing.
+
+The initial contract does not represent family route attachments, shared parent
+stems or compound boundary relationships. Backends must reject combinations they
+cannot preserve. Dgramz's runtime algorithms are implemented in Dart. External
+engines such as ELK are research and benchmark references only, not shipped
+backends, dependencies, or gallery options.
 
 
 ## Routing and presentation

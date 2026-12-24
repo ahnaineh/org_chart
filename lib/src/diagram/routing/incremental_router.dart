@@ -32,11 +32,99 @@ class IncrementalRouter extends EdgeRouter {
       ..addAll(snapshot._routes);
   }
 
+  /// Seeds a new checkpoint from externally computed, accepted scene routes.
+  ///
+  /// Requests must use the same coordinate space and port allocation as the
+  /// subsequent [routeAll] call. Routes with different attachment points,
+  /// missing waypoints, non-finite coordinates, or node collisions are rejected.
+  /// The delegate must expose its endpoint policy through [resolveEndpoints].
+  /// Clearance is a preference, as in the delegate; physical obstacles are hard.
+  /// Returns the adopted IDs. Rejected routes are computed on the next request.
+  Set<String> adopt(
+    Map<String, EdgeRouteRequest> requests,
+    Map<String, EdgeRoute> routes,
+  ) {
+    final accepted = <String, EdgeRoute>{};
+    for (final entry in requests.entries) {
+      final request = entry.value, route = routes[entry.key];
+      if (route == null || !route.avoidedObstacles || route.points.length < 2) {
+        continue;
+      }
+      final endpoints = delegate.resolveEndpoints(request);
+      if (endpoints == null ||
+          route.points.first != endpoints.$1 ||
+          route.points.last != endpoints.$2) {
+        continue;
+      }
+      final obstacles = [request.source, request.target, ...request.obstacles];
+      if (obstacles.any((r) => !r.isFinite) ||
+          !pathAvoidsRectangles(route.points, obstacles) ||
+          !_followsWaypoints(route.points, request.waypoints)) {
+        continue;
+      }
+      if (delegate is OrthogonalEdgeRouter && !_isOrthogonal(route.points)) {
+        continue;
+      }
+      if (request.selfLoop &&
+          route.points.every((p) => p == route.points.first)) {
+        continue;
+      }
+      accepted[entry.key] = route;
+    }
+    _generation++;
+    _cache.clear();
+    _accept({for (final id in accepted.keys) id: requests[id]!}, {}, accepted);
+    return Set.unmodifiable(accepted.keys);
+  }
+
+  bool _isOrthogonal(List<Offset> points) {
+    for (var i = 1; i < points.length; i++) {
+      if (points[i - 1].dx != points[i].dx &&
+          points[i - 1].dy != points[i].dy) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool _followsWaypoints(List<Offset> points, List<Offset> waypoints) {
+    var segment = 1, previousFraction = 0.0;
+    for (final waypoint in waypoints) {
+      if (!waypoint.isFinite) return false;
+      var found = false;
+      for (; segment < points.length; segment++, previousFraction = 0) {
+        final a = points[segment - 1], delta = points[segment] - a;
+        final relative = waypoint - a;
+        if (delta == Offset.zero) {
+          if (waypoint == a) {
+            found = true;
+            break;
+          }
+          continue;
+        }
+        if (relative.dx * delta.dy != relative.dy * delta.dx) continue;
+        final fraction = delta.dx != 0
+            ? relative.dx / delta.dx
+            : relative.dy / delta.dy;
+        if (fraction >= previousFraction && fraction <= 1) {
+          previousFraction = fraction;
+          found = true;
+          break;
+        }
+      }
+      if (!found) return false;
+    }
+    return true;
+  }
+
   void retain(Set<String> ids) {
     _generation++;
     _cache.removeWhere((id, _) => !ids.contains(id));
   }
 
+  @override
+  (Offset, Offset)? resolveEndpoints(EdgeRouteRequest request) =>
+      delegate.resolveEndpoints(request);
   @override
   EdgeRoute route(EdgeRouteRequest request) => delegate.route(request);
   List<Object?> _signature(EdgeRouteRequest r) => [

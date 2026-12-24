@@ -6,6 +6,7 @@ import 'package:dgramz/src/common/measure_size.dart';
 
 class EdgeLabelLayer<E> extends StatefulWidget {
   final List<EdgeInfo<E>> edges;
+  final Set<String> excludedIds;
   final Widget? Function(EdgeInfo<E> edge) labelBuilder;
   final EdgeLabelConfig config;
   final Size graphSize;
@@ -19,6 +20,7 @@ class EdgeLabelLayer<E> extends StatefulWidget {
   const EdgeLabelLayer({
     super.key,
     required this.edges,
+    this.excludedIds = const {},
     required this.labelBuilder,
     required this.config,
     required this.graphSize,
@@ -31,10 +33,18 @@ class EdgeLabelLayer<E> extends StatefulWidget {
   });
 
   @override
-  State<EdgeLabelLayer<E>> createState() => _EdgeLabelLayerState<E>();
+  EdgeLabelLayerState<E> createState() => EdgeLabelLayerState<E>();
 }
 
-class _EdgeLabelLayerState<E> extends State<EdgeLabelLayer<E>> {
+class EdgeLabelLayerState<E> extends State<EdgeLabelLayer<E>> {
+  final _measurementKeys = <String, GlobalKey>{};
+
+  /// Natural, unrotated dimensions from the most recently completed layout.
+  Map<String, Size> get mountedLabelSizes => {
+    for (final entry in _measurementKeys.entries)
+      if (entry.value.currentContext?.findRenderObject() case RenderBox box)
+        if (box.attached && box.hasSize) entry.key: box.size,
+  };
   final Map<String, Size> _sizes = {};
 
   @override
@@ -53,6 +63,7 @@ class _EdgeLabelLayerState<E> extends State<EdgeLabelLayer<E>> {
     final List<_LabelPlacement> placements = [];
 
     for (final edge in widget.edges) {
+      if (widget.excludedIds.contains(edge.id)) continue;
       final EdgeStyle style = edge.baseStyle.merge(
         widget.edgeStyleProvider?.call(edge),
       );
@@ -93,6 +104,8 @@ class _EdgeLabelLayerState<E> extends State<EdgeLabelLayer<E>> {
       );
     }
 
+    final mountedIds = placements.map((placement) => placement.id).toSet();
+    _measurementKeys.removeWhere((id, _) => !mountedIds.contains(id));
     if (placements.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -102,6 +115,7 @@ class _EdgeLabelLayerState<E> extends State<EdgeLabelLayer<E>> {
         clipBehavior: Clip.none,
         children: placements.map((placement) {
           Widget child = MeasureSize(
+            key: _measurementKeys.putIfAbsent(placement.id, GlobalKey.new),
             onChange: (size) => _updateSize(placement.id, size),
             child: placement.child,
           );

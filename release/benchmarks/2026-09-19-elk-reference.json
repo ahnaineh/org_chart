@@ -1,0 +1,641 @@
+{
+  "scope": "Reference experiment, not production qualification. Same graphs, measured label and node dimensions, and requested fixed port positions. ELK Node/V8 timings cannot establish a controlled speedup over Flutter test-VM Dgramz. No workers, browser, rendering, animation, groups, genograms, loops or cyclic fixtures tested.",
+  "defaultPlacement": {
+    "version": "0.12.0",
+    "nodeVersion": "v24.18.0",
+    "initializationMs": 175.098296,
+    "options": {
+      "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN",
+      "elk.edgeRouting": "ORTHOGONAL",
+      "elk.randomSeed": "1",
+      "elk.spacing.nodeNode": "35",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "90",
+      "elk.spacing.edgeNode": "16",
+      "elk.layered.spacing.edgeNodeBetweenLayers": "16",
+      "elk.spacing.edgeEdge": "12",
+      "elk.layered.spacing.edgeEdgeBetweenLayers": "12",
+      "elk.spacing.edgeLabel": "6",
+      "elk.spacing.labelLabel": "6"
+    },
+    "scope": "Node/V8 ELK versus separate Flutter test-VM baseline. Same measured dimensions and fixed relative ports; different layout objectives and runtimes. No UI, browser, worker transport or rendering. 30-node warmups then five samples per scenario.",
+    "records": [
+      {
+        "count": 100,
+        "crossLinks": false,
+        "samples": [
+          {
+            "adapterMs": 0.2764860000000908,
+            "layoutMs": 114.56572299999993,
+            "normalizeMs": 0.23912300000006326,
+            "totalMs": 115.08133200000009
+          },
+          {
+            "adapterMs": 0.35061399999995047,
+            "layoutMs": 103.67645300000004,
+            "normalizeMs": 0.07668100000000777,
+            "totalMs": 104.103748
+          },
+          {
+            "adapterMs": 0.1596079999999347,
+            "layoutMs": 74.59030300000006,
+            "normalizeMs": 0.1535359999999173,
+            "totalMs": 74.90344699999991
+          },
+          {
+            "adapterMs": 0.1433070000000498,
+            "layoutMs": 80.45439999999996,
+            "normalizeMs": 0.24432899999999336,
+            "totalMs": 80.84203600000001
+          },
+          {
+            "adapterMs": 0.17121500000007472,
+            "layoutMs": 79.11976700000002,
+            "normalizeMs": 0.09632999999996628,
+            "totalMs": 79.38731200000007
+          }
+        ],
+        "stableGeometry": true,
+        "elkQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 0,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 0,
+          "crossings": 0,
+          "overlapLength": 0.0,
+          "bends": 132,
+          "routeLength": 60526.5,
+          "width": 10292.0,
+          "height": 1138.0,
+          "area": 11712296.0
+        },
+        "baselineQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 0,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 12,
+          "crossings": 607,
+          "overlapLength": 284244.76499999984,
+          "bends": 364,
+          "routeLength": 121366.00699999997,
+          "width": 8665.0,
+          "height": 820.0,
+          "area": 7105300.0
+        },
+        "baselineAlgorithmMs": 2427.626
+      },
+      {
+        "count": 100,
+        "crossLinks": true,
+        "samples": [
+          {
+            "adapterMs": 0.3141770000000861,
+            "layoutMs": 110.23084200000005,
+            "normalizeMs": 0.3014259999999922,
+            "totalMs": 110.84644500000013
+          },
+          {
+            "adapterMs": 0.11548100000004524,
+            "layoutMs": 108.55316300000004,
+            "normalizeMs": 0.0865360000000237,
+            "totalMs": 108.75518000000011
+          },
+          {
+            "adapterMs": 0.17158000000017637,
+            "layoutMs": 101.227038,
+            "normalizeMs": 0.25697599999989507,
+            "totalMs": 101.65559400000006
+          },
+          {
+            "adapterMs": 0.12200600000005579,
+            "layoutMs": 105.03545099999997,
+            "normalizeMs": 0.16491899999982707,
+            "totalMs": 105.32237599999985
+          },
+          {
+            "adapterMs": 0.1705050000000483,
+            "layoutMs": 104.69023299999981,
+            "normalizeMs": 0.11522600000012062,
+            "totalMs": 104.97596399999998
+          }
+        ],
+        "stableGeometry": true,
+        "elkQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 0,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 0,
+          "crossings": 110,
+          "overlapLength": 0.0,
+          "bends": 256,
+          "routeLength": 241057.66666666677,
+          "width": 12436.0,
+          "height": 1892.0,
+          "area": 23528912.0
+        },
+        "baselineQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 5,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 22,
+          "crossings": 703,
+          "overlapLength": 73192.25200000001,
+          "bends": 392,
+          "routeLength": 130653.83633333333,
+          "width": 8175.0,
+          "height": 934.0,
+          "area": 7635450.0
+        },
+        "baselineAlgorithmMs": 3667.778
+      },
+      {
+        "count": 250,
+        "crossLinks": false,
+        "samples": [
+          {
+            "adapterMs": 0.4157559999998739,
+            "layoutMs": 150.96946400000002,
+            "normalizeMs": 0.20554100000003928,
+            "totalMs": 151.59076099999993
+          },
+          {
+            "adapterMs": 0.21473500000001877,
+            "layoutMs": 132.37252399999988,
+            "normalizeMs": 0.19248100000004342,
+            "totalMs": 132.77973999999995
+          },
+          {
+            "adapterMs": 0.2354640000000927,
+            "layoutMs": 126.98137999999994,
+            "normalizeMs": 0.20533500000010463,
+            "totalMs": 127.42217900000014
+          },
+          {
+            "adapterMs": 0.22446899999999914,
+            "layoutMs": 127.93385899999976,
+            "normalizeMs": 0.29628900000034264,
+            "totalMs": 128.4546170000001
+          },
+          {
+            "adapterMs": 0.4040669999999409,
+            "layoutMs": 147.00114600000006,
+            "normalizeMs": 0.21546800000032817,
+            "totalMs": 147.62068100000033
+          }
+        ],
+        "stableGeometry": true,
+        "elkQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 0,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 0,
+          "crossings": 0,
+          "overlapLength": 0.0,
+          "bends": 332,
+          "routeLength": 187991.0,
+          "width": 27573.0,
+          "height": 1410.0,
+          "area": 38877930.0
+        },
+        "baselineQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 2,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 75,
+          "crossings": 3331,
+          "overlapLength": 2400203.4999999995,
+          "bends": 878,
+          "routeLength": 692853.0060000002,
+          "width": 18660.0,
+          "height": 1014.0,
+          "area": 18921240.0
+        },
+        "baselineAlgorithmMs": 21194.146
+      },
+      {
+        "count": 250,
+        "crossLinks": true,
+        "samples": [
+          {
+            "adapterMs": 0.6983140000002095,
+            "layoutMs": 220.50290899999982,
+            "normalizeMs": 0.24029900000005,
+            "totalMs": 221.44152200000008
+          },
+          {
+            "adapterMs": 0.46042099999976926,
+            "layoutMs": 211.53814899999998,
+            "normalizeMs": 0.2616720000000896,
+            "totalMs": 212.26024199999983
+          },
+          {
+            "adapterMs": 0.35627599999997983,
+            "layoutMs": 205.83438800000022,
+            "normalizeMs": 0.2108259999999973,
+            "totalMs": 206.4014900000002
+          },
+          {
+            "adapterMs": 0.38320599999997285,
+            "layoutMs": 209.51597300000003,
+            "normalizeMs": 0.23844699999972363,
+            "totalMs": 210.13762599999973
+          },
+          {
+            "adapterMs": 0.3864869999997609,
+            "layoutMs": 216.70423200000005,
+            "normalizeMs": 0.22820899999987887,
+            "totalMs": 217.3189279999997
+          }
+        ],
+        "stableGeometry": true,
+        "elkQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 0,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 0,
+          "crossings": 960,
+          "overlapLength": 0.0,
+          "bends": 680,
+          "routeLength": 1834186.4999999967,
+          "width": 36918.0,
+          "height": 3198.0,
+          "area": 118063764.0
+        },
+        "baselineQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 31,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 0,
+          "crossings": 3405,
+          "overlapLength": 3565747.666666665,
+          "bends": 704,
+          "routeLength": 708267.1666666664,
+          "width": 19545.0,
+          "height": 1040.0,
+          "area": 20326800.0
+        },
+        "baselineAlgorithmMs": 10975.09
+      }
+    ]
+  },
+  "alternativePlacement": {
+    "version": "0.12.0",
+    "nodeVersion": "v24.18.0",
+    "initializationMs": 155.572749,
+    "options": {
+      "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN",
+      "elk.edgeRouting": "ORTHOGONAL",
+      "elk.randomSeed": "1",
+      "elk.spacing.nodeNode": "35",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "90",
+      "elk.spacing.edgeNode": "16",
+      "elk.layered.spacing.edgeNodeBetweenLayers": "16",
+      "elk.spacing.edgeEdge": "12",
+      "elk.layered.spacing.edgeEdgeBetweenLayers": "12",
+      "elk.spacing.edgeLabel": "6",
+      "elk.spacing.labelLabel": "6"
+    },
+    "scope": "Node/V8 ELK versus separate Flutter test-VM baseline. Same measured dimensions and fixed relative ports; different layout objectives and runtimes. No UI, browser, worker transport or rendering. 30-node warmups then five samples per scenario.",
+    "records": [
+      {
+        "count": 100,
+        "crossLinks": false,
+        "samples": [
+          {
+            "adapterMs": 0.26294800000005125,
+            "layoutMs": 273.931732,
+            "normalizeMs": 0.21709899999996196,
+            "totalMs": 274.411779
+          },
+          {
+            "adapterMs": 0.15523800000005394,
+            "layoutMs": 185.48021099999994,
+            "normalizeMs": 0.16708100000005288,
+            "totalMs": 185.80253000000005
+          },
+          {
+            "adapterMs": 0.16110500000002048,
+            "layoutMs": 189.92000900000005,
+            "normalizeMs": 0.17207299999995485,
+            "totalMs": 190.25318700000003
+          },
+          {
+            "adapterMs": 0.1640509999999722,
+            "layoutMs": 177.15159300000005,
+            "normalizeMs": 0.12648300000000745,
+            "totalMs": 177.44212700000003
+          },
+          {
+            "adapterMs": 0.17768999999998414,
+            "layoutMs": 166.36528199999998,
+            "normalizeMs": 0.16669600000000173,
+            "totalMs": 166.70966799999997
+          }
+        ],
+        "stableGeometry": true,
+        "elkQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 0,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 0,
+          "crossings": 0,
+          "overlapLength": 0.0,
+          "bends": 174,
+          "routeLength": 45035.5,
+          "width": 10117.0,
+          "height": 1138.0,
+          "area": 11513146.0
+        },
+        "baselineQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 0,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 12,
+          "crossings": 607,
+          "overlapLength": 284244.76499999984,
+          "bends": 364,
+          "routeLength": 121366.00699999997,
+          "width": 8665.0,
+          "height": 820.0,
+          "area": 7105300.0
+        },
+        "baselineAlgorithmMs": 2427.626
+      },
+      {
+        "count": 100,
+        "crossLinks": true,
+        "samples": [
+          {
+            "adapterMs": 0.1966820000000098,
+            "layoutMs": 281.2479129999999,
+            "normalizeMs": 0.19443500000011227,
+            "totalMs": 281.63903000000005
+          },
+          {
+            "adapterMs": 0.13125400000012633,
+            "layoutMs": 267.08484299999986,
+            "normalizeMs": 0.18287099999997736,
+            "totalMs": 267.39896799999997
+          },
+          {
+            "adapterMs": 0.22684399999980087,
+            "layoutMs": 269.01628800000026,
+            "normalizeMs": 0.1521839999995791,
+            "totalMs": 269.39531599999964
+          },
+          {
+            "adapterMs": 0.1532440000000861,
+            "layoutMs": 258.0460699999999,
+            "normalizeMs": 0.16105900000002293,
+            "totalMs": 258.360373
+          },
+          {
+            "adapterMs": 0.16013699999984965,
+            "layoutMs": 239.12567799999988,
+            "normalizeMs": 0.14043500000025233,
+            "totalMs": 239.42624999999998
+          }
+        ],
+        "stableGeometry": true,
+        "elkQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 0,
+          "portErrors": 14,
+          "maxPortError": 0.33333333333393966,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 0,
+          "crossings": 110,
+          "overlapLength": 0.0,
+          "bends": 240,
+          "routeLength": 82357.0,
+          "width": 10058.0,
+          "height": 1410.0,
+          "area": 14181780.0
+        },
+        "baselineQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 5,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 22,
+          "crossings": 703,
+          "overlapLength": 73192.25200000001,
+          "bends": 392,
+          "routeLength": 130653.83633333333,
+          "width": 8175.0,
+          "height": 934.0,
+          "area": 7635450.0
+        },
+        "baselineAlgorithmMs": 3667.778
+      },
+      {
+        "count": 250,
+        "crossLinks": false,
+        "samples": [
+          {
+            "adapterMs": 0.6187220000001616,
+            "layoutMs": 854.7657829999998,
+            "normalizeMs": 0.515135999999984,
+            "totalMs": 855.899641
+          },
+          {
+            "adapterMs": 0.5777800000000752,
+            "layoutMs": 860.0544300000006,
+            "normalizeMs": 0.26929999999993015,
+            "totalMs": 860.9015100000006
+          },
+          {
+            "adapterMs": 0.33104000000003,
+            "layoutMs": 825.2487330000004,
+            "normalizeMs": 0.4860559999997349,
+            "totalMs": 826.0658290000001
+          },
+          {
+            "adapterMs": 0.6063699999995151,
+            "layoutMs": 943.8638800000008,
+            "normalizeMs": 0.2747819999995045,
+            "totalMs": 944.7450319999998
+          },
+          {
+            "adapterMs": 0.3758189999998649,
+            "layoutMs": 805.3710190000002,
+            "normalizeMs": 0.28893199999947683,
+            "totalMs": 806.0357699999995
+          }
+        ],
+        "stableGeometry": true,
+        "elkQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 0,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 0,
+          "crossings": 0,
+          "overlapLength": 0.0,
+          "bends": 356,
+          "routeLength": 133652.0,
+          "width": 27175.0,
+          "height": 1410.0,
+          "area": 38316750.0
+        },
+        "baselineQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 2,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 75,
+          "crossings": 3331,
+          "overlapLength": 2400203.4999999995,
+          "bends": 878,
+          "routeLength": 692853.0060000002,
+          "width": 18660.0,
+          "height": 1014.0,
+          "area": 18921240.0
+        },
+        "baselineAlgorithmMs": 21194.146
+      },
+      {
+        "count": 250,
+        "crossLinks": true,
+        "samples": [
+          {
+            "adapterMs": 0.5861749999994572,
+            "layoutMs": 1312.9461659999997,
+            "normalizeMs": 0.6049050000001444,
+            "totalMs": 1314.1372459999993
+          },
+          {
+            "adapterMs": 0.6579750000000786,
+            "layoutMs": 1403.3922660000007,
+            "normalizeMs": 0.1776849999987462,
+            "totalMs": 1404.2279259999996
+          },
+          {
+            "adapterMs": 0.3422950000003766,
+            "layoutMs": 1409.5198130000008,
+            "normalizeMs": 0.48407899999983783,
+            "totalMs": 1410.346187000001
+          },
+          {
+            "adapterMs": 0.7122249999993073,
+            "layoutMs": 1454.1295900000005,
+            "normalizeMs": 0.17000800000096206,
+            "totalMs": 1455.0118230000007
+          },
+          {
+            "adapterMs": 0.3358360000001994,
+            "layoutMs": 1394.370911,
+            "normalizeMs": 0.4633879999983037,
+            "totalMs": 1395.1701349999985
+          }
+        ],
+        "stableGeometry": true,
+        "elkQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 0,
+          "portErrors": 34,
+          "maxPortError": 0.33333333333393966,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 0,
+          "crossings": 960,
+          "overlapLength": 0.0,
+          "bends": 604,
+          "routeLength": 405056.5,
+          "width": 27074.0,
+          "height": 1868.0,
+          "area": 50574232.0
+        },
+        "baselineQuality": {
+          "nodeOverlaps": 0,
+          "nodeRouteConflicts": 0,
+          "labelNodeConflicts": 0,
+          "labelLabelConflicts": 0,
+          "edgeLabelConflicts": 31,
+          "portErrors": 0,
+          "maxPortError": 0.0,
+          "diagonalSegments": 0,
+          "nonincidentNodeClearanceViolations": 0,
+          "crossings": 3405,
+          "overlapLength": 3565747.666666665,
+          "bends": 704,
+          "routeLength": 708267.1666666664,
+          "width": 19545.0,
+          "height": 1040.0,
+          "area": 20326800.0
+        },
+        "baselineAlgorithmMs": 10975.09
+      }
+    ]
+  }
+}

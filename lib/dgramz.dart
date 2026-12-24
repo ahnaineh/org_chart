@@ -113,3 +113,6 @@ export 'src/diagram/layout_coordination.dart';
 export 'src/diagram/routing/routing_execution.dart';
 
 export 'src/diagram/routing/routing_program.dart' show RoutingSession;
+
+export 'src/diagram/layout_geometry.dart';
+export 'src/diagram/arrangement.dart';

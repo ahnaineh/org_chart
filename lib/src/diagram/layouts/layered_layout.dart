@@ -7,9 +7,10 @@ import '../layout.dart';
 /// terminal/root nodes; compact minimizes total edge span by bounded rank moves.
 enum LayerRanking { sources, sinks, compact }
 
-/// Deterministic layered layout. Input-order feedback edges inside strongly
-/// connected components are omitted only from
-/// ranking; the original graph and its edge directions are never changed.
+/// Deterministic layered layout. Feedback edges inside strongly connected
+/// components are omitted only from ranking; the original graph and its edge
+/// directions are never changed. Each component uses the better of input order
+/// and DFS reverse postorder to avoid needlessly discarding forward chains.
 class LayeredLayout extends DiagramLayout {
   final int crossingSweeps;
   final int maxDummyNodes;
@@ -146,10 +147,18 @@ class LayeredLayout extends DiagramLayout {
 
   @override
   LayoutResult computeLayout(LayoutRequest r) {
-    if (crossingSweeps < 0 ||
-        maxDummyNodes < 0 ||
-        crossingRefinementBudget < 0) {
-      throw ArgumentError.value(crossingSweeps, 'crossingSweeps');
+    for (final setting in {
+      'crossingSweeps': crossingSweeps,
+      'maxDummyNodes': maxDummyNodes,
+      'crossingRefinementBudget': crossingRefinementBudget,
+    }.entries) {
+      if (setting.value < 0) {
+        throw ArgumentError.value(
+          setting.value,
+          setting.key,
+          'Must be nonnegative',
+        );
+      }
     }
     final graph = r.graph;
     // Iterative Kosaraju decomposition avoids recursion on deep diagrams.
@@ -191,11 +200,36 @@ class LayeredLayout extends DiagramLayout {
     final order = {
       for (var i = 0; i < graph.nodeIds.length; i++) graph.nodeIds[i]: i,
     };
+    final depthFirstOrder = {
+      for (var i = 0; i < finished.length; i++)
+        finished[finished.length - 1 - i]: i,
+    };
+    final inputFeedback = List<int>.filled(number, 0);
+    final depthFirstFeedback = List<int>.filled(number, 0);
+    for (final edge in graph.edges) {
+      final group = component[edge.source]!;
+      if (group != component[edge.target]) continue;
+      if (order[edge.source]! >= order[edge.target]!) {
+        inputFeedback[group]++;
+      }
+      if (depthFirstOrder[edge.source]! >= depthFirstOrder[edge.target]!) {
+        depthFirstFeedback[group]++;
+      }
+    }
+    // Choose per component, retaining input order on ties. A total order within
+    // each SCC always yields a DAG. Comparing edge counts also respects parallel
+    // links and never marks more feedback edges than the original policy.
+    final cycleOrder = {
+      for (final id in graph.nodeIds)
+        id: depthFirstFeedback[component[id]!] < inputFeedback[component[id]!]
+            ? depthFirstOrder[id]!
+            : order[id]!,
+    };
     final feedback = graph.edges
         .where(
           (e) =>
               component[e.source] == component[e.target] &&
-              order[e.source]! >= order[e.target]!,
+              cycleOrder[e.source]! >= cycleOrder[e.target]!,
         )
         .map((e) => e.id)
         .toSet();
@@ -269,18 +303,24 @@ class LayeredLayout extends DiagramLayout {
       layers.putIfAbsent(levels[id]!, () => []).add(id);
     }
     final rankKeys = layers.keys.toList()..sort();
+    // These memberships do not change during sweeps. Group once rather than
+    // scanning all edges for every rank in every crossing-count evaluation.
+    final adjacentEdges = <int, List<DiagramEdge>>{};
+    for (final edge in normalized.edges) {
+      final rank = levels[edge.source]!;
+      if (levels[edge.target] == rank + 1) {
+        adjacentEdges.putIfAbsent(rank, () => []).add(edge);
+      }
+    }
     int crossingCount() {
       final index = {
         for (final layer in layers.values)
           for (var i = 0; i < layer.length; i++) layer[i]: i,
       };
       var count = 0;
-      for (final rank in rankKeys) {
-        final edges = normalized.edges
-            .where(
-              (e) => levels[e.source] == rank && levels[e.target] == rank + 1,
-            )
-            .toList();
+      for (final entry in adjacentEdges.entries) {
+        final rank = entry.key;
+        final edges = entry.value;
         // Inversion counting avoids quadratic comparisons on dense ranks.
         edges.sort((a, b) => index[a.source]!.compareTo(index[b.source]!));
         final tree = List<int>.filled((layers[rank + 1]?.length ?? 0) + 1, 0);

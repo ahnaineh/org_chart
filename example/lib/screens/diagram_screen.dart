@@ -42,13 +42,27 @@ class _DiagramScreenState extends State<DiagramScreen> {
   int addedNode = 0;
   bool connectMode = false;
   bool arranging = false;
+  String? arrangementStatus;
+  Object get _arrangementSettings => (
+    clearance,
+    bendPenalty,
+    distributePorts,
+    labels,
+    anchor,
+    orthogonal,
+    routeAroundLabels,
+    avoidLabelOverlaps,
+  );
   Future<void> _arrange() async {
     if (arranging) return;
     final target = controller;
+    final watch = Stopwatch()..start();
+    final settings = _arrangementSettings;
     setState(() => arranging = true);
     try {
-      await target.arrange(
+      final accepted = await target.arrange(
         coordinator: LayoutRoutingCoordinator(
+          maxPasses: 4,
           router: OrthogonalEdgeRouter(
             clearance: clearance,
             bendPenalty: bendPenalty,
@@ -56,7 +70,17 @@ class _DiagramScreenState extends State<DiagramScreen> {
           ),
         ),
       );
+      arrangementStatus = accepted
+          ? 'Dgramz: ${watch.elapsedMilliseconds} ms · '
+                '${target.lastArrangement!.feedback.conflicts} conflicts'
+          : 'Arrangement discarded after scene changed';
+      if (accepted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && settings == _arrangementSettings) target.centerGraph();
+        });
+      }
     } catch (error) {
+      arrangementStatus = 'Arrangement failed: $error';
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -71,6 +95,7 @@ class _DiagramScreenState extends State<DiagramScreen> {
   late final String preset;
   String algorithm = 'Preset layout';
   bool orthogonal = true, labels = true, distributePorts = true;
+  bool avoidLabelOverlaps = true, routeAroundLabels = true;
   double clearance = 20, bendPenalty = 32;
   EdgeCrossingStyle crossingStyle = EdgeCrossingStyle.none;
   EdgeLabelAnchor anchor = EdgeLabelAnchor.longestSegment;
@@ -122,6 +147,8 @@ class _DiagramScreenState extends State<DiagramScreen> {
       'levelAlignment': controller.levelAlignment.name,
       'orthogonal': orthogonal,
       'labels': labels,
+      'avoidLabelOverlaps': avoidLabelOverlaps,
+      'routeAroundLabels': routeAroundLabels,
       'separatePorts': distributePorts,
       'clearance': clearance,
       'bendPenalty': bendPenalty,
@@ -162,7 +189,9 @@ class _DiagramScreenState extends State<DiagramScreen> {
       final nextOrthogonal = json['orthogonal'] as bool,
           nextLabels = json['labels'] as bool,
           nextPorts = json['separatePorts'] as bool,
-          nextStem = json['sharedStem'] as bool;
+          nextStem = json['sharedStem'] as bool,
+          nextAvoid = json['avoidLabelOverlaps'] as bool? ?? true,
+          nextRouting = json['routeAroundLabels'] as bool? ?? true;
       final archive = codec.decode(jsonEncode(json['document']));
       // Validate placement compatibility before touching any document or UI state.
       layout?.layout(
@@ -189,9 +218,12 @@ class _DiagramScreenState extends State<DiagramScreen> {
       });
       setState(() {
         config = next;
+        arrangementStatus = null;
         algorithm = nextAlgorithm;
         orthogonal = nextOrthogonal;
         labels = nextLabels;
+        avoidLabelOverlaps = nextAvoid;
+        routeAroundLabels = nextRouting;
         distributePorts = nextPorts;
         clearance = nextClearance;
         bendPenalty = nextBend;
@@ -415,6 +447,21 @@ class _DiagramScreenState extends State<DiagramScreen> {
   }
 
   bool bundleChildren = false;
+  (bool, double, double, bool)? _routerSettings;
+  EdgeRouter? _cachedRouter;
+  (EdgeLabelAnchor, bool)? _labelSettings;
+  EdgeLabelConfig? _cachedLabelConfig;
+  bool? _bundleSetting;
+  DiagramRelationships<_DemoNode>? _cachedRelationships;
+
+  static List<DiagramPort> _ports(_DemoNode _) => const [
+    DiagramPort('left', alignment: Offset(0, .5)),
+    DiagramPort('right', alignment: Offset(1, .5)),
+    DiagramPort('top', alignment: Offset(.5, 0)),
+    DiagramPort('bottom', alignment: Offset(.5, 1)),
+  ];
+  static EdgeStyle _edgeStyle(EdgeInfo<_DemoNode> edge) =>
+      EdgeStyle(color: edge.id == 'feedback' ? const Color(0xffa381c0) : null);
 
   @override
   void dispose() {
@@ -429,13 +476,44 @@ class _DiagramScreenState extends State<DiagramScreen> {
     final selected = controller.selection.firstOrNull;
     final collapsed =
         selected != null && controller.collapsedIds.contains(selected);
-    final router = orthogonal
-        ? OrthogonalEdgeRouter(
-            clearance: clearance,
-            bendPenalty: bendPenalty,
-            distributePorts: distributePorts,
-          )
-        : StraightEdgeRouter(distributePorts: distributePorts);
+    // Keep geometry dependencies stable across selection and toolbar rebuilds.
+    final routerSettings = (
+      orthogonal,
+      clearance,
+      bendPenalty,
+      distributePorts,
+    );
+    if (_routerSettings != routerSettings) {
+      _routerSettings = routerSettings;
+      _cachedRouter = orthogonal
+          ? OrthogonalEdgeRouter(
+              clearance: clearance,
+              bendPenalty: bendPenalty,
+              distributePorts: distributePorts,
+            )
+          : StraightEdgeRouter(distributePorts: distributePorts);
+    }
+    final labelSettings = (anchor, avoidLabelOverlaps);
+    if (_labelSettings != labelSettings) {
+      _labelSettings = labelSettings;
+      _cachedLabelConfig = EdgeLabelConfig(
+        anchor: anchor,
+        avoidOverlaps: avoidLabelOverlaps,
+      );
+    }
+    if (preset == 'Organization' && _bundleSetting != bundleChildren) {
+      _bundleSetting = bundleChildren;
+      _cachedRelationships = TreeRelationships<_DemoNode>(
+        bundleChildren: bundleChildren,
+      );
+    } else if (preset == 'Family' && _cachedRelationships == null) {
+      final family = controller as GenogramController<_DemoNode>;
+      _cachedRelationships = GenogramRelationships<_DemoNode>(
+        fatherProvider: family.fatherProvider,
+        motherProvider: family.motherProvider,
+        spousesProvider: family.spousesProvider,
+      );
+    }
     return LayoutBuilder(
       builder: (context, screen) => Scaffold(
         endDrawer: Drawer(
@@ -716,7 +794,7 @@ class _DiagramScreenState extends State<DiagramScreen> {
                                   _slider(
                                     'Clearance',
                                     clearance,
-                                    4,
+                                    0,
                                     64,
                                     (v) => setState(() => clearance = v),
                                   ),
@@ -769,6 +847,22 @@ class _DiagramScreenState extends State<DiagramScreen> {
                                     const Text(
                                       'Family connections share one union stem',
                                     ),
+                                  FilterChip(
+                                    label: const Text('Avoid label overlaps'),
+                                    tooltip:
+                                        'Move measured labels away from nodes, other labels and routes.',
+                                    selected: avoidLabelOverlaps,
+                                    onSelected: (v) =>
+                                        setState(() => avoidLabelOverlaps = v),
+                                  ),
+                                  FilterChip(
+                                    label: const Text('Route around labels'),
+                                    tooltip:
+                                        'Refine edge routes around measured labels. Node safety remains active when disabled.',
+                                    selected: routeAroundLabels,
+                                    onSelected: (v) =>
+                                        setState(() => routeAroundLabels = v),
+                                  ),
                                   DropdownButton<EdgeCrossingStyle>(
                                     value: crossingStyle,
                                     items: [
@@ -821,12 +915,7 @@ class _DiagramScreenState extends State<DiagramScreen> {
                     virtualize: true,
                     showPorts: connectMode,
                     editableEdgeId: editableEdge,
-                    ports: (_) => const [
-                      DiagramPort('left', alignment: Offset(0, .5)),
-                      DiagramPort('right', alignment: Offset(1, .5)),
-                      DiagramPort('top', alignment: Offset(.5, 0)),
-                      DiagramPort('bottom', alignment: Offset(.5, 1)),
-                    ],
+                    ports: _ports,
                     isResizable: true,
                     viewerController: viewer,
                     edgeLabelVisibility: config.edgeLabelVisibility,
@@ -855,39 +944,18 @@ class _DiagramScreenState extends State<DiagramScreen> {
                     interactionConfig: config.interactionConfig,
                     keyboardConfig: config.keyboardConfig,
                     zoomConfig: config.zoomConfig,
-                    router: router,
+                    router: _cachedRouter!,
                     duration: config.animationDuration,
                     linePaint: Paint()
                       ..color = const Color(0xff80968c)
                       ..strokeWidth = config.dashThickness
                       ..style = PaintingStyle.stroke,
-                    relationships:
-                        preset != 'Organization' && preset != 'Family'
-                        ? null
-                        : preset == 'Organization'
-                        ? TreeRelationships<_DemoNode>(
-                            bundleChildren: bundleChildren,
-                          )
-                        : GenogramRelationships<_DemoNode>(
-                            fatherProvider:
-                                (controller as GenogramController<_DemoNode>)
-                                    .fatherProvider,
-                            motherProvider:
-                                (controller as GenogramController<_DemoNode>)
-                                    .motherProvider,
-                            spousesProvider:
-                                (controller as GenogramController<_DemoNode>)
-                                    .spousesProvider,
-                          ),
-                    edgeStyleProvider: (edge) => EdgeStyle(
-                      color: edge.id == 'feedback'
-                          ? const Color(0xffa381c0)
-                          : null,
-                    ),
-                    edgeLabelConfig: EdgeLabelConfig(
-                      anchor: anchor,
-                      avoidOverlaps: true,
-                    ),
+                    relationships: _cachedRelationships,
+                    edgeStyleProvider: _edgeStyle,
+                    edgeLabelConfig: _cachedLabelConfig!,
+                    labelRoutingOptions: routeAroundLabels
+                        ? const LabelRoutingOptions()
+                        : const LabelRoutingOptions(routeAroundLabels: false),
                     edgeLabelBuilder: labels ? _label : null,
                     builder: _card,
                   ),
@@ -900,7 +968,8 @@ class _DiagramScreenState extends State<DiagramScreen> {
                     Expanded(
                       child: Text(
                         selected == null
-                            ? '${controller.nodes.length} nodes · $preset · Drag to explore'
+                            ? (arrangementStatus ??
+                                  '${controller.nodes.length} nodes · $preset · Drag to explore')
                             : 'Selected: ${controller.nodeById(selected)!.data.title}',
                       ),
                     ),

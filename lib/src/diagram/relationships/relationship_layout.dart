@@ -25,6 +25,11 @@ class RelationshipLayout {
     BranchRouter? branchRouter,
   }) : _branchRouter = branchRouter;
 
+  /// Builds scene geometry and optionally hands accepted external routes to an
+  /// [IncrementalRouter]. [seededRoutes] uses node/render coordinates before RTL
+  /// mirroring. Supply it only for the initial handoff, not on every local edit.
+  /// Only independent routed relationships are seeded; direct links, bundles
+  /// and route-dependent attachments retain their usual domain behavior.
   List<EdgeInfo<E>> build<E>({
     required List<DiagramRelationship> relationships,
     required Map<String, Node<E>> nodes,
@@ -39,6 +44,7 @@ class RelationshipLayout {
     Map<String, Rect> groupBounds = const {},
     List<DiagramGroup> groups = const [],
     GroupBoundaryRouting? boundaryRouting,
+    Map<String, EdgeRoute>? seededRoutes,
   }) {
     late List<EdgeInfo<E>> result;
     for (final step in _steps<E>(
@@ -55,6 +61,7 @@ class RelationshipLayout {
       groupBounds: groupBounds,
       groups: groups,
       boundaryRouting: boundaryRouting,
+      seededRoutes: seededRoutes,
       complete: (value) => result = value,
     )) {
       step.run();
@@ -62,6 +69,7 @@ class RelationshipLayout {
     return result;
   }
 
+  /// Async counterpart of [build], with the same optional route handoff.
   Future<List<EdgeInfo<E>>> buildAsync<E>({
     required List<DiagramRelationship> relationships,
     required Map<String, Node<E>> nodes,
@@ -76,6 +84,7 @@ class RelationshipLayout {
     Map<String, Rect> groupBounds = const {},
     List<DiagramGroup> groups = const [],
     GroupBoundaryRouting? boundaryRouting,
+    Map<String, EdgeRoute>? seededRoutes,
     required RoutingSession session,
   }) async {
     late List<EdgeInfo<E>> result;
@@ -93,6 +102,7 @@ class RelationshipLayout {
       groupBounds: groupBounds,
       groups: groups,
       boundaryRouting: boundaryRouting,
+      seededRoutes: seededRoutes,
       complete: (value) => result = value,
     )) {
       await session.run(step);
@@ -114,8 +124,13 @@ class RelationshipLayout {
     Map<String, Rect> groupBounds = const {},
     List<DiagramGroup> groups = const [],
     GroupBoundaryRouting? boundaryRouting,
+    Map<String, EdgeRoute>? seededRoutes,
     required void Function(List<EdgeInfo<E>>) complete,
   }) sync* {
+    if (seededRoutes != null && router is! IncrementalRouter) {
+      throw ArgumentError('Seeded routes require an IncrementalRouter');
+    }
+    var seedsPending = seededRoutes != null;
     final specs = <String, DiagramRelationship>{};
     for (final spec in relationships) {
       if (spec.id.isEmpty || specs.containsKey(spec.id)) {
@@ -446,13 +461,35 @@ class RelationshipLayout {
           );
         }
       }
+      void adoptSeeds() {
+        if (!seedsPending) return;
+        seedsPending = false;
+        final independent = {
+          for (final entry in requests.entries)
+            if (dependencies(specs[entry.key]!).isEmpty &&
+                specs[entry.key]!.sourceJunction == null)
+              entry.key: entry.value,
+        };
+        if (independent.isNotEmpty) {
+          (router as IncrementalRouter).adopt(independent, seededRoutes!);
+        }
+      }
+
       final step = RoutingStep<Map<String, EdgeRoute>>(
-        () => router.routeAll(requests),
+        () {
+          adoptSeeds();
+          return router.routeAll(requests);
+        },
         () => RoutingProtocol.encode(router, requests),
         (reply) => RoutingProtocol.decode(reply, requests.keys),
         remote: router is IncrementalRouter
-            ? (session) =>
-                  (router as IncrementalRouter).routeAllAsync(requests, session)
+            ? (session) {
+                adoptSeeds();
+                return (router as IncrementalRouter).routeAllAsync(
+                  requests,
+                  session,
+                );
+              }
             : null,
       );
       if (requests.isNotEmpty) {

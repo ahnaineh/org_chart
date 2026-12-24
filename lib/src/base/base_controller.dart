@@ -545,7 +545,9 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     });
   }
 
-  /// Arrange in a native isolate or browser worker. A document, geometry, visibility,
+  /// Arrange through an attached integrated backend when available, otherwise
+  /// through the placement/routing coordinator. Explicit [scheduler] or [evaluate]
+  /// overrides select the coordinator path. A document, geometry, visibility,
   /// or settings change while the worker runs makes its result stale.
   Future<bool> arrange({
     LayoutScheduler? scheduler,
@@ -568,26 +570,17 @@ abstract class BaseGraphController<E> extends ChangeNotifier
       spacing: spacing,
       runSpacing: runSpacing,
     );
-    final coordinated = await coordinator
-        .solveAsync(
-          base: selectedLayout,
-          request: request,
-          place: (scheduler ?? _layoutScheduler).schedule,
-          evaluate: evaluate ?? _view?.layoutFeedback,
-          cancelled: () =>
-              generation != _layoutGeneration ||
-              !identical(sceneGraph, graph) ||
-              stateNodes.any(
-                (n) =>
-                    sizes[idProvider(n.data)] != n.size ||
-                    positions[idProvider(n.data)] != n.position,
-              ),
-        )
-        .onError<GeometryCancelled>((error, stack) => null);
-    final result = coordinated?.layout;
-    if (result == null ||
+    final view = _view;
+    final integrated =
+        scheduler == null &&
+            evaluate == null &&
+            view is IntegratedArrangementView
+        ? (view as IntegratedArrangementView).arrangeWithBackend
+        : null;
+    bool cancelled() =>
         generation != _layoutGeneration ||
         !identical(sceneGraph, graph) ||
+        (integrated != null && !identical(_view, view)) ||
         orientation != request.orientation ||
         levelAlignment != request.levelAlignment ||
         spacing != request.spacing ||
@@ -598,9 +591,26 @@ abstract class BaseGraphController<E> extends ChangeNotifier
           (n) =>
               sizes[idProvider(n.data)] != n.size ||
               positions[idProvider(n.data)] != n.position,
-        )) {
+        );
+    CoordinatedLayoutResult? coordinated;
+    try {
+      if (integrated != null) {
+        _layoutScheduler.cancel();
+        coordinated = await integrated(request, cancelled);
+      } else {
+        coordinated = await coordinator.solveAsync(
+          base: selectedLayout,
+          request: request,
+          place: (scheduler ?? _layoutScheduler).schedule,
+          evaluate: evaluate ?? view?.layoutFeedback,
+          cancelled: cancelled,
+        );
+      }
+    } on GeometryCancelled {
       return false;
     }
+    final result = coordinated?.layout;
+    if (result == null || cancelled()) return false;
     transaction(() {
       lastArrangement = coordinated;
       _applyLayout(result, visible, sizes, applyPadding: false);
@@ -636,6 +646,7 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     lastLayout = LayoutResult(
       positions: positions,
       sizes: sizes,
+      geometry: result.geometry?.transform((p) => p + Offset(padding, padding)),
       feedbackEdges: result.feedbackEdges,
       diagnostics: result.diagnostics,
       groupBounds: result.groupBounds.map(

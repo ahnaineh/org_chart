@@ -780,7 +780,10 @@ class ChartOptionsSidebar<E> extends StatelessWidget {
         ),
         ListTile(
           leading: const Icon(Icons.restore),
-          title: const Text('Reset Layout'),
+          title: const Text('Arrange nodes'),
+          subtitle: const Text(
+            'Recompute positions and routes with the current settings',
+          ),
           onTap: onResetLayoutPressed,
         ),
       ],

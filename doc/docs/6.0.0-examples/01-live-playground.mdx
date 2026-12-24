@@ -23,7 +23,9 @@ Each diagram page owns only its selected scene and exposes its editing controls.
 
 Drag nodes to move them. Drag empty space to pan, pinch to zoom, or hold Ctrl
 while scrolling. **Fit diagram** changes the camera without rearranging nodes.
-**Arrange** changes document positions using the chosen layout and routing settings.
+**Arrange** (also **Arrange nodes** in the inspector) changes document positions
+using the chosen layout and routing settings. These are entry points to the same
+operation. It does not reset edits or restore the original fixture.
 
 In the node editor, **Marquee** changes empty-space dragging into rectangle
 selection. Hold Space to pan temporarily. Layout animation controls transitions
@@ -56,7 +58,8 @@ permission is required. Invalid input keeps the dialog open with an error.
 Fixtures include nodes, edges, manual positions and sizes, groups, collapse and
 selection state. Diagram playgrounds also include layout, routing, labels, and
 appearance settings. The node editor also includes appearance settings and its interaction/animation toggles.
-The camera is not part of a fixture; use **Fit diagram** after restoring. Open the
+The camera and experimental backend selection are not part of a fixture; restoring
+a fixture returns to Dgramz routing. Use **Fit diagram** after restoring. Open the
 matching scene before importing, because family and editor data have different
 application schemas. The package itself supplies the generic `DiagramCodec`.
 

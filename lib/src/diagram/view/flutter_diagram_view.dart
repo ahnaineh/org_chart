@@ -9,13 +9,20 @@ import '../../common/exporting.dart';
 import 'diagram_view.dart';
 
 /// Flutter and viewer-package integration lives at the surface boundary.
-class FlutterDiagramView implements DiagramView {
+class FlutterDiagramView implements DiagramView, IntegratedArrangementView {
   @override
   final Object owner;
   final GlobalKey boundary;
   final CustomInteractiveViewerController viewer;
   @override
   final FutureOr<RoutingFeedback> Function(LayoutResult)? layoutFeedback;
+
+  /// Resolve on each arrangement so widget configuration changes take effect
+  /// without detaching and rebuilding the controller/view association.
+  final IntegratedArrangement? Function()? arrangeWithBackendProvider;
+  @override
+  IntegratedArrangement? get arrangeWithBackend =>
+      arrangeWithBackendProvider?.call();
   final VoidCallback fit;
   final VoidCallback? onCancelGeometry;
   final Rect Function(Rect) mapRect;
@@ -27,6 +34,7 @@ class FlutterDiagramView implements DiagramView {
     required this.viewer,
     required this.fit,
     this.layoutFeedback,
+    this.arrangeWithBackendProvider,
     this.onCancelGeometry,
     required this.mapRect,
     this.beforeExport,

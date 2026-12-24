@@ -9,6 +9,7 @@ import '../diagram/layout_coordination.dart';
 import '../diagram/layout.dart';
 import 'package:flutter/foundation.dart';
 import '../diagram/view/flutter_diagram_view.dart';
+import '../diagram/view/diagram_view.dart';
 import '../diagram/view/diagram_actions.dart';
 import '../diagram/routing/edge_router.dart';
 import '../diagram/editing/diagram_tools.dart';
@@ -31,6 +32,8 @@ import 'package:dgramz/src/common/node_builder_details.dart';
 import 'package:dgramz/src/common/edge_models.dart';
 import 'graph_layout.dart';
 import '../common/edge_label_layer.dart';
+import '../common/measure_size.dart';
+import '../diagram/worker/message_execution.dart';
 import '../common/edge_label_layout.dart';
 import '../common/edge_label_state.dart';
 import '../common/label_routing_optimizer.dart';
@@ -259,6 +262,8 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    cancelArrangementLabelMeasurement();
+    _labelMeasurementRevision++;
     _reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     if (_reduceMotion) _routeTransitions.finish();
     _syncMotion();
@@ -326,6 +331,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
       FlutterDiagramView(
         owner: this,
         layoutFeedback: evaluateLayout,
+        arrangeWithBackendProvider: () => arrangeWithBackend,
         onCancelGeometry: cancelGeometry,
         boundary: _repaintBoundaryKey,
         beforeExport: _prepareExport,
@@ -639,6 +645,8 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
 
   @override
   void dispose() {
+    cancelArrangementLabelMeasurement();
+    _arrangementMeasurement.dispose();
     _detachController(widget.controller);
     viewerController.removeListener(_labelZoomChanged);
     _labelsVisible.dispose();
@@ -659,6 +667,14 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
   @override
   void didUpdateWidget(covariant T oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.edgeLabelBuilder != widget.edgeLabelBuilder ||
+        oldWidget.edgeLabels != widget.edgeLabels ||
+        oldWidget.edgeStyleProvider != widget.edgeStyleProvider ||
+        oldWidget.edgeLabelConfig != widget.edgeLabelConfig) {
+      _labelMeasurementRevision++;
+      cancelArrangementLabelMeasurement();
+    }
     if (oldWidget.controller != widget.controller) _lastEdgeGeometry = [];
     if (oldWidget.edgeTransitionDuration != widget.edgeTransitionDuration) {
       _routeTransitions.clear();
@@ -776,20 +792,56 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
           ),
           ...widget.actions,
         },
-        child: CustomInteractiveViewer.builder(
-          controller: viewerController,
-          interactionConfig:
-              widget.interactionConfig ?? const InteractionConfig(),
-          keyboardConfig: widget.keyboardConfig ?? const KeyboardConfig(),
-          zoomConfig: widget.zoomConfig ?? const ZoomConfig(),
-          focusNode: _diagramFocus,
-          viewportBuilder: (context, viewport) => buildViewport(
-            SceneViewport(
-              viewport: viewport,
-              sceneOrigin: () => sceneCoordinates.canvasOrigin,
-              child: scene,
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            CustomInteractiveViewer.builder(
+              controller: viewerController,
+              interactionConfig:
+                  widget.interactionConfig ?? const InteractionConfig(),
+              keyboardConfig: widget.keyboardConfig ?? const KeyboardConfig(),
+              zoomConfig: widget.zoomConfig ?? const ZoomConfig(),
+              focusNode: _diagramFocus,
+              viewportBuilder: (context, viewport) => buildViewport(
+                SceneViewport(
+                  viewport: viewport,
+                  sceneOrigin: () => sceneCoordinates.canvasOrigin,
+                  child: scene,
+                ),
+              ),
             ),
-          ),
+            Positioned.fill(
+              child: ValueListenableBuilder<_ArrangementLabelMeasurement?>(
+                valueListenable: _arrangementMeasurement,
+                builder: (context, measurement, _) => Offstage(
+                  child: ExcludeFocus(
+                    child: TickerMode(
+                      enabled: false,
+                      child: Stack(
+                        children: [
+                          if (measurement != null)
+                            for (final entry in measurement.widgets.entries)
+                              Positioned(
+                                key: ValueKey((measurement, entry.key)),
+                                left: 0,
+                                top: 0,
+                                child: MeasureSize(
+                                  onChange: (size) => _recordArrangementLabel(
+                                    measurement,
+                                    entry.key,
+                                    size,
+                                  ),
+                                  child: entry.value,
+                                ),
+                              ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -800,7 +852,150 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
   void cancelGeometry() {}
 
   FutureOr<RoutingFeedback> Function(LayoutResult)? get evaluateLayout => null;
+
+  /// Optional surface backend arranging placement, routes, and labels together.
+  IntegratedArrangement? get arrangeWithBackend => null;
   Map<String, Size> get measuredLabelSizes => Map.unmodifiable(_labelSizes);
+
+  @protected
+  int get labelMeasurementRevision => _labelMeasurementRevision;
+
+  /// Adopts dimensions belonging to accepted arrangement geometry atomically.
+  @protected
+  void acceptArrangementLabelMeasurements(Map<String, Size> sizes) {
+    _labelSizes
+      ..clear()
+      ..addAll(sizes);
+  }
+
+  final _edgeLabelLayerKey = GlobalKey<EdgeLabelLayerState<E>>();
+
+  final _arrangementMeasurement = ValueNotifier<_ArrangementLabelMeasurement?>(
+    null,
+  );
+  _ArrangementLabelMeasurement? _pendingArrangementMeasurement;
+
+  /// Measures the actual label widgets before routing or placement exists.
+  ///
+  /// [edges] contains logical relationships; multi-label specifications are
+  /// expanded using the same identities as visible labels. Measurement ignores
+  /// viewport and zoom visibility, but respects hidden styles and null builders.
+  /// Widgets receive the same unconstrained, unrotated layout as painted labels.
+  /// No route computation, node layout, or visible-label cache is changed.
+  /// The result describes the first completed layout; asynchronous label content
+  /// (for example a network image) should reserve its dimensions in advance.
+  ///
+  /// Only one measurement is active. Replacement, cancellation, detachment, or
+  /// changed builders/inherited layout dependencies throw [GeometryCancelled].
+  Future<Map<String, Size>> measureArrangementLabels(
+    List<EdgeInfo<E>> edges,
+  ) async {
+    if (!mounted) throw const GeometryCancelled();
+    cancelArrangementLabelMeasurement();
+    // Track the inherited values that determine ordinary text/widget sizing so
+    // a change before measurement completes rejects the pending snapshot.
+    DefaultTextStyle.of(context);
+    Theme.of(context);
+    MediaQuery.maybeOf(context);
+    Directionality.of(context);
+    final builder = widget.edgeLabelBuilder;
+    if (builder == null) return const {};
+    final labels = EdgeLabelState<E>().expand(edges, widget.edgeLabels);
+    final widgets = <String, Widget>{};
+    final ids = <String>{};
+    for (final edge in labels) {
+      if (!ids.add(edge.id)) {
+        throw ArgumentError('Label IDs must be unique');
+      }
+      final style = edge.baseStyle.merge(widget.edgeStyleProvider?.call(edge));
+      if (style.isHidden) continue;
+      final label = builder(edge);
+      if (label != null) widgets[edge.id] = label;
+    }
+    if (widgets.isEmpty) return const {};
+    final measurement = _ArrangementLabelMeasurement(widgets);
+    _pendingArrangementMeasurement = measurement;
+    // Wait for any pending widget changes to finish layout before reading the
+    // mounted labels. Cached callbacks may still describe the preceding frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _pendingArrangementMeasurement != measurement) return;
+      final visibleSizes = _edgeLabelLayerKey.currentState?.mountedLabelSizes;
+      for (final id in measurement.widgets.keys.toList()) {
+        final size = visibleSizes?[id];
+        if (size == null) continue;
+        measurement.sizes[id] = size;
+        measurement.widgets.remove(id);
+      }
+      if (measurement.widgets.isEmpty) {
+        _finishArrangementMeasurement(measurement);
+      } else {
+        _arrangementMeasurement.value = measurement;
+      }
+      WidgetsBinding.instance.ensureVisualUpdate();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+    return measurement.result.future;
+  }
+
+  /// Cancels an outstanding offstage measurement without changing scene state.
+  void cancelArrangementLabelMeasurement() {
+    final measurement = _pendingArrangementMeasurement;
+    if (measurement == null) return;
+    _pendingArrangementMeasurement = null;
+    measurement.result.completeError(const GeometryCancelled());
+    _clearArrangementMeasurement(measurement);
+  }
+
+  void _clearArrangementMeasurement(_ArrangementLabelMeasurement measurement) {
+    void clear() {
+      if (mounted && _arrangementMeasurement.value == measurement) {
+        _arrangementMeasurement.value = null;
+      }
+    }
+
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => clear());
+    } else {
+      clear();
+    }
+  }
+
+  void _recordArrangementLabel(
+    _ArrangementLabelMeasurement measurement,
+    String id,
+    Size size,
+  ) {
+    if (!mounted || _pendingArrangementMeasurement != measurement) return;
+    if (!size.width.isFinite || !size.height.isFinite) {
+      _pendingArrangementMeasurement = null;
+      measurement.result.completeError(
+        StateError('Label "$id" did not produce a finite size'),
+      );
+      _clearArrangementMeasurement(measurement);
+      return;
+    }
+    measurement.sizes[id] = size;
+    if (measurement.sizes.length != measurement.count) return;
+    _finishArrangementMeasurement(measurement);
+  }
+
+  void _finishArrangementMeasurement(_ArrangementLabelMeasurement measurement) {
+    _clearArrangementMeasurement(measurement);
+    // Offstage widgets must be detached before the caller can apply a layout
+    // that mounts the same keyed widget in the visible layer.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _pendingArrangementMeasurement != measurement) return;
+      _pendingArrangementMeasurement = null;
+      measurement.result.complete(
+        Map.unmodifiable({
+          for (final entry in measurement.sizes.entries)
+            if (!entry.value.isEmpty) entry.key: entry.value,
+        }),
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
 
   void paintBackground(Canvas canvas, Size size) {}
 
@@ -968,6 +1163,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
           coordinates.toCanvas(Offset.zero) - previous.toCanvas(Offset.zero);
       if (previous.direction == coordinates.direction && delta != Offset.zero) {
         _routeTransitions.translate(delta);
+        _labels.translatePaths(delta);
         for (final id in _departingEdges.keys.toList()) {
           final entry = _departingEdges[id]!;
           _departingEdges[id] = (
@@ -1056,7 +1252,6 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
         widget.edgeLabels,
         widget.edgeLabelBuilder != null,
         widget.edgeStyleProvider,
-        size,
         direction,
       ];
       final fixedLabels = _labels.preserve(
@@ -1065,6 +1260,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
         settings: settings,
         sizes: _labelSizes,
         placements: _labelPlacements,
+        graphSize: size,
         nodeBounds: _paintNodeBounds,
         config: widget.edgeLabelConfig,
         physicalPaths:
@@ -1257,6 +1453,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
             edgeRepaintListenable,
             _motionClock,
             _labelsVisible,
+            _arrangementMeasurement,
           ]),
           builder: (context, _) => LayoutBuilder(
             builder: (context, constraints) {
@@ -1267,6 +1464,10 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
               final edges = visibleLabelEdges(size);
               final paths = _resolveStrokePlan(size).terminalPoints;
               return EdgeLabelLayer<E>(
+                key: _edgeLabelLayerKey,
+                excludedIds:
+                    _arrangementMeasurement.value?.widgets.keys.toSet() ??
+                    const {},
                 edges: edges,
                 paths: paths,
                 placements: _animatedLabelPlacements(size, edges, paths),
@@ -1476,4 +1677,12 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
 
   // Getter for accessing the controller with the correct type
   BaseGraphController<E> get controller => widget.controller;
+}
+
+class _ArrangementLabelMeasurement {
+  final Map<String, Widget> widgets;
+  final sizes = <String, Size>{};
+  final result = Completer<Map<String, Size>>();
+  final int count;
+  _ArrangementLabelMeasurement(this.widgets) : count = widgets.length;
 }

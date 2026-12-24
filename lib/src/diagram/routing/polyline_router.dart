@@ -19,6 +19,9 @@ class PolylineEdgeRouter extends EdgeRouter {
   @override
   double get preferredClearance => clearance;
   @override
+  (Offset, Offset) resolveEndpoints(EdgeRouteRequest request) =>
+      fallback.resolveEndpoints(request);
+  @override
   EdgeRoute route(EdgeRouteRequest r) {
     if (!clearance.isFinite ||
         clearance < 0 ||

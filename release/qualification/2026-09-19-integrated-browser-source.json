@@ -1,0 +1,22 @@
+{
+  "date": "2026-09-19",
+  "files": {
+    "lib/src/diagram/layout_geometry.dart": "a4a4d2028a8394fe2c57aa6f5603b986c39b3b6f152f63bfd3a8911be0e3c344",
+    "lib/src/diagram/layout.dart": "01beb3c4b882e5ea0874f6044424a0d4855b7ef1a946a25a2652c79b35ad3a5c",
+    "lib/src/diagram/diagram.dart": "eec1307f740a3762164db829303f29dde4665aeab98ae76ccb0dbbf5e264ad95",
+    "lib/src/diagram/worker/layout_protocol.dart": "93f6c07a20b932ada07d8e8077f68df2614fcf6e9538ceff2fcda45445da055a",
+    "example/lib/layout/elk_layout.dart": "6e28e6c0f34b8d8f778fc8002d8259d91912b905d94c2776afb34b03db28d4da",
+    "example/lib/screens/diagram_screen.dart": "14bb2827650a3c74e7f20455c6046d3c9455fc6073d73fa9fada2f631966d249",
+    "example/tool/qualify_surface.dart": "c3ad2bad5eb726f23b1e77cd2d3ac80bbe1832616263fa13931b673e8e2bf159",
+    "example/assets/elk/arrange.js": "9d37987c992ca1deac8325526af7421983e19de14e69a43fe53606c377b5f7bf",
+    "example/assets/elk/elk-worker.min.js": "e4f5c51c6f2fd564bb64e52e81c4a85a316ef2f24f8b90e1db5eb886c765b030",
+    "test/diagram/integrated_layout_test.dart": "55edaf6ccfd7f81675f10cb37619bf54d7d5f67e09fe5713e099b8f189504488",
+    "example/test/elk_layout_test.dart": "ac9f9a44792782a1931b167d4b7a3a0d286e8bf54109d4bb6631cca23efdc490",
+    "tool/check_elk_gallery_worker.cjs": "6518ebdbeafbaa2803eb0ddee80fb70739da8cb8a8ed7fa55e35cabf788220ac"
+  },
+  "measuredRuntime": [
+    "d2fe5db271d73a6267c3991d32b6918b9c99d7614eeb171c7f1c0657e300f932  example/build/web/main.dart.js",
+    "9d37987c992ca1deac8325526af7421983e19de14e69a43fe53606c377b5f7bf  example/build/web/assets/assets/elk/arrange.js"
+  ],
+  "scope": "Final source checkpoint. Measured benchmark bundle predates equivalent indexed port-fraction construction, collision-safe synthetic IDs and gallery-only fit/settings guards. See benchmark limitations."
+}

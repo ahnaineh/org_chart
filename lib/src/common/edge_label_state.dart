@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../diagram/scene/scene_index.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'edge_models.dart';
@@ -14,6 +15,17 @@ class EdgeLabelState<E> {
   Map<String, EdgeLabelConfig?> _configs = {};
   List<Object?> _settings = [];
   Map<String, List<Offset>> _paths = {};
+
+  /// Reproject cached paths when the canvas origin changes; document geometry
+  /// remains unchanged. Placement rectangles are projected by the scene owner.
+  void translatePaths(Offset delta) {
+    if (delta == Offset.zero) return;
+    _paths = {
+      for (final e in _paths.entries)
+        e.key: [for (final p in e.value) p + delta],
+    };
+  }
+
   List<EdgeInfo<E>> expand(
     List<EdgeInfo<E>> geometry,
     List<EdgeLabelSpec> Function(EdgeInfo<E>)? provider,
@@ -46,7 +58,9 @@ class EdgeLabelState<E> {
     Size? graphSize,
   }) {
     final fixed = <String, EdgeLabelPlacement>{};
-    if (!listEquals(settings, _settings)) return fixed;
+    if (labels.isEmpty || placements.isEmpty || !listEquals(settings, _settings)) {
+      return fixed;
+    }
     bool samePath(List<Offset>? old, List<Offset> current) {
       if (translation == Offset.zero) return listEquals(old, current);
       if (old == null || old.length != current.length) return false;
@@ -56,6 +70,23 @@ class EdgeLabelState<E> {
       return true;
     }
 
+    final nodeIndex = SceneIndex<int>({
+      for (var i = 0; i < nodeBounds.length; i++) i: nodeBounds[i],
+    });
+    final paths =
+        physicalPaths ??
+        [
+          for (final route in routes)
+            (points: route.points, owners: {route.id}),
+        ];
+    final pathIndex = SceneIndex<int>({
+      for (var i = 0; i < paths.length; i++)
+        i: SceneIndex.pathBounds(paths[i].points),
+    });
+    final labelIndex = SceneIndex<String>({
+      for (final e in placements.entries)
+        e.key: e.value.bounds.shift(translation),
+    });
     for (final edge in labels) {
       var old = placements[edge.id];
       if (old == null ||
@@ -83,19 +114,15 @@ class EdgeLabelState<E> {
       final rect = old.bounds.inflate(
         (edge.label?.config ?? config).overlapPadding,
       );
-      if (nodeBounds.any(rect.overlaps) ||
-          fixed.values.any((p) => rect.overlaps(p.bounds)) ||
-          (physicalPaths == null
-              ? routes.any(
-                  (other) =>
-                      other.id != edge.relationshipId &&
-                      LabelRoutingOptimizer.intersects(other.points, rect),
-                )
-              : physicalPaths.any(
-                  (path) =>
-                      !path.owners.contains(edge.relationshipId) &&
-                      LabelRoutingOptimizer.intersects(path.points, rect),
-                ))) {
+      if (nodeIndex.query(rect).isNotEmpty ||
+          labelIndex.query(rect).any(fixed.containsKey) ||
+          pathIndex
+              .query(rect)
+              .any(
+                (i) =>
+                    !paths[i].owners.contains(edge.relationshipId) &&
+                    LabelRoutingOptimizer.intersects(paths[i].points, rect),
+              )) {
         continue;
       }
       fixed[edge.id] = old;

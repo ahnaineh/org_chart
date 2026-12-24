@@ -22,6 +22,34 @@ void main() {
       expect(() => ChartConfig.fromJson(json), throwsFormatException);
     },
   );
+  testWidgets('valid zero-clearance fixture keeps routing controls usable', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(home: DiagramScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Scene fixture'));
+    await tester.pumpAndSettle();
+    final input = find.widgetWithText(TextField, 'Fixture JSON');
+    final snapshot =
+        jsonDecode(tester.widget<TextField>(input).controller!.text)
+            as Map<String, dynamic>;
+    snapshot['clearance'] = 0;
+    await tester.enterText(input, jsonEncode(snapshot));
+    await tester.tap(find.text('Restore fixture'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Routing & label settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clearance 0'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Scene fixture'));
+    await tester.pumpAndSettle();
+    final restored =
+        jsonDecode(tester.widget<TextField>(input).controller!.text)
+            as Map<String, dynamic>;
+    expect(restored['clearance'], 0);
+  });
   for (final scene in [
     'Process',
     'Organization',

@@ -1,0 +1,6 @@
+<!doctype html><html><body><h1>Worker lifecycle qualification</h1><p id="result">Running</p><script>
+window.createdWorkers=0;window.terminatedWorkers=0;
+const NativeWorker=window.Worker;
+window.Worker=class extends NativeWorker{constructor(url){super(url);window.createdWorkers++;}terminate(){window.terminatedWorkers++;super.terminate();}};
+window.report=text=>document.getElementById('result').textContent=text;
+</script><script src="main.js"></script></body></html>

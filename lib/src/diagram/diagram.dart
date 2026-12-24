@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'arrangement.dart';
+import 'layout_execution.dart';
+import 'view/diagram_view.dart';
 import '../common/edge_label_layout.dart';
 import '../common/edge_stroke_plan.dart';
 import 'worker/message_execution.dart';
@@ -25,6 +29,7 @@ import 'package:flutter/services.dart';
 import 'routing/branch_router.dart';
 import 'routing/group_boundaries.dart';
 import 'routing/incremental_router.dart';
+import 'routing/edge_router.dart';
 import 'routing/incremental_branch_router.dart';
 import 'relationships/relationships.dart';
 import 'relationships/relationship_layout.dart';
@@ -37,6 +42,11 @@ class Diagram<E> extends BaseGraph<E> {
   final BranchRouter? branchRouter;
   final GroupBoundaryRouting? boundaryRouting;
   final bool incrementalRouting;
+
+  /// Optional engine that solves placement, routes and measured labels together.
+  /// The initial scene and explicit controller.arrange calls use this backend.
+  /// Local edits continue to use the incremental router.
+  final ArrangementBackend? arrangementBackend;
 
   /// Route settled scenes of at least this many edges in the background.
   /// Null keeps synchronous incremental routing; zero enables every scene.
@@ -83,6 +93,7 @@ class Diagram<E> extends BaseGraph<E> {
     this.branchRouter,
     this.boundaryRouting,
     this.incrementalRouting = true,
+    this.arrangementBackend,
     this.backgroundRoutingThreshold = 64,
     this.editor,
     this.marqueeSelection = false,
@@ -244,12 +255,18 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
   @override
   void acceptEdgeGeometry(List<EdgeInfo<E>> edges) {
     final snapshot = _routeCandidates[edges];
-    if (snapshot != null) _incrementalRouter!.restore(snapshot);
+    if (snapshot != null) {
+      _incrementalRouter!.restore(snapshot);
+      _synchronousSnapshot = snapshot;
+      _settledRouteSnapshot = snapshot;
+      _settledRouteConfiguration = List.of(geometryConfiguration);
+    }
     final branches = _branchCandidates[edges];
     if (branches != null) _incrementalBranches!.restore(branches);
   }
 
   IncrementalRouter? _incrementalRouter;
+  IncrementalRouteSnapshot? _synchronousSnapshot;
   Object? _lastRoutedLayout;
   Rect? _cameraViewport;
   SceneIndex<String>? _nodeIndex;
@@ -271,6 +288,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     viewerController.addListener(_cameraChanged);
     layoutAnimationController.addListener(_sceneAnimated);
     _cameraChanged();
+    _scheduleInitialArrangement();
   }
 
   void _sceneAnimated() {
@@ -349,6 +367,12 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     if (!listEquals(_paintingConfiguration, geometryConfiguration)) {
       _paintingSession?.cancel();
     }
+    if (!listEquals(_arrangementConfiguration, geometryConfiguration)) {
+      _cancelArrangement();
+    }
+    final backendChanged =
+        oldWidget.arrangementBackend != widget.arrangementBackend ||
+        oldWidget.controller != widget.controller;
     final oldViewer = viewerController;
     oldViewer.removeListener(_cameraChanged);
     super.didUpdateWidget(oldWidget);
@@ -359,10 +383,16 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     viewerController.addListener(_cameraChanged);
     _applyKnownSizes();
     _cameraChanged();
+    if (backendChanged) {
+      _initialArrangementPending = widget.arrangementBackend != null;
+      _initialArrangementError = null;
+      _scheduleInitialArrangement();
+    }
   }
 
   @override
   void dispose() {
+    _cancelArrangement();
     HardwareKeyboard.instance.removeHandler(_cameraShortcut);
     viewerController.removeListener(_cameraChanged);
     layoutAnimationController.removeListener(_sceneAnimated);
@@ -388,6 +418,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
   @override
   List<Object?> get geometryConfiguration => [
     ...super.geometryConfiguration,
+    widget.arrangementBackend,
     widget.relationships,
     widget.branchRouter,
     widget.incrementalRouting,
@@ -648,8 +679,247 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
 
   @override
   void cancelGeometry() {
+    _cancelArrangement();
     _routingSession?.cancel();
     _paintingSession?.cancel();
+  }
+
+  LayoutExecution? _arrangementJob;
+  Completer<void>? _arrangementCancellation;
+  List<Object?>? _arrangementConfiguration;
+  late bool _initialArrangementPending = widget.arrangementBackend != null;
+  bool _initialArrangementScheduled = false;
+  Future<void>? _initialArrangementTask;
+  Object? _initialArrangementError;
+
+  List<Object?> get _initialArrangementKey => [
+    controller.sceneGraph,
+    ...geometryConfiguration,
+    for (final n in controller.visibleNodes)
+      (controller.idProvider(n.data), n.position, n.size),
+  ];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_arrangementCancellation != null) {
+      _cancelArrangement();
+      _scheduleInitialArrangement();
+    }
+  }
+
+  bool _observedMeasurementsMatch(Map<String, Size> expected) =>
+      measuredLabelSizes.entries.every((e) => expected[e.key] == e.value);
+
+  void _cancelArrangement() {
+    cancelArrangementLabelMeasurement();
+    _arrangementJob?.cancel();
+    _arrangementJob = null;
+    final cancellation = _arrangementCancellation;
+    if (cancellation != null && !cancellation.isCompleted) {
+      cancellation.complete();
+    }
+  }
+
+  void _scheduleInitialArrangement() {
+    if (!_initialArrangementPending ||
+        _initialArrangementScheduled ||
+        widget.arrangementBackend == null) {
+      return;
+    }
+    _initialArrangementScheduled = true;
+    // GraphLayout measures node widgets in this frame before this callback.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initialArrangementScheduled = false;
+      if (!mounted ||
+          !_initialArrangementPending ||
+          widget.arrangementBackend == null) {
+        return;
+      }
+      final attempt = _initialArrangementKey;
+      _initialArrangementTask = () async {
+        try {
+          final accepted = await controller.arrange();
+          if (!mounted) return;
+          if (!accepted) {
+            if (!listEquals(attempt, _initialArrangementKey)) {
+              _scheduleInitialArrangement();
+            }
+            return;
+          }
+          // There is no previous arranged scene on first display. Avoid routing
+          // intermediate animation positions before the backend geometry appears.
+          layoutAnimationController.stop();
+          for (final node in controller.visibleNodes) {
+            node.renderPosition = node.position;
+          }
+          _initialArrangementPending = false;
+          invalidateEdgeGeometry();
+        } catch (error, stack) {
+          if (!mounted) return;
+          _initialArrangementError = error;
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stack,
+              library: 'dgramz',
+              context: ErrorDescription('while arranging the initial diagram'),
+            ),
+          );
+          invalidateEdgeGeometry();
+        }
+      }();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  IntegratedArrangement? get arrangeWithBackend =>
+      widget.arrangementBackend == null ? null : _arrangeWithBackend;
+
+  Future<CoordinatedLayoutResult?> _arrangeWithBackend(
+    LayoutRequest request,
+    bool Function() cancelled,
+  ) async {
+    _cancelArrangement();
+    _initialArrangementError = null;
+    final cancellation = Completer<void>();
+    _arrangementCancellation = cancellation;
+    final owner = controller;
+    final graph = owner.sceneGraph;
+    final backend = widget.arrangementBackend!;
+    final configuration = List<Object?>.of(geometryConfiguration);
+    _arrangementConfiguration = configuration;
+    int? measurementRevision;
+    bool stale() =>
+        !mounted ||
+        cancelled() ||
+        cancellation.isCompleted ||
+        !identical(owner.sceneGraph, graph) ||
+        (measurementRevision != null &&
+            measurementRevision != labelMeasurementRevision) ||
+        !listEquals(configuration, geometryConfiguration);
+    void invalidate() {
+      if (stale()) _cancelArrangement();
+    }
+
+    owner.addListener(invalidate);
+    try {
+      final description = (widget.relationships ?? GraphRelationships<E>())
+          .describe(
+            RelationshipContext(
+              document: owner.sceneDocument,
+              visibleIds: owner.visibleIds,
+              collapsedIds: owner.collapsedIds,
+            ),
+          );
+      final logical = [
+        for (final r in description)
+          EdgeInfo<E>(
+            id: r.id,
+            type: r.type,
+            source: owner.nodeById(r.source)!,
+            target: owner.nodeById(r.target)!,
+            orientation: request.orientation,
+            points: const [],
+            baseStyle: r.style,
+            drawArrow: r.drawArrow,
+            decoration: r.decoration,
+            data: r.data,
+          ),
+      ];
+      final sizes = await measureArrangementLabels(logical);
+      if (stale()) return null;
+      measurementRevision = labelMeasurementRevision;
+      final labels = EdgeLabelState<E>().expand(logical, widget.edgeLabels);
+      if (labels.any(
+        (label) =>
+            sizes.containsKey(label.id) &&
+            (label.label?.config ?? widget.edgeLabelConfig).rotation !=
+                EdgeLabelRotation.none,
+      )) {
+        throw UnsupportedError(
+          'Integrated arrangement currently requires horizontal edge labels.',
+        );
+      }
+      final job = backend.start(
+        ArrangementRequest(
+          layout: request,
+          relationships: description,
+          ports: {
+            for (final id in request.graph.nodeIds)
+              id: List<DiagramPort>.of(
+                (widget.ports ?? owner.portsFor)(owner.nodeById(id)!.data),
+              ),
+          },
+          labelSizes: sizes,
+          labelEdges: {
+            for (final label in labels)
+              if (sizes.containsKey(label.id)) label.id: label.relationshipId,
+          },
+          labelConfigs: {
+            for (final label in labels)
+              if (sizes.containsKey(label.id))
+                label.id: label.label?.config ?? widget.edgeLabelConfig,
+          },
+          obstacles: widget.routingObstacles,
+        ),
+      );
+      _arrangementJob = job;
+      final candidate = await Future.any<LayoutResult?>([
+        job.result,
+        cancellation.future.then((_) => null),
+      ]);
+      if (candidate == null || stale()) return null;
+      if (candidate.geometry == null) {
+        throw StateError(
+          'An arrangement backend must return routes and labels.',
+        );
+      }
+      if (candidate.positions.length != request.graph.nodeIds.length ||
+          !request.graph.nodeIds.every(candidate.positions.containsKey)) {
+        throw StateError(
+          'An arrangement backend must position every visible node exactly once.',
+        );
+      }
+      if (!mapEquals(candidate.geometry!.labelSizes, sizes)) {
+        throw StateError(
+          'An arrangement backend must preserve every measured label and its dimensions.',
+        );
+      }
+      final feedback = await _evaluateCandidate(
+        candidate,
+        measuredOverride: sizes,
+      );
+      if (stale()) return null;
+      acceptArrangementLabelMeasurements(sizes);
+      if (_initialArrangementPending) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted ||
+              !identical(controller.lastArrangement?.layout, candidate)) {
+            return;
+          }
+          layoutAnimationController.stop();
+          for (final node in controller.visibleNodes) {
+            node.renderPosition = node.position;
+          }
+          _initialArrangementPending = false;
+          invalidateEdgeGeometry();
+        });
+      }
+      return CoordinatedLayoutResult(candidate, feedback, 1);
+    } on LayoutCancelled {
+      return null;
+    } on GeometryCancelled {
+      return null;
+    } finally {
+      owner.removeListener(invalidate);
+      if (identical(_arrangementCancellation, cancellation)) {
+        _arrangementCancellation = null;
+        _arrangementJob = null;
+        _arrangementConfiguration = null;
+      }
+    }
   }
 
   RoutingSession? _routingSession, _paintingSession;
@@ -660,14 +930,35 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
   IncrementalRouteSnapshot? _settledRouteSnapshot;
   List<Object?>? _settledRouteConfiguration;
 
+  Map<String, EdgeRoute>? _integratedSeeds() {
+    final arranged = controller.lastArrangement?.layout;
+    final prepared = arranged == null ? null : _preparedGeometry[arranged];
+    if (arranged?.geometry == null ||
+        prepared == null ||
+        !identical(prepared.graph, controller.sceneGraph) ||
+        !listEquals(prepared.configuration, geometryConfiguration)) {
+      return null;
+    }
+    return {
+      for (final entry in arranged!.geometry!.routes.entries)
+        entry.key: EdgeRoute(entry.value),
+    };
+  }
+
   @override
   Future<void> get pendingEdgeGeometry async {
+    final initial = _initialArrangementTask;
+    if (initial != null) await initial;
+    if (_initialArrangementError != null) throw _initialArrangementError!;
     await _paintingTask;
     if (_paintingError != null) throw _paintingError!;
   }
 
   @override
   bool deferEdgeGeometry(Size size) {
+    if (_initialArrangementPending && widget.arrangementBackend != null) {
+      return true;
+    }
     final threshold = widget.backgroundRoutingThreshold;
     if (threshold != null && threshold < 0) {
       throw ArgumentError.value(
@@ -755,11 +1046,12 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
   Future<RoutingFeedback> _evaluateCandidate(
     LayoutResult candidate, {
     bool background = false,
+    Map<String, Size>? measuredOverride,
   }) async {
     final owner = controller;
     final diagram = widget;
     final configuration = List<Object?>.of(geometryConfiguration);
-    final measured = measuredLabelSizes;
+    final measured = measuredOverride ?? measuredLabelSizes;
     final session = RoutingSession();
     if (background) {
       _paintingConfiguration = configuration;
@@ -831,7 +1123,12 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
         candidateRouter.retain(description.map((e) => e.id).toSet());
       }
       final routeSnapshots = Expando<IncrementalRouteSnapshot>();
+      var seeds = candidateRouter != null && _settledRouteSnapshot == null
+          ? _integratedSeeds()
+          : null;
       Future<List<EdgeInfo<E>>> route(Map<String, Rect> obstacles) async {
+        final initialSeeds = seeds;
+        seeds = null;
         final routed =
             (await RelationshipLayout(
                   router: candidateRouter ?? diagram.router,
@@ -853,6 +1150,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
                   groupBounds: groupBounds,
                   groups: groups,
                   boundaryRouting: diagram.boundaryRouting,
+                  seededRoutes: initialSeeds,
                 ))
                 .map(
                   (edge) => transformRelationship(edge, coordinates.toCanvas),
@@ -894,7 +1192,51 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
         reuseRoutes = true;
         break;
       }
-      final initial = reuseRoutes
+      final integrated = candidate.geometry;
+      if (integrated != null) {
+        if (integrated.routes.length != description.length ||
+            !description.every((r) => integrated.routes.containsKey(r.id)) ||
+            description.any(
+              (r) =>
+                  r.bundleId != null ||
+                  r.sourceJunction != null ||
+                  r.sourceAnchor is RouteAttachment ||
+                  r.targetAnchor is RouteAttachment ||
+                  r.sourceAnchor is GroupAttachment ||
+                  r.targetAnchor is GroupAttachment,
+            ) ||
+            groups.isNotEmpty) {
+          throw UnsupportedError(
+            'Integrated geometry must match independent relationships; '
+            'shared branches, route attachments and groups need backend support.',
+          );
+        }
+        if (!mapEquals(
+          integrated.labelSizes,
+          diagram.edgeLabelBuilder == null ? <String, Size>{} : measured,
+        )) {
+          throw const GeometryCancelled();
+        }
+      }
+      final initial = integrated != null
+          ? [
+              for (final r in description)
+                EdgeInfo<E>(
+                  id: r.id,
+                  type: r.type,
+                  source: nodes[r.source]!,
+                  target: nodes[r.target]!,
+                  orientation: orientation,
+                  points: integrated.routes[r.id]!
+                      .map(coordinates.toCanvas)
+                      .toList(),
+                  baseStyle: r.style,
+                  drawArrow: r.drawArrow,
+                  decoration: r.decoration,
+                  data: r.data,
+                ),
+            ]
+          : reuseRoutes
           ? previous!.result.edges
           : await route(const {});
       if (reuseRoutes && previous!.routes != null) {
@@ -935,7 +1277,16 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
           if (session.isCancelled) throw const GeometryCancelled();
         },
         initial: initial,
-        fixedLabels: fixed,
+        fixedLabels: integrated == null
+            ? fixed
+            : {
+                for (final e in integrated.labels.entries)
+                  e.key: EdgeLabelPlacement(
+                    coordinates.toCanvas(e.value.center),
+                    0,
+                    coordinates.rectToCanvas(e.value),
+                  ),
+              },
         reroute: route,
         labelEdges: (edges) => labels.expand(edges, diagram.edgeLabels),
         labelSizes: diagram.edgeLabelBuilder == null ? {} : measured,
@@ -944,9 +1295,14 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
         config: diagram.edgeLabelConfig,
         linePaint: diagram.linePaint,
         style: diagram.edgeStyleProvider,
-        options: diagram.labelRoutingOptions,
+        // Integrated engines already solve these together. Evaluate conflicts
+        // without silently replacing their routes with a second engine.
+        options: integrated == null
+            ? diagram.labelRoutingOptions
+            : const LabelRoutingOptions(maxPasses: 0),
       );
-      if (!mapEquals(measured, measuredLabelSizes)) {
+      if (measuredOverride == null &&
+          !mapEquals(measured, measuredLabelSizes)) {
         throw const GeometryCancelled();
       }
       if (session.isCancelled) throw const GeometryCancelled();
@@ -1055,12 +1411,14 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
       if (prepared != null &&
           identical(prepared.graph, controller.sceneGraph) &&
           listEquals(prepared.configuration, geometryConfiguration) &&
-          mapEquals(prepared.labelSizes, measuredLabelSizes) &&
+          (arranged!.geometry == null
+              ? mapEquals(prepared.labelSizes, measuredLabelSizes)
+              : _observedMeasurementsMatch(prepared.labelSizes)) &&
           prepared.nodeSizes.length == controller.visibleNodes.length &&
           controller.visibleNodes.every(
             (n) =>
                 n.renderPosition ==
-                    arranged!.positions[controller.idProvider(n.data)] &&
+                    arranged.positions[controller.idProvider(n.data)] &&
                 n.size == prepared.nodeSizes[controller.idProvider(n.data)],
           )) {
         _settledRouteSnapshot = prepared.routes;
@@ -1127,11 +1485,23 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
             feedbackEdges: controller.lastLayout?.feedbackEdges ?? {},
           ),
         );
+    Map<String, EdgeRoute>? seeds;
     if (_incrementalRouter == null ||
         !identical(_incrementalRouter!.delegate, widget.router) ||
         !identical(_lastRoutedLayout, controller.lastLayout)) {
       _incrementalRouter = IncrementalRouter(widget.router);
+      _synchronousSnapshot = null;
       _lastRoutedLayout = controller.lastLayout;
+      if (widget.incrementalRouting) seeds = _integratedSeeds();
+    }
+    // Continue from the accepted worker/arrangement routes on the first local
+    // edit. Request signatures and obstacle checks still invalidate dirty edges.
+    if (widget.incrementalRouting &&
+        _settledRouteSnapshot != null &&
+        !identical(_synchronousSnapshot, _settledRouteSnapshot) &&
+        listEquals(_settledRouteConfiguration, geometryConfiguration)) {
+      _incrementalRouter!.restore(_settledRouteSnapshot!);
+      _synchronousSnapshot = _settledRouteSnapshot;
     }
     if (_incrementalBranches == null ||
         !identical(_previousBranchRouter, widget.branchRouter) ||
@@ -1174,6 +1544,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
               groupBounds: sceneGroupBounds,
               groups: controller.sceneGraph.groups,
               boundaryRouting: widget.boundaryRouting,
+              seededRoutes: seeds,
             )
             .map(
               (edge) => transformRelationship(edge, sceneCoordinates.toCanvas),

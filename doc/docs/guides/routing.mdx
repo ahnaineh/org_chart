@@ -91,15 +91,57 @@ being pushed back onto nodes. Set `avoidOverlaps: false` when authored anchor
 placement is more important than automatic separation. Routing can then detour
 around the measured labels.
 
+## Controlling expensive label work
+
+Label placement and route refinement are independent controls:
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:dgramz/dgramz.dart';
+
+Widget diagramWithLightLabelRefinement(DiagramController<String> controller) => Diagram<String>(
+  controller: controller,
+  builder: (details) => Text(details.item),
+  edgeLabelBuilder: (edge) => Text(edge.id),
+  edgeLabelConfig: const EdgeLabelConfig(avoidOverlaps: true),
+  labelRoutingOptions: const LabelRoutingOptions(
+    routeAroundLabels: false,
+  ),
+);
+```
+
+`avoidOverlaps` controls the search for separated label positions.
+`routeAroundLabels` controls additional edge-routing passes around measured
+labels. Both default to true. Turning off label rerouting preserves label
+placement and node-collision repair; unresolved label conflicts remain in solver
+diagnostics. `maxPasses: 0` disables all refinement passes, including route repair,
+so it is a different setting. The gallery exposes both label controls and stores
+them in exported fixtures.
+
+## Local edits and stable geometry
+
+Dragging does not request a global arrangement. Incremental routing continues
+from routes accepted by background arrangement, reusing unchanged safe routes.
+An incident edge, changed port, or newly obstructed route may need recomputation;
+an unrelated route is retained while its constraints remain valid. Changes that
+place a node across another connection can therefore affect that connection too.
+
+Label preservation queries spatial indexes for nearby nodes and routes. Changes
+to canvas bounds reproject cached paths without treating that translation as a
+new document layout. Labels explicitly clamped to the canvas are still checked
+against the new bounds. Full arrangement remains an explicit `arrange()` call.
+
 ## Labels at different zoom levels
 
 Use the shared `edgeLabelVisibility` setting on `Diagram` or `Genogram`:
 
 ```dart
-edgeLabelVisibility: const EdgeLabelVisibility(
+import 'package:dgramz/dgramz.dart';
+
+const labelVisibility = EdgeLabelVisibility(
   hideBelow: 0.5,
   showAbove: 0.6,
-),
+);
 ```
 
 Labels disappear below scale 0.5 and return at 0.6. Between those thresholds they
@@ -117,3 +159,45 @@ or replace full-graph layout with a viewport-only layout.
 Custom routers should treat request collections as read-only. The common pipeline
 shares immutable obstacle lists between connections when their constraints match;
 copy a list before modifying it inside an extension.
+
+## Joint arrangement backends
+
+A surface can select an `ArrangementBackend` through
+`Diagram(arrangementBackend: backend)`. The backend receives an
+`ArrangementRequest` with the layout input, measured label sizes, relationship
+semantics, resolved label configurations and port definitions. It returns a cancellable job whose `LayoutResult`
+contains `LayoutGeometry`: document-coordinate routes, label rectangles and the
+label sizes used by the backend. Keep the backend instance stable between widget
+rebuilds; replace it when its configuration changes.
+
+The same backend serves initial display and explicit `controller.arrange()`.
+The surface measures all labels before invoking it, reuses mounted label dimensions,
+and measures missing widgets offstage. It validates the result and retains
+the supplied geometry. It does not reroute a joint solution through a second
+engine. Rendering, rounded corners, crossings, picking and label animation still
+use the shared surface. Measurement and solving are asynchronous; scene or
+configuration changes invalidate pending work. A cancellable backend should stop
+its worker when its job is cancelled, not merely ignore its eventual result.
+
+A custom `LayoutScheduler` can also return integrated geometry for an explicit
+arrangement. Attaching the backend to the surface additionally covers its initial
+arrangement and measurement lifecycle.
+
+This initial contract supports independent relationships. Shared parent stems,
+family junctions, route attachments and compound boundaries need explicit backend
+support; unsupported combinations are rejected instead of flattened. Measured
+label dimensions must match the current surface. After a local edit, normal
+incremental routing resumes. It validates imported paths against the actual
+ports and obstacles, adopts compatible routes, and recomputes invalidated links.
+Joint results are not a persistent constraint on later edits.
+
+Dgramz's runtime layout and routing algorithms are implemented in Dart. The
+shared arrangement contract is an extension point for Dart engines. External
+engines such as ELK are used only for research and performance comparisons;
+there is no ELK runtime dependency or gallery backend.
+
+Timing shown in the playground covers arrangement through the controller commit;
+it excludes the subsequent visual transition. Qualification must measure initial
+scene display separately from warm arrangement, and record label coverage and
+layout area along with time. Large-graph browser performance and family/compound
+integration remain qualification work.

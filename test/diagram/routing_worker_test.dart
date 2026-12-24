@@ -55,15 +55,27 @@ void main() {
       ),
     );
     expect(result.avoidedObstacles, isTrue);
-    final vertical = [
-      for (var i = 1; i < result.points.length; i++)
-        if (result.points[i].dx == result.points[i - 1].dx) result.points[i].dx,
+    // The old incumbent bends near the source. A certified two-bend middle
+    // corridor may improve it further, so assert cost rather than a bend's x.
+    const occupied = [
+      [Offset(0, 10), Offset(250, 10)],
+      [Offset(30, 160), Offset(60, 160)],
     ];
-    expect(vertical, isNotEmpty);
+    final previous = RouteQuality.measure([
+      ...occupied,
+      [
+        const Offset(20, 10),
+        const Offset(36, 10),
+        const Offset(36, 160),
+        const Offset(200, 160),
+      ],
+    ]);
+    final actual = RouteQuality.measure([...occupied, result.points]);
     expect(
-      vertical.every((x) => x < 100),
-      isTrue,
-      reason: 'Keep the low-overlap candidate, not a congestion-blind fallback',
+      actual.cost(),
+      lessThanOrEqualTo(previous.cost()),
+      reason:
+          'Do not replace a good incumbent with a congestion-blind fallback',
     );
   });
   test('open Manhattan connections do not exhaust a tiny search budget', () {

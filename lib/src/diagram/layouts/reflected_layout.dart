@@ -40,6 +40,7 @@ class ReflectedLayout extends DiagramLayout {
       },
       feedbackEdges: result.feedbackEdges,
       diagnostics: result.diagnostics,
+      geometry: result.geometry?.transform((p) => reflect(p & Size.zero).topLeft),
     );
   }
 }

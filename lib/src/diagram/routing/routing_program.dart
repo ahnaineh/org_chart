@@ -14,7 +14,7 @@ class RoutingStep<T> {
   void run() => result = compute();
 }
 
-/// Owns every worker spawned by one relationship/label solve.
+/// Owns each active worker operation in one relationship/label solve.
 class RoutingSession {
   final String workerUrl;
   MessageExecution? _active;

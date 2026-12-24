@@ -1,6 +1,7 @@
 import '../geometry/geometry.dart';
 import '../graph.dart';
 import '../layout.dart';
+import '../layout_geometry.dart';
 import 'layout_registry.dart';
 
 /// Versioned, data-only worker transport. Application payloads never cross the
@@ -85,6 +86,23 @@ class LayoutProtocol {
       },
       'feedback': result.feedbackEdges.toList(),
       'diagnostics': result.diagnostics,
+      if (result.geometry case final geometry?)
+        'geometry': {
+          'routes': {
+            for (final e in geometry.routes.entries)
+              e.key: [
+                for (final p in e.value) [p.dx, p.dy],
+              ],
+          },
+          'labels': {
+            for (final e in geometry.labels.entries)
+              e.key: [e.value.left, e.value.top, e.value.width, e.value.height],
+          },
+          'labelSizes': {
+            for (final e in geometry.labelSizes.entries)
+              e.key: [e.value.width, e.value.height],
+          },
+        },
     };
   }
 
@@ -100,6 +118,9 @@ class LayoutProtocol {
     return LayoutResult(
       positions: positions,
       sizes: r.sizes,
+      geometry: message['geometry'] == null
+          ? null
+          : _geometry(message['geometry'] as Map),
       feedbackEdges: Set<String>.from(message['feedback']),
       diagnostics: List<String>.from(message['diagnostics']),
       groupBounds: {
@@ -113,4 +134,30 @@ class LayoutProtocol {
       },
     );
   }
+
+  static LayoutGeometry _geometry(Map data) => LayoutGeometry(
+    routes: {
+      for (final e in (data['routes'] as Map).entries)
+        e.key as String: [
+          for (final p in e.value as List)
+            Offset((p[0] as num).toDouble(), (p[1] as num).toDouble()),
+        ],
+    },
+    labels: {
+      for (final e in (data['labels'] as Map).entries)
+        e.key as String: Rect.fromLTWH(
+          (e.value[0] as num).toDouble(),
+          (e.value[1] as num).toDouble(),
+          (e.value[2] as num).toDouble(),
+          (e.value[3] as num).toDouble(),
+        ),
+    },
+    labelSizes: {
+      for (final e in (data['labelSizes'] as Map).entries)
+        e.key as String: Size(
+          (e.value[0] as num).toDouble(),
+          (e.value[1] as num).toDouble(),
+        ),
+    },
+  );
 }

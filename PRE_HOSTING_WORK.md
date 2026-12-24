@@ -59,6 +59,12 @@ browser runs and candidate-owned incremental routing are now implemented. Settle
 widget measurement, and label placement/evaluation remain on the UI isolate. This integration does
 not close the interactive performance gate.
 
+Native Dart joint arrangement and first-display performance remain open.
+The removed ELK experiment demonstrated a reference approach, but its timings do
+not satisfy Dgramz's native-runtime acceptance requirements. Preserve the Dart
+measurement, cancellation and route-reuse infrastructure while implementing and
+profiling the native engine.
+
 ## 4. Qualify larger interactive scenes
 
 Current virtualization culls rendering; it does not make initial placement and

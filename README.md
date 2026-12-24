@@ -53,11 +53,13 @@ Run `flutter run` from `example/` for the **Diagram Gallery**. Open Process,
 Organization, Family, Crossings, Compound, or Node editor. Each card explains
 what to try; diagram scenes share the routing and customization inspector.
 See [gallery controls](example/README.md).
-Planned extensions and release gates are listed in the [roadmap](ROADMAP.md).
+The [project direction](ROADMAP.md) distinguishes future priorities from the
+mandatory release qualification still in progress. This checkout is unpublished.
 
 Camera navigation uses the independently published `custom_interactive_viewer`
-0.2.0. Its scene-camera API is available separately; unrestricted signed-scene
-node placement in the diagram adapter is still being integrated.
+0.2.0. Diagram positions use signed scene coordinates, including negative values;
+camera movement does not rebase document positions. Browser and physical-input
+qualification remains part of release preparation.
 
 ## What is included
 
@@ -76,7 +78,8 @@ node placement in the diagram adapter is still being integrated.
 A `DiagramLayout` consumes an immutable `LayoutRequest` containing an indexed
 `DiagramGraph`, measured sizes, orientation, and spacing. It returns a
 `LayoutResult` with positions, bounds, feedback edges, group bounds, and
-optional diagnostics. It does not reference widget state or the camera.
+optional diagnostics. An integrated backend can also supply validated route and
+measured-label geometry. Layout algorithms do not reference widget state or the camera.
 
 ```dart
 controller.layoutAlgorithm = const CircularLayout();

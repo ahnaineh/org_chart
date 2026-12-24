@@ -15,7 +15,7 @@ restrictions on the general graph model.
 - Replace `OrgChartController` with `DiagramController`; `fromParents` imports existing parent references once. Use explicit edge operations afterward; there is no parent setter.
 - Replace `addItem` / `updateItem` with `upsertItem`; use `upsertItems` for batches.
 - Replace `updateItems` with `replaceAll` for whole-document replacement.
-- Replace `calculatePosition` with `requestLayout`.
+- Replace `calculatePosition` with `await controller.arrange()` for user-triggered arrangement. `requestLayout()` requests the surface placement phase without coordinated refinement.
 - Replace `getSubNodes` / `isSubNode` with `childrenOf` / `isReachable` (with node IDs).
 
 `controller.document` exposes the immutable document. Commands execute through
@@ -141,8 +141,10 @@ Headless applications can supply `evaluate` for custom relationship semantics.
 Automatic measurement still invokes the placement phase; it does not run an
 expensive multi-pass search on selection or each pointer movement.
 
-Choose one of the four `GraphOrientation` values. Custom layout implementations
-now override `computeLayout`; callers use `layout`, which owns direction handling.
+Low-level layout requests use the four physical `GraphOrientation` values;
+controller configuration uses logical axis and flow as described below. Custom
+layout implementations override `computeLayout`; callers use `layout`, which owns
+direction handling.
 Constraint/composition wrappers delegate direction so scene pins remain fixed.
 
 ### Logical axis and flow

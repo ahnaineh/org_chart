@@ -71,6 +71,16 @@ abstract class EdgeRouter {
   double get preferredClearance => 12;
   EdgeRoute route(EdgeRouteRequest request);
 
+  /// Resolves attachment points without running a route search.
+  ///
+  /// Custom routers with automatic port policies should override this method.
+  /// Returning null prevents external geometry from being adopted when its
+  /// attachment contract cannot be verified.
+  (Offset, Offset)? resolveEndpoints(EdgeRouteRequest request) =>
+      request.sourcePort != null && request.targetPort != null
+      ? (request.sourcePort!, request.targetPort!)
+      : null;
+
   /// Deterministic scene routing. Later routes can account for occupied lanes.
   Map<String, EdgeRoute> routeAll(Map<String, EdgeRouteRequest> requests) {
     final result = <String, EdgeRoute>{};
@@ -88,33 +98,20 @@ class StraightEdgeRouter extends EdgeRouter {
   final bool distributePorts;
   const StraightEdgeRouter({this.distributePorts = true});
   @override
+  (Offset, Offset) resolveEndpoints(EdgeRouteRequest request) {
+    final r = request;
+    if (r.selfLoop) return const OrthogonalEdgeRouter().resolveEndpoints(r);
+    return (
+      r.sourcePort ?? _forwardPort(r, r.source, true, distributePorts),
+      r.targetPort ?? _forwardPort(r, r.target, false, distributePorts),
+    );
+  }
+
+  @override
   EdgeRoute route(EdgeRouteRequest r) {
     if (r.selfLoop) return const OrthogonalEdgeRouter().route(r);
-    final vertical = r.orientation.isVertical;
-    Offset port(Rect rect, bool source) {
-      final index = source ? r.sourceIndex : r.targetIndex;
-      final count = source ? r.sourceCount : r.targetCount;
-      final fraction = distributePorts ? (index + 1) / (count + 1) : 0.5;
-      final reverse = vertical
-          ? r.target.center.dy < r.source.center.dy
-          : r.target.center.dx < r.source.center.dx;
-      final positive = source != reverse;
-      return vertical
-          ? Offset(
-              rect.left + rect.width * fraction,
-              positive ? rect.bottom : rect.top,
-            )
-          : Offset(
-              positive ? rect.right : rect.left,
-              rect.top + rect.height * fraction,
-            );
-    }
-
-    return EdgeRoute([
-      r.sourcePort ?? port(r.source, true),
-      ...r.waypoints,
-      r.targetPort ?? port(r.target, false),
-    ], avoidedObstacles: false);
+    final (start, end) = resolveEndpoints(r);
+    return EdgeRoute([start, ...r.waypoints, end], avoidedObstacles: false);
   }
 }
 
@@ -343,6 +340,63 @@ class OrthogonalEdgeRouter extends EdgeRouter {
   }
 
   @override
+  (Offset, Offset) resolveEndpoints(EdgeRouteRequest request) {
+    final r = request;
+    if (r.waypoints.isNotEmpty) {
+      final first = r.waypoints.first, last = r.waypoints.last;
+      return (
+        resolveEndpoints(
+          EdgeRouteRequest(
+            source: r.source,
+            target: Rect.fromCenter(center: first, width: 0, height: 0),
+            sourcePort: r.sourcePort,
+            targetPort: first,
+            orientation: r.orientation,
+            sourceIndex: r.sourceIndex,
+            sourceCount: r.sourceCount,
+          ),
+        ).$1,
+        resolveEndpoints(
+          EdgeRouteRequest(
+            source: Rect.fromCenter(center: last, width: 0, height: 0),
+            target: r.target,
+            sourcePort: last,
+            targetPort: r.targetPort,
+            orientation: r.orientation,
+            targetIndex: r.targetIndex,
+            targetCount: r.targetCount,
+          ),
+        ).$2,
+      );
+    }
+    if (r.selfLoop) {
+      return (
+        r.sourcePort ?? _sidePort(r.source, selfLoopSide),
+        r.targetPort ??
+            _sidePort(r.source, switch (selfLoopSide) {
+              PortSide.right => PortSide.bottom,
+              PortSide.bottom => PortSide.left,
+              PortSide.left => PortSide.top,
+              PortSide.top => PortSide.right,
+            }),
+      );
+    }
+    final side =
+        feedbackSide ??
+        (r.orientation.isVertical ? PortSide.right : PortSide.bottom);
+    return (
+      r.sourcePort ??
+          (r.feedback
+              ? _sidePort(r.source, side)
+              : _forwardPort(r, r.source, true, distributePorts)),
+      r.targetPort ??
+          (r.feedback
+              ? _sidePort(r.target, side)
+              : _forwardPort(r, r.target, false, distributePorts)),
+    );
+  }
+
+  @override
   EdgeRoute route(EdgeRouteRequest r) {
     _validateSettings();
     if (r.waypoints.isNotEmpty) {
@@ -378,27 +432,11 @@ class OrthogonalEdgeRouter extends EdgeRouter {
       }
       return EdgeRoute(points, avoidedObstacles: safe);
     }
-    final vertical = r.orientation.isVertical;
     final lane = clearance + r.parallelIndex * parallelSpacing;
     if (r.selfLoop) {
       final lane = loopExtent + r.parallelIndex * parallelSpacing;
       final rect = r.source;
-      final start =
-          r.sourcePort ??
-          switch (selfLoopSide) {
-            PortSide.right => rect.centerRight,
-            PortSide.bottom => rect.bottomCenter,
-            PortSide.left => rect.centerLeft,
-            PortSide.top => rect.topCenter,
-          };
-      final end =
-          r.targetPort ??
-          switch (selfLoopSide) {
-            PortSide.right => rect.bottomCenter,
-            PortSide.bottom => rect.centerLeft,
-            PortSide.left => rect.topCenter,
-            PortSide.top => rect.centerRight,
-          };
+      final (start, end) = resolveEndpoints(r);
       final bends = switch (selfLoopSide) {
         PortSide.right => [
           Offset(rect.right + lane, start.dy),
@@ -422,79 +460,25 @@ class OrthogonalEdgeRouter extends EdgeRouter {
         ],
       };
       final preferred = [start, ...bends, end];
-      if (pathAvoidsRectangles(preferred, [rect, ...r.obstacles])) {
+      final sourceDirection = _outward(start, rect, r.orientation, true);
+      final targetDirection = _outward(end, rect, r.orientation, false);
+      bool follows(Offset delta, Offset direction) =>
+          delta.dx * direction.dy == delta.dy * direction.dx &&
+          delta.dx * direction.dx + delta.dy * direction.dy > 0;
+      if (follows(bends.first - start, sourceDirection) &&
+          follows(bends.last - end, targetDirection) &&
+          pathAvoidsRectangles(preferred, [rect, ...r.obstacles])) {
         return EdgeRoute(preferred);
       }
-      return _routeBetween(
-        start,
-        end,
-        (bends.first - start) / (bends.first - start).distance,
-        (bends.last - end) / (bends.last - end).distance,
-        lane,
-        [rect, ...r.obstacles],
-        r.occupiedRoutes,
-      );
+      return _routeBetween(start, end, sourceDirection, targetDirection, lane, [
+        rect,
+        ...r.obstacles,
+      ], r.occupiedRoutes);
     }
 
-    Offset feedbackPort(Rect rect) =>
-        switch (feedbackSide ?? (vertical ? PortSide.right : PortSide.bottom)) {
-          PortSide.left => rect.centerLeft,
-          PortSide.right => rect.centerRight,
-          PortSide.top => rect.topCenter,
-          PortSide.bottom => rect.bottomCenter,
-        };
-    Offset forwardPort(Rect rect, bool source) {
-      final count = source ? r.sourceCount : r.targetCount;
-      final index = source ? r.sourceIndex : r.targetIndex;
-      final fraction = distributePorts ? (index + 1) / (count + 1) : 0.5;
-      final reverse = vertical
-          ? r.target.center.dy < r.source.center.dy
-          : r.target.center.dx < r.source.center.dx;
-      final positive = source != reverse;
-      return vertical
-          ? Offset(
-              rect.left + rect.width * fraction,
-              positive ? rect.bottom : rect.top,
-            )
-          : Offset(
-              positive ? rect.right : rect.left,
-              rect.top + rect.height * fraction,
-            );
-    }
-
-    final start =
-        r.sourcePort ??
-        (r.feedback ? feedbackPort(r.source) : forwardPort(r.source, true));
-    final end =
-        r.targetPort ??
-        (r.feedback ? feedbackPort(r.target) : forwardPort(r.target, false));
-    Offset outward(Offset p, Rect rect, bool source) {
-      if (rect.isEmpty) {
-        final distance = source ? 1.0 : -1.0;
-        return vertical ? Offset(0, distance) : Offset(distance, 0);
-      }
-      final distances = [
-        (p.dx - rect.left).abs(),
-        (p.dx - rect.right).abs(),
-        (p.dy - rect.top).abs(),
-        (p.dy - rect.bottom).abs(),
-      ];
-      var i = 0;
-      for (var j = 1; j < 4; j++) {
-        if (distances[j] < distances[i]) i = j;
-      }
-      return [
-        const Offset(-1, 0),
-        const Offset(1, 0),
-        const Offset(0, -1),
-        const Offset(0, 1),
-      ][i];
-    }
-
-    final sourceVector = outward(start, r.source, true);
-    final targetVector = outward(end, r.target, false);
-    final sourceDirection = sourceVector / sourceVector.distance;
-    final targetDirection = targetVector / targetVector.distance;
+    final (start, end) = resolveEndpoints(r);
+    final sourceDirection = _outward(start, r.source, r.orientation, true);
+    final targetDirection = _outward(end, r.target, r.orientation, false);
     return _routeBetween(start, end, sourceDirection, targetDirection, lane, [
       if (!r.source.isEmpty) r.source,
       if (!r.target.isEmpty) r.target,
@@ -642,6 +626,47 @@ class OrthogonalEdgeRouter extends EdgeRouter {
       }
       if (congestion == 0) return path;
       final cost = length + congestion + (path.length - 2) * bendPenalty;
+      if (cost < upperBound) {
+        upperBound = cost;
+        incumbent = path;
+      }
+    }
+    // A two-bend Manhattan path can also certify the global lower bound:
+    // every zero/one-bend path was evaluated above, and any remaining path
+    // costs at least Manhattan distance plus two bends. Otherwise use it only
+    // as a feasible upper bound for the unchanged visibility search.
+    final manhattan = (start.dx - end.dx).abs() + (start.dy - end.dy).abs();
+    final simpleBound = upperBound;
+    final midX = start.dx / 2 + end.dx / 2;
+    final midY = start.dy / 2 + end.dy / 2;
+    for (final candidate in <List<Offset>>[
+      [start, Offset(start.dx, midY), Offset(end.dx, midY), end],
+      [start, Offset(midX, start.dy), Offset(midX, end.dy), end],
+    ]) {
+      final path = _simplify(candidate);
+      if (path.length != 4 || !pathAvoidsRectangles(path, obstacles)) continue;
+      double dot(Offset a, Offset b) => a.dx * b.dx + a.dy * b.dy;
+      if ((startDirection != null &&
+              dot(path[1] - start, startDirection) < 0) ||
+          (endDirection != null && dot(end - path[2], endDirection) < 0)) {
+        continue;
+      }
+      simpleCongestion ??= _CongestionIndex(occupied);
+      var congestion = 0.0;
+      for (var i = 1; i < path.length; i++) {
+        congestion += simpleCongestion.cost(
+          path[i - 1],
+          path[i],
+          start,
+          end,
+          separation: edgeSeparation,
+          overlapPenalty: overlapPenalty,
+          crossingPenalty: crossingPenalty,
+          contactPenalty: contactPenalty,
+        );
+      }
+      final cost = manhattan + 2 * bendPenalty + congestion;
+      if (congestion == 0 && cost <= simpleBound) return path;
       if (cost < upperBound) {
         upperBound = cost;
         incumbent = path;
@@ -1037,4 +1062,64 @@ class _CongestionIndex {
     }
     return result;
   }
+}
+
+Offset _sidePort(Rect rect, PortSide side) => switch (side) {
+  PortSide.left => rect.centerLeft,
+  PortSide.right => rect.centerRight,
+  PortSide.top => rect.topCenter,
+  PortSide.bottom => rect.bottomCenter,
+};
+
+Offset _forwardPort(
+  EdgeRouteRequest r,
+  Rect rect,
+  bool source,
+  bool distribute,
+) {
+  final index = source ? r.sourceIndex : r.targetIndex;
+  final count = source ? r.sourceCount : r.targetCount;
+  final fraction = distribute ? (index + 1) / (count + 1) : 0.5;
+  final vertical = r.orientation.isVertical;
+  final reverse = vertical
+      ? r.target.center.dy < r.source.center.dy
+      : r.target.center.dx < r.source.center.dx;
+  final positive = source != reverse;
+  return vertical
+      ? Offset(
+          rect.left + rect.width * fraction,
+          positive ? rect.bottom : rect.top,
+        )
+      : Offset(
+          positive ? rect.right : rect.left,
+          rect.top + rect.height * fraction,
+        );
+}
+
+Offset _outward(
+  Offset p,
+  Rect rect,
+  GraphOrientation orientation,
+  bool source,
+) {
+  if (rect.isEmpty) {
+    final distance = source ? 1.0 : -1.0;
+    return orientation.isVertical ? Offset(0, distance) : Offset(distance, 0);
+  }
+  final distances = [
+    (p.dx - rect.left).abs(),
+    (p.dx - rect.right).abs(),
+    (p.dy - rect.top).abs(),
+    (p.dy - rect.bottom).abs(),
+  ];
+  var i = 0;
+  for (var j = 1; j < 4; j++) {
+    if (distances[j] < distances[i]) i = j;
+  }
+  return [
+    const Offset(-1, 0),
+    const Offset(1, 0),
+    const Offset(0, -1),
+    const Offset(0, 1),
+  ][i];
 }

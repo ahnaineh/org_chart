@@ -1,0 +1,33 @@
+{
+  "revision": "1cf7ce006246808bac36f58874833a51d5697f6c",
+  "flutter": {
+    "frameworkVersion": "3.41.6",
+    "channel": "stable",
+    "repositoryUrl": "https://github.com/flutter/flutter.git",
+    "frameworkRevision": "db50e20168db8fee486b9abf32fc912de3bc5b6a",
+    "frameworkCommitDate": "2026-03-25 16:21:00 -0700",
+    "engineRevision": "425cfb54d01a9472b3e81d9e76fd63a4a44cfbcb",
+    "engineCommitDate": "2026-03-25 20:14:42.000Z",
+    "engineContentHash": "5cdd32777948fa7a648fac915f8da7120ac7e97a",
+    "engineBuildDate": "2026-03-25 22:38:44.157",
+    "dartSdkVersion": "3.11.4",
+    "devToolsVersion": "2.54.2",
+    "flutterVersion": "3.41.6"
+  },
+  "elkPackage": {
+    "version": "0.12.0",
+    "resolved": "https://registry.npmjs.org/elkjs/-/elkjs-0.12.0.tgz",
+    "integrity": "sha512-YZcKynxVxYoKIOEpywEPwCFdg+BTbxQRNf3pbwdDCvc8O3kQD8bmIwSxKU1eOTVc4Xo+VG9Te+575mlfvOrhEQ==",
+    "license": "EPL-2.0 OR GPL-3.0-or-later"
+  },
+  "sha256": {
+    "tool/qualify_elk_reference.dart": "fe65537d755400b52ef54fc799844dd3a6a2c059d01e1cb40cb41eec309a3739",
+    "tool/benchmark_elk_reference.cjs": "7b1ff6c3f3b97fe32f161bf848b2a114e3620ac7e98562a43310302bcbe66c1d",
+    "tool/check_elk_reference.dart": "c32b913ec8c4b0bba191524186a882d7d4cc29b629850444102830db1bc44ecb",
+    "tool/experiments/channel_fixture.dart": "b6d8c0f9b3b7847a1470ac23dbaff3b86b64894c02cd601235dbf88b095764bc",
+    "lib/src/diagram/layouts/layered_layout.dart": "274717f5a8a3cb595420d2e07314087c2da06487ae688a23435673bf94df8782",
+    "lib/src/common/label_routing_optimizer.dart": "977d2d61d4f7448804bf7d322421d8a7f006f526d3aadbb2492a286346a297f5",
+    "lib/src/common/edge_label_layout.dart": "4b6318af12dba7560ed262a4cb6147d81521d66a0c999ec06b102104925e3772",
+    "lib/src/diagram/routing/edge_router.dart": "ea0bc405b3e142232a5e209a2bbefd10cd81c5444032da75cfd5583030cf777e"
+  }
+}

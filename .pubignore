@@ -38,3 +38,9 @@ Sequence 01_5.gif
 tool/build_site.dart
 tool/check_doc_examples.dart
 tool/check_release_readiness.py
+
+# External-engine comparison is research-only, never shipped with Dgramz.
+tool/benchmark_elk_reference.cjs
+tool/check_elk_reference.dart
+tool/qualify_elk_reference.dart
+test/diagram/elk_reference_metrics_test.dart

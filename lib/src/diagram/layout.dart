@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'geometry/geometry.dart';
 import 'graph.dart';
+import 'layout_geometry.dart';
 
 enum GraphAxis { horizontal, vertical }
 
@@ -94,6 +95,8 @@ class LayoutRequest {
 }
 
 class LayoutResult {
+  /// Optional joint placement, routing and label solution.
+  final LayoutGeometry? geometry;
   final Map<String, Offset> positions;
   final Rect bounds;
   final Map<String, Rect> groupBounds;
@@ -102,6 +105,7 @@ class LayoutResult {
   LayoutResult({
     required Map<String, Offset> positions,
     required Map<String, Size> sizes,
+    this.geometry,
     Set<String> feedbackEdges = const {},
     List<String> diagnostics = const [],
     Map<String, Rect> groupBounds = const {},
@@ -109,10 +113,17 @@ class LayoutResult {
        positions = Map.unmodifiable(positions),
        feedbackEdges = Set.unmodifiable(feedbackEdges),
        diagnostics = List.unmodifiable(diagnostics),
-       bounds = groupBounds.values.fold<Rect>(
-         measureBounds(positions, sizes),
-         (bounds, group) => bounds.expandToInclude(group),
-       );
+       bounds =
+           [
+             ...groupBounds.values,
+             ...?geometry?.labels.values,
+             if (geometry != null)
+               for (final route in geometry.routes.values)
+                 for (final point in route) point & Size.zero,
+           ].fold<Rect>(
+             measureBounds(positions, sizes),
+             (bounds, group) => bounds.expandToInclude(group),
+           );
 
   static Rect measureBounds(
     Map<String, Offset> positions,
@@ -180,6 +191,9 @@ abstract class DiagramLayout {
       },
       feedbackEdges: result.feedbackEdges,
       diagnostics: result.diagnostics,
+      geometry: result.geometry?.transform(
+        (p) => reflect(p & Size.zero).topLeft,
+      ),
     );
   }
 

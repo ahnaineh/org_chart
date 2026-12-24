@@ -1,0 +1,38 @@
+{
+  "date": "2026-09-19",
+  "files": {
+    "lib/src/diagram/arrangement.dart": "6d58ec9af66d6f2156086a53f18f693070391be9b98a665dcda9543a7486f704",
+    "lib/src/diagram/diagram.dart": "16fb6b3d3b1ff7d91c67c46d4d1bda4acf0e3b146926c978df9971078d7fa89a",
+    "lib/src/base/base_graph.dart": "ff0000f0646601885fbcc8d6a914f442456b362249b81a95d6b601cb49e54cde",
+    "lib/src/base/base_controller.dart": "ea13a64d9717632e010ed7874561a9168f88c53c81d42a1350f82a89ab87bd74",
+    "lib/src/common/edge_label_layer.dart": "9a3f0db523c1ea48d837e3f5cedf0a2ac42d3ac95c4736976cfa4e59deb9bc62",
+    "lib/src/diagram/relationships/relationship_layout.dart": "65790509595490c2c732750345c1112cb065654017a1eb5a7245b089e3e58a68",
+    "lib/src/diagram/routing/incremental_router.dart": "12141dce0b3dd883f94a55ea67583ac1b86a4037343a004c5352aa9032c59055",
+    "example/lib/layout/elk_layout.dart": "6e0da861f8b09fb5d5e29425b219e2592462bd23e9854735e326b46f09c9c89e",
+    "example/tool/qualify_surface.dart": "318b0487f76739e13fb76a5f31393f4616ceebb61d2c4b285e2c1cb2d9c94cab",
+    "example/assets/elk/arrange.js": "9d37987c992ca1deac8325526af7421983e19de14e69a43fe53606c377b5f7bf",
+    "example/assets/elk/elk-worker.min.js": "e4f5c51c6f2fd564bb64e52e81c4a85a316ef2f24f8b90e1db5eb886c765b030"
+  },
+  "measuredRuntime": {
+    "main.dart.js": "7ea6891ec3b3b48d872607e960f448391b05fd8ddbd090a7d7f27eb290af9110",
+    "assets/assets/elk/arrange.js": "9d37987c992ca1deac8325526af7421983e19de14e69a43fe53606c377b5f7bf",
+    "assets/assets/elk/elk-worker.min.js": "e4f5c51c6f2fd564bb64e52e81c4a85a316ef2f24f8b90e1db5eb886c765b030"
+  },
+  "scope": "Cold integrated browser observations. Source fingerprint includes subsequent native-only null startup-task await fix; integrated backend path in measured binary is unchanged.",
+  "validation": {
+    "packageTests": 410,
+    "galleryTests": 50,
+    "galleryDefaultSkipped": 1,
+    "officialWorkerTestsOptIn": 13,
+    "analysis": "passed",
+    "documentationDartExamples": 13,
+    "docusaurusBuild": "passed",
+    "releaseGalleryBuild": "passed",
+    "gallerySmoke": "Process ELK backend accepted arrangement with zero reported conflicts; browser screenshot inspected",
+    "releaseReady": false
+  },
+  "galleryRuntime": {
+    "main.dart.js": "38583c4bd07d32909b535c847bb0a973cd1380c43c28229270534a0eb74272b2",
+    "assets/packages/dgramz/assets/diagram_worker.js": "d412372df0b9f1f51cc38864aae449376152d59c30c588c211eedc732fffe061"
+  }
+}

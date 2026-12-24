@@ -37,6 +37,39 @@ void main() {
     options: options,
   );
 
+  test('disabling label rerouting still repairs node collisions', () {
+    var calls = 0;
+    final result = solve(
+      initial: [unsafe],
+      reroute: (obstacles) {
+        calls++;
+        expect(obstacles, isEmpty);
+        return [safe];
+      },
+      options: const LabelRoutingOptions(routeAroundLabels: false),
+    );
+    expect(calls, 1);
+    expect(result.routeConflicts, 0);
+  });
+  test('disabled label rerouting retains unresolved conflict diagnostics', () {
+    final a = edge(const [Offset(0, 50), Offset(200, 50)]);
+    final b = edge(const [
+      Offset(100, 0),
+      Offset(100, 100),
+    ]).copyWith(id: 'other');
+    final result = LabelRoutingOptimizer.solve<String>(
+      initial: [a, b],
+      reroute: (_) => fail('Label rerouting is disabled'),
+      labelSizes: {'edge': const Size(40, 20)},
+      nodeBounds: [],
+      graphSize: const Size(220, 120),
+      config: const EdgeLabelConfig(avoidOverlaps: false),
+      linePaint: Paint(),
+      options: const LabelRoutingOptions(routeAroundLabels: false),
+    );
+    expect(result.passes, 0);
+    expect(result.remainingConflicts, greaterThan(0));
+  });
   test(
     'route-only scenes report node collisions with zero optimization passes',
     () {
@@ -88,10 +121,7 @@ void main() {
     final branch = edge(const [Offset(0, 100), Offset(200, 100)]).copyWith(
       branchPoints: const [Offset(200, 50), Offset(200, 100)],
       sharedPaths: [
-        SharedEdgePath(
-          id: 'stem',
-          points: [Offset(0, 50), Offset(200, 50)],
-        ),
+        SharedEdgePath(id: 'stem', points: [Offset(0, 50), Offset(200, 50)]),
       ],
     );
     final result = solve(

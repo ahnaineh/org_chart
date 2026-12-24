@@ -1,0 +1,357 @@
+{
+  "date": "2026-09-19",
+  "algorithm": "Certified two-bend Manhattan routes and feasible upper bounds",
+  "runtime": "Dart 3.11.4 linux_x64; Dart-compiled JS -O2 in Node worker_threads",
+  "scope": "Routing: one warmup and three timed runs per fixture/backend. Joint pipeline: one run per fixture, 30-node cases are warmup; includes layout, TextPainter measurements, routing, and two label-refinement passes. Excludes attached surface outer arrangement coordinator, browser paint and frame timings.",
+  "unchanged": [
+    "Node placement and sizes",
+    "Obstacle and clearance checks",
+    "Search budgets",
+    "Penalty settings",
+    "Label refinement budgets"
+  ],
+  "rejected": "Sweep-based congestion index: improved VM timing but regressed compiled-worker timing; removed entirely.",
+  "routing": [
+    {
+      "nodes": 100,
+      "crossLinks": false,
+      "dartBeforeUs": [
+        298258,
+        246675,
+        265773
+      ],
+      "dartAfterUs": [
+        175301,
+        174097,
+        175859
+      ],
+      "workerBeforeMs": [
+        585.440457,
+        548.6445910000002,
+        622.5178459999997
+      ],
+      "workerAfterMs": [
+        391.3295879999996,
+        376.8361249999998,
+        488.88960599999973
+      ],
+      "positionsUnchanged": true,
+      "qualityBefore": {
+        "nodes": 100,
+        "crossLinks": false,
+        "cost": 1003767.5,
+        "length": 121479.0,
+        "bends": 300,
+        "crossings": 618,
+        "contacts": 178,
+        "overlap": 98052.0,
+        "nodeIntersections": 0
+      },
+      "qualityAfter": {
+        "nodes": 100,
+        "crossLinks": false,
+        "cost": 663973.8333333334,
+        "length": 120473.5,
+        "bends": 276,
+        "crossings": 691,
+        "contacts": 74,
+        "overlap": 38562.0,
+        "nodeIntersections": 0
+      }
+    },
+    {
+      "nodes": 100,
+      "crossLinks": true,
+      "dartBeforeUs": [
+        326721,
+        350888,
+        318982
+      ],
+      "dartAfterUs": [
+        195316,
+        214883,
+        207066
+      ],
+      "workerBeforeMs": [
+        916.658719,
+        1106.2308460000004,
+        1053.8075019999997
+      ],
+      "workerAfterMs": [
+        421.3095209999992,
+        392.3164830000005,
+        397.99304999999913
+      ],
+      "positionsUnchanged": true,
+      "qualityBefore": {
+        "nodes": 100,
+        "crossLinks": true,
+        "cost": 1158998.9722222222,
+        "length": 128026.83333333336,
+        "bends": 306,
+        "crossings": 552,
+        "contacts": 275,
+        "overlap": 115631.83333333333,
+        "nodeIntersections": 0
+      },
+      "qualityAfter": {
+        "nodes": 100,
+        "crossLinks": true,
+        "cost": 562233.375,
+        "length": 127532.33333333336,
+        "bends": 292,
+        "crossings": 716,
+        "contacts": 87,
+        "overlap": 29592.166666666664,
+        "nodeIntersections": 0
+      }
+    },
+    {
+      "nodes": 250,
+      "crossLinks": false,
+      "dartBeforeUs": [
+        1609482,
+        1547532,
+        1645912
+      ],
+      "dartAfterUs": [
+        733517,
+        730783,
+        741241
+      ],
+      "workerBeforeMs": [
+        3400.5407830000004,
+        3511.680210999999,
+        3324.729379999997
+      ],
+      "workerAfterMs": [
+        1515.1891859999996,
+        1517.0196140000007,
+        1541.182388000001
+      ],
+      "positionsUnchanged": true,
+      "qualityBefore": {
+        "nodes": 250,
+        "crossLinks": false,
+        "cost": 39261962.333333336,
+        "length": 690504.5,
+        "bends": 708,
+        "crossings": 2869,
+        "contacts": 3368,
+        "overlap": 4729505.5,
+        "nodeIntersections": 0
+      },
+      "qualityAfter": {
+        "nodes": 250,
+        "crossLinks": false,
+        "cost": 14179762.666666668,
+        "length": 687308.5,
+        "bends": 628,
+        "crossings": 3889,
+        "contacts": 1016,
+        "overlap": 1238237.75,
+        "nodeIntersections": 0
+      }
+    },
+    {
+      "nodes": 250,
+      "crossLinks": true,
+      "dartBeforeUs": [
+        1703095,
+        2097382,
+        1814284
+      ],
+      "dartAfterUs": [
+        829495,
+        825148,
+        857565
+      ],
+      "workerBeforeMs": [
+        4002.6252569999997,
+        4311.603891000006,
+        4015.9210109999985
+      ],
+      "workerAfterMs": [
+        2190.517098999997,
+        1973.9450239999933,
+        1932.880667999998
+      ],
+      "positionsUnchanged": true,
+      "qualityBefore": {
+        "nodes": 250,
+        "crossLinks": true,
+        "cost": 30031369.041666657,
+        "length": 708267.1666666666,
+        "bends": 704,
+        "crossings": 3405,
+        "contacts": 3309,
+        "overlap": 3565747.666666665,
+        "nodeIntersections": 0
+      },
+      "qualityAfter": {
+        "nodes": 250,
+        "crossLinks": true,
+        "cost": 11850786.31597222,
+        "length": 707176.1666666667,
+        "bends": 668,
+        "crossings": 4303,
+        "contacts": 1112,
+        "overlap": 1004125.3333333333,
+        "nodeIntersections": 0
+      }
+    }
+  ],
+  "jointPipeline": [
+    {
+      "before": {
+        "nodes": 30,
+        "crossLinks": false,
+        "totalUs": 435536,
+        "layoutUs": 27098,
+        "measurementUs": 34705,
+        "routingUs": 203708,
+        "routingCalls": 1,
+        "labelUs": 170025,
+        "remainingConflicts": 0
+      },
+      "after": {
+        "nodes": 30,
+        "crossLinks": false,
+        "totalUs": 475064,
+        "layoutUs": 32492,
+        "measurementUs": 36353,
+        "routingUs": 230444,
+        "routingCalls": 1,
+        "labelUs": 175775,
+        "remainingConflicts": 0
+      }
+    },
+    {
+      "before": {
+        "nodes": 30,
+        "crossLinks": true,
+        "totalUs": 404262,
+        "layoutUs": 2963,
+        "measurementUs": 1258,
+        "routingUs": 275078,
+        "routingCalls": 2,
+        "labelUs": 124963,
+        "remainingConflicts": 0
+      },
+      "after": {
+        "nodes": 30,
+        "crossLinks": true,
+        "totalUs": 159067,
+        "layoutUs": 3976,
+        "measurementUs": 1584,
+        "routingUs": 105285,
+        "routingCalls": 1,
+        "labelUs": 48222,
+        "remainingConflicts": 0
+      }
+    },
+    {
+      "before": {
+        "nodes": 100,
+        "crossLinks": false,
+        "totalUs": 2537735,
+        "layoutUs": 5282,
+        "measurementUs": 3546,
+        "routingUs": 1723586,
+        "routingCalls": 3,
+        "labelUs": 805321,
+        "remainingConflicts": 0
+      },
+      "after": {
+        "nodes": 100,
+        "crossLinks": false,
+        "totalUs": 2636006,
+        "layoutUs": 11277,
+        "measurementUs": 11009,
+        "routingUs": 1797460,
+        "routingCalls": 3,
+        "labelUs": 816260,
+        "remainingConflicts": 1
+      }
+    },
+    {
+      "before": {
+        "nodes": 100,
+        "crossLinks": true,
+        "totalUs": 3616734,
+        "layoutUs": 4321,
+        "measurementUs": 2611,
+        "routingUs": 2402909,
+        "routingCalls": 3,
+        "labelUs": 1206893,
+        "remainingConflicts": 5
+      },
+      "after": {
+        "nodes": 100,
+        "crossLinks": true,
+        "totalUs": 2834941,
+        "layoutUs": 4072,
+        "measurementUs": 2461,
+        "routingUs": 1736504,
+        "routingCalls": 3,
+        "labelUs": 1091904,
+        "remainingConflicts": 3
+      }
+    },
+    {
+      "before": {
+        "nodes": 250,
+        "crossLinks": false,
+        "totalUs": 20547955,
+        "layoutUs": 7521,
+        "measurementUs": 6914,
+        "routingUs": 17704766,
+        "routingCalls": 3,
+        "labelUs": 2828754,
+        "remainingConflicts": 2
+      },
+      "after": {
+        "nodes": 250,
+        "crossLinks": false,
+        "totalUs": 10265595,
+        "layoutUs": 7918,
+        "measurementUs": 8215,
+        "routingUs": 7823886,
+        "routingCalls": 3,
+        "labelUs": 2425576,
+        "remainingConflicts": 3
+      }
+    },
+    {
+      "before": {
+        "nodes": 250,
+        "crossLinks": true,
+        "totalUs": 10844857,
+        "layoutUs": 8871,
+        "measurementUs": 10443,
+        "routingUs": 8439124,
+        "routingCalls": 2,
+        "labelUs": 2386419,
+        "remainingConflicts": 31
+      },
+      "after": {
+        "nodes": 250,
+        "crossLinks": true,
+        "totalUs": 15372945,
+        "layoutUs": 16685,
+        "measurementUs": 10316,
+        "routingUs": 12244776,
+        "routingCalls": 3,
+        "labelUs": 3101168,
+        "remainingConflicts": 5
+      }
+    }
+  ],
+  "limitations": [
+    "Route-only improvement is not an equivalent full-arrangement speedup.",
+    "Greedy scene results trade fewer overlaps and contacts for more crossings.",
+    "Joint pipeline timing and remaining conflicts are not uniformly better.",
+    "250 cross-linked case uses three routing calls instead of two and reduces remaining conflicts from 31 to 5, taking longer."
+  ],
+  "validation": "412 package tests passed; compiled-worker parity covered. No browser/gallery rebuild or visual acceptance in this optimization trial."
+}

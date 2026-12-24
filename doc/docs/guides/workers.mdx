@@ -117,3 +117,19 @@ viewport, hardware, and browser. Measure first layout separately from pan/zoom
 and incremental edits. Existing tests cover representative large-scene culling
 and worker parity; those fixtures are not a universal throughput guarantee.
 Interactive scale qualification remains required before hosting.
+
+## Browser worker reuse
+
+Successful operations using the packaged worker return it to a cache of at most
+two idle workers per browser page. An idle worker expires after 30 seconds.
+Sequential layout/routing operations can reuse the loaded runtime without changing
+geometry settings or quality budgets. Active requests never share a worker.
+Cancellation, timeout, and errors terminate the active worker; custom worker URLs
+retain one worker per operation. Cancelling a completed operation cannot terminate
+another operation that has subsequently reused its worker.
+
+`tool/qualify_worker_lifecycle.dart` and `tool/worker_lifecycle.html` provide a
+browser regression for reuse, cancellation, concurrent isolation and failure
+recovery. Compile the Dart entry to `main.js`, serve it beside the HTML as
+`index.html`, and supply the packaged worker at
+`assets/packages/dgramz/assets/diagram_worker.js` under that same directory.

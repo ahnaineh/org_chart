@@ -4,6 +4,18 @@
 current capability summary, not a release certificate. `PRE_HOSTING_WORK.md`
 defines the unfinished requirements; `RELEASE_READINESS.md` records validation.
 
+## Latest native routing optimization
+
+The router now certifies clear two-bend Manhattan optima and uses feasible
+candidates to bound its existing search. The 250-node routing fixtures are about
+2× faster in both the Dart VM and Dart-compiled worker. Placement and obstacle
+safety are unchanged. Joint layout/label refinement has mixed outcomes: one
+250-node fixture halves its time, while another spends longer refining and
+reduces remaining conflicts from 31 to 5. Crossings and label conflicts are not
+uniformly reduced. See `release/benchmarks/native-certified-route-bounds.json`
+and the benchmark README for the complete measurements and limits. This does not
+close full-arrangement performance qualification or release readiness.
+
 ## Architecture
 
 One graph model, controller, scene surface, relationship pipeline, label solver,
@@ -35,6 +47,24 @@ remain on the UI isolate. Exports await settled background geometry.
 | Editing and persistence | Transactions/undo, nested group projection, ports, reconnect/waypoint tools, versioned archives | Existing model, gesture, compound, persistence and widget suites |
 | Example | Shared application shell; one organization connection-mode selector; async arrangement; subtree action; automatic virtualization | Complete example widget workflow and browser process scene |
 
+
+## Native Dart arrangement architecture
+
+`LayoutResult.geometry` and `ArrangementBackend` are engine-independent Dart
+contracts for coordinating placement, routes and measured labels. They retain
+cancellation, validation, measurement and route-reuse regression coverage. They do
+not provide an ELK backend. The experimental ELK gallery adapter and vendor assets
+have been removed: external engines are reference/benchmark tools only.
+
+Native improvements retained include indexed layered crossing evaluation,
+better cycle cuts, label visibility and preservation, worker reuse and safe local
+route invalidation. The previously reported ELK browser timings are historical
+external-engine results, not native Dgramz performance. A comparable native Dart
+joint arrangement engine and its performance qualification remain unfinished.
+
+Gallery routing dependencies now retain identity through selection/toolbar rebuilds.
+Expensive label overlap placement and route-around-label refinement have separate
+controls with the existing quality-preserving defaults.
 
 ## Shared behavior
 
@@ -69,9 +99,12 @@ remain on the UI isolate. Exports await settled background geometry.
   exhausted budgets retain explicit conflict metadata. Node clearance can relax
   in narrow corridors; it is not a guarantee of automatic node relocation.
 - Virtualization culls rendering, not whole-graph computation. Exact node sizes can
-  avoid offscreen measurement; unseen label widgets do not have measured sizes.
+  avoid offscreen node measurement. Native label measurement is viewport-driven;
+  integrated arrangement measures every label before solving, reusing mounted
+  widget dimensions and measuring missing labels offstage.
 - Worker cancellation terminates default jobs. Custom future executors may only
-  discard stale results. Starting a worker per operation has startup/transfer costs.
+  discard stale results. Successful packaged browser workers are reused with a bounded idle lifetime;
+  custom worker URLs retain per-operation startup/transfer costs.
 - Family adapters preserve union/child semantics without claiming every genealogy
   convention. Boundary-constrained bundles can use a junction when portals diverge.
 - Force layout is bounded; archives provide local persistence, not collaboration.

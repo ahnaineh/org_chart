@@ -22,3 +22,17 @@ abstract interface class DiagramView {
   Future<Uint8List?> exportImage();
   Future<pw.Document?> exportPdf();
 }
+
+/// One integrated placement, routing, and label computation owned by a surface.
+/// The cancellation predicate must be checked before accepting asynchronous work.
+typedef IntegratedArrangement =
+    Future<CoordinatedLayoutResult?> Function(
+      LayoutRequest request,
+      bool Function() cancelled,
+    );
+
+/// Optional capability for surfaces that arrange nodes and edges together.
+/// Existing navigation/export-only views do not need to implement this interface.
+abstract interface class IntegratedArrangementView {
+  IntegratedArrangement? get arrangeWithBackend;
+}

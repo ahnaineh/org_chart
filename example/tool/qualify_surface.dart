@@ -25,9 +25,6 @@ class _QualificationState extends State<Qualification> {
   var count = 100, phase = 'Ready';
   var running = false;
   final results = <String, Object?>{};
-  final nodeKeys = <String, GlobalKey>{};
-  final labelKeys = <String, GlobalKey>{};
-
   Future<void> frame() async {
     SchedulerBinding.instance.scheduleFrame();
     await SchedulerBinding.instance.endOfFrame;
@@ -36,6 +33,7 @@ class _QualificationState extends State<Qualification> {
   Future<void> settle() async {
     for (var i = 0; i < 8; i++) {
       await frame();
+      // Wait for pending measurement and routing, not just a fixed frame delay.
       await surfaceKey.currentState?.pendingEdgeGeometry;
     }
   }
@@ -69,6 +67,7 @@ class _QualificationState extends State<Qualification> {
     try {
       results.addAll({
         'nodes': count,
+        'backend': 'dgramz',
         'visibilityAtStart': documentVisibility.toDart,
         'viewport': '${MediaQuery.sizeOf(context)}',
         'build': const bool.fromEnvironment('dart.vm.product')
@@ -92,29 +91,37 @@ class _QualificationState extends State<Qualification> {
               DiagramEdge(id: 'e$i', source: 'n${(i - 1) ~/ 3}', target: 'n$i'),
           ],
         );
-        nodeKeys.clear();
-        labelKeys.clear();
         setState(() {});
         await settle();
+        results['coldSurfaceMeasuredLabels'] =
+            surfaceKey.currentState!.measuredLabelSizes.length;
         old?.dispose();
         oldViewer.dispose();
       });
       await measure('arrangeMs', () async {
+        results['measuredLabelsBeforeArrange'] =
+            surfaceKey.currentState!.measuredLabelSizes.length;
         results['arranged'] = await controller!.arrange(
-          coordinator: const LayoutRoutingCoordinator(maxPasses: 2),
+          coordinator: LayoutRoutingCoordinator(maxPasses: 2),
         );
         await settle();
       });
       final geometry = surfaceKey.currentState!.preparedEdgeGeometry(Size.zero);
+      results['layoutArea'] =
+          controller!.lastLayout!.bounds.width *
+          controller!.lastLayout!.bounds.height;
+      if (geometry != null) {
+        final quality = RouteQuality.measure(
+          geometry.edges.map((e) => e.points),
+        );
+        results['crossings'] = quality.crossings;
+        results['contacts'] = quality.contacts;
+      }
       results['remainingConflicts'] = geometry?.remainingConflicts;
       results['routeNodeConflicts'] = geometry?.routeConflicts;
       results['labelPlacementConflicts'] = geometry?.placementConflicts;
-      results['mountedNodes'] = nodeKeys.values
-          .where((key) => key.currentContext != null)
-          .length;
-      results['mountedLabels'] = labelKeys.values
-          .where((key) => key.currentContext != null)
-          .length;
+      results['mountedNodes'] = mountedWidgets<_QualificationNode>();
+      results['mountedLabels'] = mountedWidgets<_QualificationLabel>();
       await measure('localEditMs', () async {
         final node = controller!.nodeById('n${count - 1}')!;
         controller!.moveNode(node.data, node.position + const Offset(-20, 15));
@@ -134,6 +141,17 @@ class _QualificationState extends State<Qualification> {
     } finally {
       setState(() => running = false);
     }
+  }
+
+  int mountedWidgets<T extends Widget>() {
+    var total = 0;
+    void visit(Element element) {
+      if (element.widget is T) total++;
+      element.visitChildElements(visit);
+    }
+
+    surfaceKey.currentContext?.visitChildElements(visit);
+    return total;
   }
 
   Future<Map<String, Object?>> measurePan(String prefix) async {
@@ -178,12 +196,13 @@ class _QualificationState extends State<Qualification> {
     appBar: AppBar(title: Text('Surface qualification · $phase')),
     body: Column(
       children: [
-        Row(
+        Wrap(
+          spacing: 12,
           children: [
             DropdownButton<int>(
               value: count,
               items: [
-                for (final n in [100, 250])
+                for (final n in [100, 250, 500])
                   DropdownMenuItem(value: n, child: Text('$n nodes')),
               ],
               onChanged: running ? null : (n) => setState(() => count = n!),
@@ -217,22 +236,34 @@ class _QualificationState extends State<Qualification> {
               },
               duration: Duration.zero,
               edgeTransitionDuration: Duration.zero,
-              edgeLabelBuilder: (edge) => Text(
-                'Relation ${edge.id}',
-                key: labelKeys.putIfAbsent(edge.id, GlobalKey.new),
-              ),
-              builder: (node) {
-                final i = int.parse(node.item.substring(1));
-                return SizedBox(
-                  key: nodeKeys.putIfAbsent(node.item, GlobalKey.new),
-                  width: 80 + i % 4 * 20,
-                  height: 50 + i % 3 * 15,
-                  child: Card(child: Center(child: Text(node.item))),
-                );
-              },
+              edgeLabelBuilder: (edge) =>
+                  _QualificationLabel(key: ValueKey(edge.id), id: edge.id),
+              builder: (node) =>
+                  _QualificationNode(key: ValueKey(node.item), id: node.item),
             ),
           ),
       ],
     ),
   );
+}
+
+class _QualificationLabel extends StatelessWidget {
+  final String id;
+  const _QualificationLabel({super.key, required this.id});
+  @override
+  Widget build(BuildContext context) => Text('Relation $id');
+}
+
+class _QualificationNode extends StatelessWidget {
+  final String id;
+  const _QualificationNode({super.key, required this.id});
+  @override
+  Widget build(BuildContext context) {
+    final i = int.parse(id.substring(1));
+    return SizedBox(
+      width: 80 + i % 4 * 20,
+      height: 50 + i % 3 * 15,
+      child: Card(child: Center(child: Text(id))),
+    );
+  }
 }

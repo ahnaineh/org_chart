@@ -4,6 +4,52 @@ import 'package:dgramz/dgramz.dart';
 import 'package:dgramz/src/diagram/routing/route_geometry.dart';
 
 void main() {
+  test('certifies a clear two-bend optimum even with one search step', () {
+    const source = Rect.fromLTWH(0, 0, 40, 40);
+    const target = Rect.fromLTWH(100, 100, 40, 40);
+    const obstacles = [
+      source,
+      target,
+      Rect.fromLTWH(50, 35, 10, 15),
+      Rect.fromLTWH(50, 90, 10, 15),
+    ];
+    final route = const OrthogonalEdgeRouter(clearance: 0, searchLimit: 1)
+        .route(
+          const EdgeRouteRequest(
+            source: source,
+            target: target,
+            obstacles: obstacles,
+          ),
+        );
+    expect(route.avoidedObstacles, isTrue);
+    expect(pathAvoidsRectangles(route.points, obstacles), isTrue);
+    expect(route.points, [
+      const Offset(20, 40),
+      const Offset(20, 70),
+      const Offset(120, 70),
+      const Offset(120, 100),
+    ]);
+  });
+  test('a blocked midpoint corridor still uses the visibility search', () {
+    const source = Rect.fromLTWH(0, 0, 40, 40);
+    const target = Rect.fromLTWH(100, 100, 40, 40);
+    const obstacles = [
+      source,
+      target,
+      Rect.fromLTWH(50, 35, 10, 15),
+      Rect.fromLTWH(50, 65, 10, 15),
+      Rect.fromLTWH(50, 90, 10, 15),
+    ];
+    final route = const OrthogonalEdgeRouter(clearance: 0).route(
+      const EdgeRouteRequest(
+        source: source,
+        target: target,
+        obstacles: obstacles,
+      ),
+    );
+    expect(route.avoidedObstacles, isTrue);
+    expect(pathAvoidsRectangles(route.points, obstacles), isTrue);
+  });
   test(
     'distant occupied lanes do not consume a short connection search budget',
     () {
