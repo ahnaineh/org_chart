@@ -11,6 +11,11 @@ class SceneCoordinates {
       ? Offset(-bounds.right, bounds.top)
       : bounds.topLeft;
 
+  /// Whether every point maps to the same canvas position. Growing the canvas
+  /// away from its origin does not move anything already drawn.
+  bool projectsLike(SceneCoordinates other) =>
+      direction == other.direction && canvasOrigin == other.canvasOrigin;
+
   Offset toCanvas(Offset point) => direction == TextDirection.rtl
       ? Offset(bounds.right - point.dx, point.dy - bounds.top)
       : point - bounds.topLeft;

@@ -1163,9 +1163,7 @@ abstract class BaseGraphState<E, T extends BaseGraph<E>> extends State<T>
   List<EdgeInfo<E>> resolveEdgeGeometry(Size size) {
     final coordinates = sceneCoordinates;
     final previous = _previousCoordinates;
-    if (previous != null &&
-        (previous.bounds != coordinates.bounds ||
-            previous.direction != coordinates.direction)) {
+    if (previous != null && !previous.projectsLike(coordinates)) {
       final delta =
           coordinates.toCanvas(Offset.zero) - previous.toCanvas(Offset.zero);
       if (previous.direction == coordinates.direction && delta != Offset.zero) {

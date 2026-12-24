@@ -1,7 +1,9 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import '../geometry/geometry.dart';
 import '../graph.dart';
 import '../layout.dart';
+import 'layer_solver.dart';
 
 /// Sources aligns starting nodes; sinks pulls short branches toward their
 /// terminal/root nodes; compact minimizes total edge span by bounded rank moves.
@@ -238,258 +240,82 @@ class LayeredLayout extends DiagramLayout {
       edges: graph.edges.where((e) => !feedback.contains(e.id)),
     );
     final levels = _constrainedRanks(dag);
-    final normalizedNodes = [...graph.nodeIds];
-    final normalizedEdges = <DiagramEdge>[];
-    final ids = graph.nodeIds.toSet();
-    var dummyCount = 0;
     final diagnostics = <String>[];
+    final vertex = {
+      for (var i = 0; i < graph.nodeIds.length; i++) graph.nodeIds[i]: i,
+    };
+    final rankKeys = levels.values.toSet().toList()..sort();
+    // Virtual points may occupy ranks that contain no node.
+    final lastRank = rankKeys.isEmpty ? 0 : rankKeys.last;
+    final layerOf = [for (final id in graph.nodeIds) levels[id]! - 1];
+    final links = <(int, int)>[];
+    var virtual = 0;
     for (final edge in dag.edges) {
-      final span = levels[edge.target]! - levels[edge.source]!;
-      if (span <= 1 || dummyCount + span - 1 > maxDummyNodes) {
-        normalizedEdges.add(edge);
-        if (span > 1) {
-          diagnostics.add('Long-edge normalization budget reached: ${edge.id}');
-        }
+      final from = levels[edge.source]!, to = levels[edge.target]!;
+      final span = to - from;
+      if (span > 1 && virtual + span - 1 > maxDummyNodes) {
+        diagnostics.add('Long-edge normalization budget reached: ${edge.id}');
         continue;
       }
-      var previous = edge.source;
-      for (
-        var rank = levels[edge.source]! + 1;
-        rank < levels[edge.target]!;
-        rank++
-      ) {
-        var id = '__rank:${dummyCount++}';
-        while (ids.contains(id)) {
-          id = '_$id';
-        }
-        ids.add(id);
-        normalizedNodes.add(id);
-        levels[id] = rank;
-        normalizedEdges.add(
-          DiagramEdge(
-            id: 'normalized:${normalizedEdges.length}',
-            source: previous,
-            target: id,
-          ),
+      var previous = vertex[edge.source]!;
+      for (var rank = from + 1; rank < to; rank++) {
+        final point = layerOf.length;
+        layerOf.add(rank - 1);
+        virtual++;
+        links.add((previous, point));
+        previous = point;
+      }
+      links.add((previous, vertex[edge.target]!));
+    }
+    final extent = Float64List(layerOf.length);
+    for (var i = 0; i < graph.nodeIds.length; i++) {
+      extent[i] = r.cross(graph.nodeIds[i]);
+    }
+    final solver =
+        LayerSolver(
+          realCount: graph.nodeIds.length,
+          layerOf: Int32List.fromList(layerOf),
+          extent: extent,
+          spacing: r.spacing,
+          links: links,
+          layerCount: lastRank,
+        )..order(
+          sweeps: crossingSweeps,
+          refinementBudget: crossingRefinementBudget,
         );
-        previous = id;
-      }
-      normalizedEdges.add(
-        DiagramEdge(
-          id: 'normalized:${normalizedEdges.length}',
-          source: previous,
-          target: edge.target,
-        ),
-      );
-    }
-    // Normalize every edge ID as well: caller IDs may use any prefix.
-    final normalized = DiagramGraph(
-      nodes: normalizedNodes,
-      edges: [
-        for (var i = 0; i < normalizedEdges.length; i++)
-          DiagramEdge(
-            id: '$i',
-            source: normalizedEdges[i].source,
-            target: normalizedEdges[i].target,
-          ),
-      ],
-    );
-    double crossSize(String id) =>
-        r.graph.outgoing.containsKey(id) ? r.cross(id) : 0;
-    double mainSize(String id) =>
-        r.graph.outgoing.containsKey(id) ? r.main(id) : 0;
-    final layers = <int, List<String>>{};
-    for (final id in normalizedNodes) {
-      layers.putIfAbsent(levels[id]!, () => []).add(id);
-    }
-    final rankKeys = layers.keys.toList()..sort();
-    // These memberships do not change during sweeps. Group once rather than
-    // scanning all edges for every rank in every crossing-count evaluation.
-    final adjacentEdges = <int, List<DiagramEdge>>{};
-    for (final edge in normalized.edges) {
-      final rank = levels[edge.source]!;
-      if (levels[edge.target] == rank + 1) {
-        adjacentEdges.putIfAbsent(rank, () => []).add(edge);
-      }
-    }
-    int crossingCount() {
-      final index = {
-        for (final layer in layers.values)
-          for (var i = 0; i < layer.length; i++) layer[i]: i,
-      };
-      var count = 0;
-      for (final entry in adjacentEdges.entries) {
-        final rank = entry.key;
-        final edges = entry.value;
-        // Inversion counting avoids quadratic comparisons on dense ranks.
-        edges.sort((a, b) => index[a.source]!.compareTo(index[b.source]!));
-        final tree = List<int>.filled((layers[rank + 1]?.length ?? 0) + 1, 0);
-        int prefix(int at) {
-          var sum = 0;
-          for (var i = at + 1; i > 0; i -= i & -i) {
-            sum += tree[i];
-          }
-          return sum;
-        }
-
-        void insert(int at) {
-          for (var i = at + 1; i < tree.length; i += i & -i) {
-            tree[i]++;
-          }
-        }
-
-        var seen = 0, start = 0;
-        while (start < edges.length) {
-          var end = start + 1;
-          while (end < edges.length &&
-              edges[end].source == edges[start].source) {
-            end++;
-          }
-          // Edges sharing a source are not crossings.
-          for (var i = start; i < end; i++) {
-            count += seen - prefix(index[edges[i].target]!);
-          }
-          for (var i = start; i < end; i++) {
-            insert(index[edges[i].target]!);
-          }
-          seen += end - start;
-          start = end;
-        }
-      }
-      return count;
-    }
-
-    var bestCrossings = crossingCount();
-    var best = {
-      for (final e in layers.entries) e.key: [...e.value],
-    };
-    for (var pass = 0; pass < crossingSweeps; pass++) {
-      final down = pass.isEven;
-      final indices = {
-        for (final layer in layers.values)
-          for (var i = 0; i < layer.length; i++) layer[i]: i,
-      };
-      for (final rank in down ? rankKeys : rankKeys.reversed) {
-        final layer = layers[rank]!;
-        double weight(String id) {
-          final neighbors =
-              (down ? normalized.incoming[id]! : normalized.outgoing[id]!)
-                  .map((e) => down ? e.source : e.target)
-                  .toSet();
-          if (neighbors.isEmpty) return indices[id]!.toDouble();
-          return neighbors.fold<double>(0, (sum, n) => sum + indices[n]!) /
-              neighbors.length;
-        }
-
-        final weights = {for (final id in layer) id: weight(id)};
-        layer.sort((a, b) {
-          final cmp = weights[a]!.compareTo(weights[b]!);
-          return cmp != 0 ? cmp : indices[a]!.compareTo(indices[b]!);
-        });
-        for (var i = 0; i < layer.length; i++) {
-          indices[layer[i]] = i;
-        }
-      }
-      final crossings = crossingCount();
-      if (crossings < bestCrossings) {
-        bestCrossings = crossings;
-        best = {
-          for (final e in layers.entries) e.key: [...e.value],
-        };
-      }
-    }
-    layers
-      ..clear()
-      ..addAll(best);
-    // Adjacent exchanges can improve barycentric plateaus. Only edges incident
-    // to the two exchanged nodes change crossing status, so score locally.
-    final indices = {
-      for (final layer in layers.values)
-        for (var i = 0; i < layer.length; i++) layer[i]: i,
-    };
-    var remaining = crossingRefinementBudget;
-    for (var pass = 0; pass < 2 && remaining > 0; pass++) {
-      var changed = false;
-      for (final rank in rankKeys) {
-        final layer = layers[rank]!;
-        for (var i = 0; i + 1 < layer.length; i++) {
-          final a = layer[i], b = layer[i + 1];
-          var delta = 0, complete = true;
-          for (final incoming in [true, false]) {
-            final ae = incoming
-                ? normalized.incoming[a]!
-                : normalized.outgoing[a]!;
-            final be = incoming
-                ? normalized.incoming[b]!
-                : normalized.outgoing[b]!;
-            for (final x in ae) {
-              final xn = incoming ? x.source : x.target;
-              if ((levels[xn]! - rank).abs() != 1) continue;
-              for (final y in be) {
-                final yn = incoming ? y.source : y.target;
-                if ((levels[yn]! - rank).abs() != 1) continue;
-                if (remaining == 0) {
-                  complete = false;
-                  break;
-                }
-                remaining--;
-                delta += indices[yn]!.compareTo(indices[xn]!);
-              }
-              if (!complete) break;
-            }
-            if (!complete) break;
-          }
-          if (!complete) break;
-          if (delta < 0) {
-            layer[i] = b;
-            layer[i + 1] = a;
-            indices[b] = i;
-            indices[a] = i + 1;
-            bestCrossings += delta;
-            changed = true;
-          }
-        }
-        if (remaining == 0) break;
-      }
-      if (!changed) break;
-    }
-    if (remaining == 0 && crossingRefinementBudget > 0) {
+    if (solver.budgetReached) {
       diagnostics.add('Crossing refinement budget reached');
     }
-    final layerWidths = {
-      for (final rank in rankKeys)
-        rank:
-            layers[rank]!.fold<double>(0, (s, id) => s + crossSize(id)) +
-            math.max(0, layers[rank]!.length - 1) * r.spacing,
-    };
-    final width = layerWidths.values.fold<double>(0, math.max);
+    final pitch = r.spacing + r.runSpacing;
+    final centers = solver.align(layerPitch: pitch);
+    var origin = double.infinity;
+    for (var i = 0; i < graph.nodeIds.length; i++) {
+      origin = math.min(origin, centers[i] - extent[i] / 2);
+    }
+    final heights = Float64List(lastRank);
+    for (var i = 0; i < graph.nodeIds.length; i++) {
+      final layer = layerOf[i];
+      heights[layer] = math.max(heights[layer], r.main(graph.nodeIds[i]));
+    }
     final positions = <String, Offset>{};
-    double main = 0;
-    var previousRank = 0;
-    for (final rank in rankKeys) {
-      main += math.max(0, rank - previousRank - 1) * r.runSpacing;
-      previousRank = rank;
-      double cross = (width - layerWidths[rank]!) / 2;
-      final height = layers[rank]!.fold<double>(
-        0,
-        (h, id) => math.max(h, mainSize(id)),
+    final starts = Float64List(lastRank);
+    var main = 0.0;
+    for (var layer = 0; layer < lastRank; layer++) {
+      starts[layer] = main;
+      main += heights[layer] + r.runSpacing;
+    }
+    for (var i = 0; i < graph.nodeIds.length; i++) {
+      final id = graph.nodeIds[i], layer = layerOf[i];
+      positions[id] = r.point(
+        centers[i] - extent[i] / 2 - origin,
+        starts[layer] + r.levelAlignment.offset(heights[layer], r.main(id)),
       );
-      for (final id in layers[rank]!) {
-        if (r.graph.outgoing.containsKey(id)) {
-          positions[id] = r.point(
-            cross,
-            main + r.levelAlignment.offset(height, mainSize(id)),
-          );
-        }
-        cross += crossSize(id) + r.spacing;
-      }
-      main += height + r.runSpacing;
     }
     return LayoutResult(
       positions: positions,
       sizes: r.sizes,
       feedbackEdges: feedback,
-      diagnostics: [...diagnostics, 'Layer crossings: $bestCrossings'],
+      diagnostics: [...diagnostics, 'Layer crossings: ${solver.crossings}'],
     );
   }
 }

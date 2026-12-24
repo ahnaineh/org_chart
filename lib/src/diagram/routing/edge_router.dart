@@ -469,6 +469,16 @@ class OrthogonalEdgeRouter extends EdgeRouter {
     final side =
         feedbackSide ??
         (r.orientation.isVertical ? PortSide.right : PortSide.bottom);
+    if (distributePorts &&
+        !r.feedback &&
+        r.sourcePort == null &&
+        r.targetPort == null) {
+      return _alignedPorts(
+        r,
+        _forwardPort(r, r.source, true, true),
+        _forwardPort(r, r.target, false, true),
+      );
+    }
     return (
       r.sourcePort ??
           (r.feedback
@@ -479,6 +489,28 @@ class OrthogonalEdgeRouter extends EdgeRouter {
               ? _sidePort(r.target, side)
               : _forwardPort(r, r.target, false, distributePorts)),
     );
+  }
+
+  /// A link that is alone on one side of a node may attach slightly off centre
+  /// when that turns a small jog into a straight line.
+  static (Offset, Offset) _alignedPorts(
+    EdgeRouteRequest r,
+    Offset start,
+    Offset end,
+  ) {
+    final vertical = r.orientation.isVertical;
+    final gap = vertical ? end.dx - start.dx : end.dy - start.dy;
+    if (gap == 0) return (start, end);
+    double slack(Rect rect) => (vertical ? rect.width : rect.height) / 4;
+    Offset slide(Offset p, Offset to) =>
+        vertical ? Offset(to.dx, p.dy) : Offset(p.dx, to.dy);
+    if (r.sourceCount == 1 && gap.abs() <= slack(r.source)) {
+      return (slide(start, end), end);
+    }
+    if (r.targetCount == 1 && gap.abs() <= slack(r.target)) {
+      return (start, slide(end, start));
+    }
+    return (start, end);
   }
 
   @override

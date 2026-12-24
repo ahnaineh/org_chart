@@ -95,11 +95,9 @@ void main() {
         (points: painted.points, owners: {'foreign'}),
       ],
     );
-    expect(
-      preserve(crossing, detour).keys,
-      ['owner'],
-      reason: 'A hidden logical shortcut must not invalidate a safe label',
-    );
+    expect(preserve(crossing, detour).keys, [
+      'owner',
+    ], reason: 'A hidden logical shortcut must not invalidate a safe label');
     expect(
       preserve(detour, crossing),
       isEmpty,

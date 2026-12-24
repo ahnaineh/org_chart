@@ -243,4 +243,33 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('a relayout during the first arrangement does not lose edges', (
+    tester,
+  ) async {
+    backend.hold = true;
+    await tester.pumpWidget(scene());
+    await tester.pumpAndSettle();
+    backend.hold = false;
+    controller.requestLayout();
+    await tester.pumpAndSettle();
+    expect(backend.requests, hasLength(2));
+    expect(controller.lastArrangement, isNotNull);
+    expect(
+      key.currentState!.resolveEdgeGeometry(controller.contentSize),
+      hasLength(1),
+    );
+  });
+
+  testWidgets('the first automatic arrangement is not an undo step', (
+    tester,
+  ) async {
+    await tester.pumpWidget(scene());
+    await tester.pumpAndSettle();
+    expect(controller.lastArrangement, isNotNull);
+    expect(controller.canUndo, isFalse);
+    final job = controller.arrange();
+    await tester.pumpAndSettle();
+    expect(await job, isTrue);
+  });
 }

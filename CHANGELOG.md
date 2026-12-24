@@ -6,6 +6,13 @@ This is the first release preparation under the new package name `dgramz`.
 The public import is `package:dgramz/dgramz.dart`. It is not published yet.
 
 - Migrate the package, examples, worker asset URLs, and documentation to Dgramz.
+- Rewrite `LayeredLayout` ordering and coordinate assignment. Layers align with
+  their neighbours instead of being packed and centred, so parents sit over
+  children and long edges run straight. Diagrams are arranged differently.
+- Slide lone automatic ports slightly to replace small jogs with straight edges.
+- Retry a cancelled first arrangement instead of leaving edges hidden, and keep
+  that automatic arrangement out of undo history.
+- Resolve node overlaps at negative coordinates without moving nodes to zero.
 - Drag nodes without re-solving the scene: score only the changed route, keep
   branches whose surroundings did not change, and reuse unchanged edges and
   strokes. Routes solved during movement are provisional and are solved again at

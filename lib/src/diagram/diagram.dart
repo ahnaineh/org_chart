@@ -689,6 +689,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
   List<Object?>? _arrangementConfiguration;
   late bool _initialArrangementPending = widget.arrangementBackend != null;
   bool _initialArrangementScheduled = false;
+  int _initialArrangementRetries = 0;
   Future<void>? _initialArrangementTask;
   Object? _initialArrangementError;
 
@@ -739,10 +740,18 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
       final attempt = _initialArrangementKey;
       _initialArrangementTask = () async {
         try {
-          final accepted = await controller.arrange();
+          final accepted = await controller.arrange(undoable: false);
           if (!mounted) return;
           if (!accepted) {
-            if (!listEquals(attempt, _initialArrangementKey)) {
+            // A relayout or remeasurement can cancel this job without moving
+            // anything. Edges stay hidden until an arrangement succeeds, so try
+            // again unless a newer one is running or the engine keeps declining.
+            final changed = !listEquals(attempt, _initialArrangementKey);
+            _initialArrangementRetries = changed
+                ? 0
+                : _initialArrangementRetries + 1;
+            if (_arrangementCancellation == null &&
+                _initialArrangementRetries <= 3) {
               _scheduleInitialArrangement();
             }
             return;
@@ -1473,6 +1482,46 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     return null;
   }
 
+  List<Object?>? _descriptionKey;
+  List<DiagramRelationship> _description = const [];
+
+  /// Relationships depend on the document and visibility, never on positions.
+  List<DiagramRelationship> _describeScene() {
+    final feedback = controller.lastLayout?.feedbackEdges ?? const <String>{};
+    final collapsed = controller.collapsedIds;
+    final key = <Object?>[
+      widget.relationships,
+      controller.sceneDocument,
+      controller.visibleIds,
+      feedback,
+    ];
+    if (_descriptionKey == null ||
+        !setEquals(_descriptionCollapsed, collapsed) ||
+        !_identicalElements(_descriptionKey!, key)) {
+      _descriptionKey = key;
+      _descriptionCollapsed = collapsed;
+      _description = List.unmodifiable(
+        (widget.relationships ?? GraphRelationships<E>()).describe(
+          RelationshipContext(
+            document: controller.sceneDocument,
+            visibleIds: controller.visibleIds,
+            collapsedIds: collapsed,
+            feedbackEdges: feedback,
+          ),
+        ),
+      );
+    }
+    return _description;
+  }
+
+  Set<String> _descriptionCollapsed = const {};
+  static bool _identicalElements(List<Object?> a, List<Object?> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
   Map<String, (EdgeInfo<E>, EdgeInfo<E>)> _projected = {};
   SceneCoordinates? _projection;
 
@@ -1480,9 +1529,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
   /// did not change keeps its identity, so later stages can skip it.
   EdgeInfo<E> _projectEdge(EdgeInfo<E> edge) {
     final coordinates = sceneCoordinates, projection = _projection;
-    if (projection == null ||
-        projection.bounds != coordinates.bounds ||
-        projection.direction != coordinates.direction) {
+    if (projection == null || !projection.projectsLike(coordinates)) {
       _projection = coordinates;
       _projected = {};
     }
@@ -1525,15 +1572,7 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     Size size, {
     Map<String, Rect> labelObstacles = const {},
   }) {
-    final description = (widget.relationships ?? GraphRelationships<E>())
-        .describe(
-          RelationshipContext(
-            document: controller.sceneDocument,
-            visibleIds: controller.visibleIds,
-            collapsedIds: controller.collapsedIds,
-            feedbackEdges: controller.lastLayout?.feedbackEdges ?? {},
-          ),
-        );
+    final description = _describeScene();
     Map<String, EdgeRoute>? seeds;
     if (_incrementalRouter == null ||
         !identical(_incrementalRouter!.delegate, widget.router) ||

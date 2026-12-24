@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import '../layout.dart';
+import '../scene/scene_index.dart';
 import 'branch_router.dart';
 import 'edge_router.dart';
 import 'route_geometry.dart';
@@ -21,6 +22,10 @@ class IncrementalBranchRouter extends BranchRouter {
   int reused = 0, recomputed = 0;
   IncrementalBranchRouter(this.delegate);
   void beginScene() {
+    if (_sceneLanes != null) _acceptedLanes = _sceneLanes;
+    _sceneLanes = null;
+    _compared = 0;
+    _changed.clear();
     _seen.clear();
     _lanes = null;
     _obstacleList = null;
@@ -31,11 +36,13 @@ class IncrementalBranchRouter extends BranchRouter {
 
   void endScene() => _cache.removeWhere((key, _) => !_seen.contains(key));
   IncrementalBranchSnapshot snapshot() =>
-      IncrementalBranchSnapshot(Map.of(_cache));
+      IncrementalBranchSnapshot(Map.of(_cache), _sceneLanes ?? _acceptedLanes);
   void restore(IncrementalBranchSnapshot snapshot) {
     _cache
       ..clear()
       ..addAll(snapshot._entries);
+    _acceptedLanes = snapshot._lanes;
+    _sceneLanes = null;
   }
 
   // Bundles in one scene share a growing lane list and one obstacle list.
@@ -51,6 +58,41 @@ class IncrementalBranchRouter extends BranchRouter {
       _added.clear();
     }
     return _obstacleSet;
+  }
+
+  // Lanes of the scene behind the cache, compared position by position with the
+  // scene being built. Units away from every difference need no lane query.
+  List<List<Offset>>? _acceptedLanes, _sceneLanes;
+  int _compared = 0;
+  final List<Rect> _changed = [];
+
+  bool _lanesUnchanged(_Entry entry, List<List<Offset>> occupied) {
+    final accepted = _acceptedLanes;
+    if (!identical(_sceneLanes, occupied)) {
+      _sceneLanes = occupied;
+      _compared = 0;
+      _changed.clear();
+    }
+    if (accepted == null || !identical(entry.validated, accepted)) return false;
+    for (; _compared < occupied.length; _compared++) {
+      final next = occupied[_compared];
+      final old = _compared < accepted.length ? accepted[_compared] : null;
+      if (identical(old, next) || (old != null && listEquals(old, next))) {
+        continue;
+      }
+      _changed.add(SceneIndex.pathBounds(next));
+      if (old != null) _changed.add(SceneIndex.pathBounds(old));
+    }
+    final region = entry.region;
+    for (final rect in _changed) {
+      if (rect.left <= region.right &&
+          rect.right >= region.left &&
+          rect.top <= region.bottom &&
+          rect.bottom >= region.top) {
+        return false;
+      }
+    }
+    return true;
   }
 
   List<List<Offset>> _near(List<List<Offset>> occupied, Rect region) {
@@ -87,7 +129,8 @@ class IncrementalBranchRouter extends BranchRouter {
     if (old != null &&
         old.route.avoidedObstacles &&
         listEquals(old.signature, signature) &&
-        _sameLanes(old.lanes, _near(occupiedRoutes, old.region))) {
+        (_lanesUnchanged(old, occupiedRoutes) ||
+            _sameLanes(old.lanes, _near(occupiedRoutes, old.region)))) {
       final added = _added.putIfAbsent(
         old.obstacles,
         () => identical(old.obstacles, current)
@@ -106,6 +149,7 @@ class IncrementalBranchRouter extends BranchRouter {
             ...old.route.branches.values,
           ].every((path) => pathAvoidsRectangles(path, nearby))) {
         reused++;
+        old.validated = occupiedRoutes;
         return old.route;
       }
     }
@@ -139,7 +183,7 @@ class IncrementalBranchRouter extends BranchRouter {
       region,
       _near(occupiedRoutes, region),
       route,
-    );
+    )..validated = occupiedRoutes;
     return route;
   }
 
@@ -192,10 +236,20 @@ class _Entry {
   final Rect region;
   final List<List<Offset>> lanes;
   final BranchRoute route;
+
+  /// Scene lanes this entry was last checked against. A mismatch, for example
+  /// after restoring a snapshot, only costs one exact lane comparison.
+  List<List<Offset>>? validated;
   _Entry(this.signature, this.obstacles, this.region, this.lanes, this.route);
 }
 
 class IncrementalBranchSnapshot {
   final Map<String, _Entry> _entries;
-  IncrementalBranchSnapshot(this._entries);
+  final List<List<Offset>>? _lanes;
+  IncrementalBranchSnapshot(this._entries, [this._lanes]);
+
+  /// The same units without scene lanes, forcing exact lane comparisons.
+  @visibleForTesting
+  IncrementalBranchSnapshot get withoutLanes =>
+      IncrementalBranchSnapshot(_entries);
 }

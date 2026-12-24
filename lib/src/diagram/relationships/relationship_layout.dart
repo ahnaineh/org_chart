@@ -16,6 +16,7 @@ import 'relationships.dart';
 /// Resolves declarative attachments, routes links/bundles and applies the scene
 /// transform. Every domain adapter uses this pipeline.
 class RelationshipLayout {
+  static final _sorted = Expando<List<DiagramRelationship>>();
   final EdgeRouter router;
   final BranchRouter? _branchRouter;
   BranchRouter get branchRouter =>
@@ -273,8 +274,11 @@ class RelationshipLayout {
           : Offset(rect.left + rect.right - shifted.dx, shifted.dy);
     }
 
-    final pending = relationships.toList()
-      ..sort((a, b) => a.id.compareTo(b.id));
+    // A scene description is immutable and reused while topology is unchanged.
+    final pending = List.of(
+      _sorted[relationships] ??= relationships.toList()
+        ..sort((a, b) => a.id.compareTo(b.id)),
+    );
     while (pending.isNotEmpty) {
       bool ready(DiagramRelationship spec) =>
           dependencies(spec).every(result.containsKey);

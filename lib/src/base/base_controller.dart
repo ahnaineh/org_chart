@@ -573,10 +573,12 @@ abstract class BaseGraphController<E> extends ChangeNotifier
   /// through the placement/routing coordinator. Explicit [scheduler] or [evaluate]
   /// overrides select the coordinator path. A document, geometry, visibility,
   /// or settings change while the worker runs makes its result stale.
+  /// Pass [undoable] false for automatic arrangements the user did not request.
   Future<bool> arrange({
     LayoutScheduler? scheduler,
     LayoutRoutingCoordinator coordinator = const LayoutRoutingCoordinator(),
     FutureOr<RoutingFeedback> Function(LayoutResult)? evaluate,
+    bool undoable = true,
   }) async {
     final generation = ++_layoutGeneration;
     _view?.cancelGeometry();
@@ -635,12 +637,14 @@ abstract class BaseGraphController<E> extends ChangeNotifier
     }
     final result = coordinated?.layout;
     if (result == null || cancelled()) return false;
-    transaction(() {
+    void apply() {
       lastArrangement = coordinated;
       _applyLayout(result, visible, sizes, applyPadding: false);
       _layoutRequested = false;
       notifyListeners();
-    });
+    }
+
+    undoable ? transaction(apply) : apply();
     return true;
   }
 

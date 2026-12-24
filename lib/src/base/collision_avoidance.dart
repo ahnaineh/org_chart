@@ -98,19 +98,6 @@ class CollisionAvoidance {
             );
           }
 
-          // Keep the diagram's content origin valid without moving pinned nodes.
-          if (!pinA) {
-            nodeA.position = Offset(
-              mathMax(0, nodeA.position.dx),
-              mathMax(0, nodeA.position.dy),
-            );
-          }
-          if (!pinB) {
-            nodeB.position = Offset(
-              mathMax(0, nodeB.position.dx),
-              mathMax(0, nodeB.position.dy),
-            );
-          }
           if (!pinA) affected?.add(idProvider(nodeA.data));
           if (!pinB) affected?.add(idProvider(nodeB.data));
           movedThisIteration = true;
