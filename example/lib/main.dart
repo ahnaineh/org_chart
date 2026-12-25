@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'examples/family.dart';
+import 'examples/gantt_chart.dart';
 import 'examples/sequence_diagram.dart';
 import 'examples/groups.dart';
 import 'examples/large_chart.dart';
@@ -42,6 +43,12 @@ final List<Example> examples = [
     hint: 'Follow a request through the cache and the database.',
     icon: Icons.swap_horiz,
     build: SequenceExample.new,
+  ),
+  (
+    title: 'Gantt chart',
+    hint: 'Drag a task to move it or drag either end to resize it.',
+    icon: Icons.view_timeline_outlined,
+    build: GanttExample.new,
   ),
   (
     title: 'Family',

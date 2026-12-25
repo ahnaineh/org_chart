@@ -1,0 +1,39 @@
+---
+title: Gantt charts
+sidebar_position: 9
+---
+
+# Gantt charts
+
+Give the chart a bounded width and height. Names stay put as you scroll
+through dates, and dates stay put as you scroll through tasks.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+
+final release = GanttChart<void>(
+  tasks: [
+    GanttTask(
+      id: 'test',
+      label: 'Test',
+      start: DateTime(2026, 8, 3),
+      end: DateTime(2026, 8, 6),
+      progress: .4,
+    ),
+    GanttTask(
+      id: 'ship',
+      label: 'Ship',
+      start: DateTime(2026, 8, 7),
+      end: DateTime(2026, 8, 7),
+      after: ['test'],
+    ),
+  ],
+);
+```
+
+Test takes three days. Ship is a milestone. The arrow goes from the end
+of Test to Ship. Reduce `dayWidth` to see weeks or months.
+
+Pass `onTaskChanged` to let people move a bar or drag either end. On drop
+you get the task and two dates at midnight UTC. Update your list and rebuild
+to keep the change. Only the year, month and day of each date matter.

@@ -29,6 +29,8 @@ void main() {
       expect(find.byType(example.build().runtimeType), findsOneWidget);
       if (example.title == 'Sequence diagram') {
         expect(find.text('Cached orders'), findsOneWidget);
+      } else if (example.title == 'Gantt chart') {
+        expect(find.text('Interviews'), findsOneWidget);
       } else {
         expect(find.byType(NodeCard), findsWidgets);
         expect(controllerOf(tester).nodes, isNotEmpty);
