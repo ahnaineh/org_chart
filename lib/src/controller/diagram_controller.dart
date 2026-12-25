@@ -4,6 +4,7 @@ import '../editing/connection_policy.dart';
 import '../layout/layout.dart';
 import '../layout/layouts/grouped_layout.dart';
 import '../layout/layouts/layered_layout.dart';
+import '../layout/layouts/swimlane_layout.dart';
 import '../layout/layouts/tree_layout.dart';
 import '../model/diagram_document.dart';
 import '../model/graph.dart';
@@ -116,10 +117,15 @@ class DiagramController<E> extends GraphController<E> {
   @override
   final DiagramRelationships<E> defaultRelationships;
   @override
-  DiagramLayout get effectiveLayout =>
-      sceneGraph.groups.isEmpty || layout.arrangesGroups
-      ? layout
-      : GroupedLayout(inner: layout, outer: layout);
+  DiagramLayout get effectiveLayout {
+    final layout = this.layout, groups = sceneGraph.groups;
+    if (groups.isEmpty || layout.arrangesGroups) return layout;
+    return !groups.first.isLane
+        ? GroupedLayout(inner: layout, outer: layout)
+        : layout is LayeredLayout
+        ? SwimlaneLayout(base: layout)
+        : const SwimlaneLayout();
+  }
 
   // Topology
 
@@ -389,6 +395,22 @@ class DiagramController<E> extends GraphController<E> {
     items,
     DiagramGraph(nodes: graph.nodeIds, edges: graph.edges, groups: groups),
   );
+
+  /// Moves nodes into a group or lane, or out of all when [groupId] is null.
+  void moveToGroup(Set<String> nodes, String? groupId) {
+    if (groupId != null && !graph.groups.any((g) => g.id == groupId)) {
+      throw ArgumentError('Unknown group $groupId');
+    }
+    setGroups([
+      for (final g in graph.groups)
+        g.copyWith(
+          members: {
+            ...g.members.difference(nodes),
+            if (g.id == groupId) ...nodes,
+          },
+        ),
+    ]);
+  }
 
   /// Shows a group as a single node, made by [groupItemOf], or expands it.
   void setGroupCollapsed(String id, bool collapsed) {

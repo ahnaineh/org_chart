@@ -17,7 +17,7 @@ import '../routing/route_quality.dart';
 import '../routing/routing_program.dart';
 import '../worker/background_job.dart';
 import 'edge_scene.dart';
-import 'group_bounds.dart';
+import '../layout/group_bounds.dart';
 import 'route_cache.dart';
 import 'scene_settings.dart';
 
@@ -351,7 +351,12 @@ class SceneGeometry<E> {
   EdgeScene<E> _solve(_Inputs<E> inputs, bool moving) {
     final cache = _prepareCache(), relationships = _describe(_feedbackEdges);
     final nodes = {for (final n in inputs.nodes) n.id: n};
-    final groups = groupBounds(controller.sceneGraph.groups, inputs.boundsById);
+    final groups = boundsOfGroups(
+      controller.sceneGraph.groups,
+      inputs.boundsById,
+      orientation: controller.orientation,
+      placed: controller.lastLayout?.groupBounds ?? const {},
+    );
     final routing = _settings.routing;
     var owners = const <String, String>{};
     RouteSnapshot? accepted;
@@ -480,6 +485,7 @@ class SceneGeometry<E> {
         LayoutResult(
           positions: {for (final n in inputs.nodes) n.id: n.renderPosition},
           sizes: {for (final n in inputs.nodes) n.id: n.size},
+          groupBounds: controller.lastLayout?.groupBounds ?? const {},
         ),
         feedbackEdges: _feedbackEdges,
         settled: true,
@@ -592,7 +598,12 @@ class SceneGeometry<E> {
       final cache = RouteCache(settings.routing);
       final snapshots = <(List<EdgeInfo<E>>, RouteSnapshot)>[];
       final nodes = {for (final n in visible) n.id: n};
-      final groups = groupBounds(graph.groups, bounds);
+      final groups = boundsOfGroups(
+        graph.groups,
+        bounds,
+        orientation: inputs.orientation,
+        placed: candidate.groupBounds,
+      );
       var owners = const <String, String>{};
       Future<List<EdgeInfo<E>>> route(Map<String, Rect> labelObstacles) async {
         cache.branches.beginScene();

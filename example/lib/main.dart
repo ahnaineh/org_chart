@@ -5,6 +5,7 @@ import 'examples/large_chart.dart';
 import 'examples/node_editor.dart';
 import 'examples/org_chart.dart';
 import 'examples/process.dart';
+import 'examples/swimlanes.dart';
 
 void main() => runApp(const Gallery());
 
@@ -28,6 +29,12 @@ final List<Example> examples = [
     hint: 'Move a step: edges and labels find new ways around it.',
     icon: Icons.route_outlined,
     build: ProcessExample.new,
+  ),
+  (
+    title: 'Swimlanes',
+    hint: 'Drop a step in another lane to give it to someone else.',
+    icon: Icons.view_stream_outlined,
+    build: SwimlanesExample.new,
   ),
   (
     title: 'Family',

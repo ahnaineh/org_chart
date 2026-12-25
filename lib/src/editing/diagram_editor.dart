@@ -137,20 +137,6 @@ class DiagramEditor<E> extends ChangeNotifier {
     ]);
   }
 
-  /// Moves nodes into a group, or out of every group when [groupId] is null.
-  void moveToGroup(Set<String> nodes, String? groupId) {
-    if (groupId != null) _requireGroup(groupId);
-    controller.setGroups([
-      for (final g in controller.graph.groups)
-        g.copyWith(
-          members: {
-            ...g.members.difference(nodes),
-            if (g.id == groupId) ...nodes,
-          },
-        ),
-    ]);
-  }
-
   /// Nests a group inside another, or at the top level.
   void nestGroup(String id, String? parentId) {
     _requireGroup(id);
@@ -190,7 +176,7 @@ class DiagramEditor<E> extends ChangeNotifier {
     };
     final groups = controller.graph.groups.where((g) {
       final members = controller.graph.groupMembers(g.id);
-      return members.isNotEmpty && ids.containsAll(members);
+      return !g.isLane && members.isNotEmpty && ids.containsAll(members);
     }).toList();
     final groupIds = groups.map((g) => g.id).toSet();
     return DiagramFragment(

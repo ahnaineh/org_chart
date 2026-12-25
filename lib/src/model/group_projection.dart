@@ -57,10 +57,7 @@ class GroupProjection {
         ],
         groups: [
           for (final g in visibleGroups)
-            DiagramGroup(
-              id: g.id,
-              label: g.label,
-              parentId: g.parentId,
+            g.copyWith(
               members: [
                 ...g.members,
                 for (final proxy in proxies.values)

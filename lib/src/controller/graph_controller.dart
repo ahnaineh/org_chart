@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/animation.dart';
 import '../editing/diagram_revision.dart';
 import '../editing/diagram_transactions.dart';
+import '../layout/group_bounds.dart';
 import '../layout/layout.dart';
 import '../layout/layout_coordination.dart';
 import '../layout/layout_scheduler.dart';
@@ -288,6 +289,14 @@ abstract class GraphController<E> extends ChangeNotifier {
       ], add: add);
 
   // Node geometry
+
+  /// The borders of all groups and lanes around their nodes, by ID.
+  Map<String, Rect> get groupBounds => boundsOfGroups(
+    sceneGraph.groups,
+    {for (final node in visibleNodes) node.id: node.renderBounds},
+    orientation: orientation,
+    placed: lastLayout?.groupBounds ?? const {},
+  );
 
   final Set<String> _pinned = {};
 

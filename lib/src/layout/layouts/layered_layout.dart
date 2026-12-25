@@ -147,22 +147,18 @@ class LayeredLayout extends DiagramLayout {
     return result;
   }
 
-  @override
-  LayoutResult computeLayout(LayoutRequest r) {
-    for (final setting in {
-      'crossingSweeps': crossingSweeps,
-      'maxDummyNodes': maxDummyNodes,
-      'crossingRefinementBudget': crossingRefinementBudget,
-    }.entries) {
-      if (setting.value < 0) {
-        throw ArgumentError.value(
-          setting.value,
-          setting.key,
-          'Must be nonnegative',
-        );
-      }
-    }
-    final graph = r.graph;
+  /// The same layout with other [fixedRanks].
+  LayeredLayout withRanks(Map<String, int> fixedRanks) => LayeredLayout(
+    crossingSweeps: crossingSweeps,
+    maxDummyNodes: maxDummyNodes,
+    crossingRefinementBudget: crossingRefinementBudget,
+    ranking: ranking,
+    fixedRanks: fixedRanks,
+  );
+
+  /// The level of every node, starting at 1, and the graph without the edges
+  /// that run against the flow because they close a cycle.
+  ({Map<String, int> levels, DiagramGraph forward}) rank(DiagramGraph graph) {
     // Iterative Kosaraju decomposition avoids recursion on deep diagrams.
     final visited = <String>{}, finished = <String>[];
     for (final root in graph.nodeIds) {
@@ -235,12 +231,30 @@ class LayeredLayout extends DiagramLayout {
         )
         .map((e) => e.id)
         .toSet();
-    final dag = DiagramGraph(
+    final forward = DiagramGraph(
       nodes: graph.nodeIds,
       edges: graph.edges.where((e) => !feedback.contains(e.id)),
     );
-    final levels = _constrainedRanks(dag);
-    final diagnostics = <String>[];
+    return (levels: _constrainedRanks(forward), forward: forward);
+  }
+
+  @override
+  LayoutResult computeLayout(LayoutRequest r) {
+    for (final setting in {
+      'crossingSweeps': crossingSweeps,
+      'maxDummyNodes': maxDummyNodes,
+      'crossingRefinementBudget': crossingRefinementBudget,
+    }.entries) {
+      if (setting.value < 0) {
+        throw ArgumentError.value(
+          setting.value,
+          setting.key,
+          'Must be nonnegative',
+        );
+      }
+    }
+    final graph = r.graph, diagnostics = <String>[];
+    final (:levels, forward: dag) = rank(graph);
     final vertex = {
       for (var i = 0; i < graph.nodeIds.length; i++) graph.nodeIds[i]: i,
     };
@@ -312,7 +326,10 @@ class LayeredLayout extends DiagramLayout {
     return LayoutResult(
       positions: positions,
       sizes: r.sizes,
-      feedbackEdges: feedback,
+      feedbackEdges: {
+        for (final edge in graph.edges)
+          if (dag.edgeById(edge.id) == null) edge.id,
+      },
       diagnostics: [...diagnostics, 'Layer crossings: ${solver.crossings}'],
     );
   }

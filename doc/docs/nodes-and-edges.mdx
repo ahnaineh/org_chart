@@ -37,6 +37,25 @@ When a node grows or shrinks later, only nodes that would overlap move aside.
 Give the controller another `sizeChange` policy to lay everything out again, or
 to leave all nodes in place.
 
+### Screen readers
+
+Screen readers go through the nodes branch by branch, and can select, collapse
+and expand them. `semanticLabelOf` puts the connections into words:
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+Widget chart(DiagramController<String> controller) => Diagram(
+  controller: controller,
+  semanticLabelOf: (person, {required from, required to}) => [
+    if (from.isNotEmpty) 'Reports to ${from.join(' and ')}.',
+    if (to.isNotEmpty) 'Leads ${to.join(', ')}.',
+  ].join(' '),
+  nodeBuilder: (context, node) => Card(child: Text(node.data)),
+);
+```
+
 ## Edges
 
 `edgeStyle` sets the look of all edges, and `edgeStyleOf` changes single ones.

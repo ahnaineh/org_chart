@@ -80,12 +80,15 @@ class DiagramEdge {
   );
 }
 
-/// A group owns direct nodes and may be nested under another group.
+/// A named set of nodes with a border around it. Groups can be nested.
 class DiagramGroup {
   final String id;
   final String label;
   final String? parentId;
   final bool collapsed;
+
+  /// Whether the group is a band along the whole diagram.
+  final bool isLane;
   final Set<String> members;
   DiagramGroup({
     required this.id,
@@ -93,7 +96,16 @@ class DiagramGroup {
     this.label = '',
     this.parentId,
     this.collapsed = false,
+    this.isLane = false,
   }) : members = Set.unmodifiable(members);
+
+  /// A swimlane, such as for one department in a process. Lanes lie side by side
+  /// in the order of their list, can be empty, and cannot be mixed with groups.
+  DiagramGroup.lane({
+    required String id,
+    Iterable<String> members = const [],
+    String label = '',
+  }) : this(id: id, members: members, label: label, isLane: true);
 
   DiagramGroup copyWith({
     String? label,
@@ -104,6 +116,7 @@ class DiagramGroup {
     label: label ?? this.label,
     parentId: parentId,
     collapsed: collapsed ?? this.collapsed,
+    isLane: isLane,
     members: members ?? this.members,
   );
 
@@ -113,6 +126,7 @@ class DiagramGroup {
     label: label,
     parentId: parentId,
     collapsed: collapsed,
+    isLane: isLane,
     members: members,
   );
 }
@@ -184,7 +198,12 @@ class DiagramGraph {
         if (!seen.add(parent)) throw ArgumentError('Cyclic group hierarchy');
         parent = byGroup[parent]!.parentId;
       }
-      if (group.members.isEmpty &&
+      if (group.isLane != groupList.first.isLane ||
+          group.isLane && group.parentId != null) {
+        throw ArgumentError('Lanes cannot be mixed with groups or be nested');
+      }
+      if (!group.isLane &&
+          group.members.isEmpty &&
           !groupList.any((g) => g.parentId == group.id)) {
         throw ArgumentError('Empty group');
       }
@@ -353,7 +372,7 @@ class DiagramGraph {
 
   List<DiagramGroup> groupsForNodes(Set<String> ids) {
     final retained = groups
-        .where((g) => groupMembers(g.id).any(ids.contains))
+        .where((g) => g.isLane || groupMembers(g.id).any(ids.contains))
         .toList();
     final groupIds = retained.map((g) => g.id).toSet();
     return [

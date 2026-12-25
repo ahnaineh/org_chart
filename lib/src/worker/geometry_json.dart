@@ -3,7 +3,7 @@ import '../model/graph.dart';
 
 /// Identifies messages of this package version. A browser may still have the
 /// worker of another one in its cache.
-const protocolVersion = 2;
+const protocolVersion = 3;
 
 double decodeDouble(Object? json) => (json as num).toDouble();
 
@@ -53,10 +53,15 @@ Map<String, T> decodeMap<T>(Object? json, T Function(Object?) decode) => {
 
 List<Object?> encodeGroups(List<DiagramGroup> groups) => [
   for (final group in groups)
-    [group.id, group.parentId, group.members.toList()],
+    [group.id, group.parentId, group.isLane, group.members.toList()],
 ];
 List<DiagramGroup> decodeGroups(Object? json) => [
-  for (final [id as String, parent as String?, members as List]
+  for (final [id as String, parent as String?, lane as bool, members as List]
       in (json as List).cast<List>())
-    DiagramGroup(id: id, parentId: parent, members: members.cast<String>()),
+    DiagramGroup(
+      id: id,
+      parentId: parent,
+      isLane: lane,
+      members: members.cast(),
+    ),
 ];

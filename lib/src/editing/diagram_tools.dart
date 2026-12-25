@@ -121,11 +121,7 @@ class MoveNodeTool extends DiagramTool {
     if (!gridSize.isFinite || gridSize < 0) {
       throw ArgumentError.value(gridSize, 'gridSize');
     }
-    final selection = context.controller.selection;
-    for (final id
-        in selection.contains(event.nodeId)
-            ? selection.toList()
-            : [event.nodeId]) {
+    for (final id in _moved(context, event.nodeId)) {
       context.controller.moveNode(id, context.nodePosition(id) + event.delta);
     }
   }
@@ -147,7 +143,33 @@ class MoveNodeTool extends DiagramTool {
         ),
       );
     }
+    _changeLane(context, event.nodeId);
     context.onDrop?.call(event.nodeId);
+  }
+
+  /// Nodes belong to the lane that they are dropped in.
+  void _changeLane(DiagramToolContext context, String dragged) {
+    final controller = context.connections;
+    if (controller == null) return;
+    final center = context.nodeBounds(dragged).center;
+    final bounds = controller.groupBounds;
+    final moved = _moved(
+      context,
+      dragged,
+    ).where(controller.graph.nodeIds.contains).toSet();
+    for (final lane in controller.graph.groups) {
+      if (lane.isLane &&
+          bounds[lane.id]?.contains(center) == true &&
+          !lane.members.containsAll(moved)) {
+        controller.moveToGroup(moved, lane.id);
+        return;
+      }
+    }
+  }
+
+  static Iterable<String> _moved(DiagramToolContext context, String dragged) {
+    final selection = context.controller.selection;
+    return selection.contains(dragged) ? selection.toList() : [dragged];
   }
 }
 

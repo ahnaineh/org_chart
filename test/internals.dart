@@ -42,7 +42,7 @@ export 'package:dgramz/src/routing/route_search.dart';
 export 'package:dgramz/src/routing/routing_program.dart';
 export 'package:dgramz/src/routing/straight_router.dart';
 export 'package:dgramz/src/scene/edge_scene.dart';
-export 'package:dgramz/src/scene/group_bounds.dart';
+export 'package:dgramz/src/layout/group_bounds.dart';
 export 'package:dgramz/src/scene/scene_coordinates.dart';
 export 'package:dgramz/src/scene/scene_geometry.dart';
 export 'package:dgramz/src/scene/scene_settings.dart';

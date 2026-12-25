@@ -102,6 +102,33 @@ final grouped = DiagramController<String>(
 void collapse() => grouped.setGroupCollapsed('Backend', true);
 ```
 
+### Swimlanes
+
+Lanes show who does what in a process. They run along the whole diagram, side by
+side, in the order of `groups`. Steps at the same stage line up across them.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+
+final process = DiagramController<String>(
+  items: ['Order', 'Check', 'Ship'],
+  idOf: (step) => step,
+  edges: const [
+    DiagramEdge(id: '1', source: 'Order', target: 'Check'),
+    DiagramEdge(id: '2', source: 'Check', target: 'Ship'),
+  ],
+  groups: [
+    DiagramGroup.lane(id: 'customer', label: 'Customer', members: ['Order']),
+    DiagramGroup.lane(id: 'sales', label: 'Sales', members: ['Check']),
+    DiagramGroup.lane(id: 'warehouse', label: 'Warehouse', members: ['Ship']),
+  ],
+  orientation: GraphOrientation.leftToRight,
+);
+```
+
+A step that is dropped in another lane moves there. `moveToGroup` does the same
+from code.
+
 ## Tools
 
 Every gesture is handled by a `DiagramTool`; the first in the list that accepts

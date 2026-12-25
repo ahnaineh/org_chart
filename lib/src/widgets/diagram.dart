@@ -23,7 +23,6 @@ import '../layout/layout.dart';
 import '../layout/layout_coordination.dart';
 import '../model/node.dart';
 import '../scene/edge_scene.dart';
-import '../scene/group_bounds.dart';
 import '../scene/scene_coordinates.dart';
 import '../scene/scene_geometry.dart';
 import '../scene/scene_settings.dart';
@@ -358,6 +357,10 @@ class _DiagramState<E> extends State<Diagram<E>>
   Offset get _canvasOrigin =>
       _coordinates.canvasOrigin - const Offset(_margin, _margin);
 
+  Rect _toCamera(Rect document) => _coordinates
+      .rectToCanvas(document)
+      .shift(_canvasOrigin + const Offset(_margin, _margin));
+
   Offset _toDocument(Offset global) {
     final layer = _nodeLayer.currentContext?.findRenderObject() as RenderBox?;
     return layer == null
@@ -504,14 +507,25 @@ class _DiagramState<E> extends State<Diagram<E>>
     return area?.inflate(virtualization.cacheExtent) ?? Rect.zero;
   }
 
+  /// Where everything is once it has arrived there. The bounds of edges are
+  /// left out until they belong to the current layout.
+  Rect get _arrangedBounds {
+    final layout = _controller.lastLayout;
+    return [
+      for (final node in _controller.visibleNodes) node.bounds,
+      ...?layout?.groupBounds.values,
+      if (!_layoutAnimation.isAnimating &&
+          identical(layout, _paintBoundsLayout))
+        ?_paintBounds,
+    ].fold(Rect.zero, (a, b) => a.isEmpty ? b : a.expandToInclude(b));
+  }
+
   @override
   void fit() {
-    final view = context.size, content = _controller.contentBounds.size;
+    final view = context.size, content = _arrangedBounds;
     if (content.isEmpty || view == null || view.isEmpty) return;
     final padding = math.min(20.0, view.shortestSide / 4);
-    final region =
-        _canvasOrigin &
-        Size(content.width + 2 * _margin, content.height + 2 * _margin);
+    final region = _toCamera(content).inflate(_margin);
     _camera.zoomToRegion(
       // A small diagram is centered at its own size rather than blown up.
       Rect.fromCenter(
@@ -533,9 +547,7 @@ class _DiagramState<E> extends State<Diagram<E>>
     required Duration duration,
     required Curve curve,
   }) => _camera.centerOnRect(
-    _coordinates
-        .rectToCanvas(rect)
-        .shift(_canvasOrigin + const Offset(_margin, _margin)),
+    _toCamera(rect),
     scale: scale,
     animate: duration > Duration.zero,
     duration: duration,
@@ -546,6 +558,7 @@ class _DiagramState<E> extends State<Diagram<E>>
 
   EdgeScene<E>? _measuredScene, _labelledScene;
   Rect? _paintBounds;
+  LayoutResult? _paintBoundsLayout;
   bool _sceneUpdatePending = false;
 
   EdgeScene<E> _resolveScene() {
@@ -577,8 +590,12 @@ class _DiagramState<E> extends State<Diagram<E>>
         crossings: widget.crossings,
         motionOf: widget.edgeMotionOf,
       );
-      if (bounds != _paintBounds) {
-        setState(() => _paintBounds = bounds);
+      final layout = _controller.lastLayout;
+      if (bounds != _paintBounds || !identical(layout, _paintBoundsLayout)) {
+        setState(() {
+          _paintBounds = bounds;
+          _paintBoundsLayout = layout;
+        });
       } else if (_labels != null && !identical(scene, _labelledScene)) {
         _geometryChanged();
       }
@@ -754,9 +771,8 @@ class _DiagramState<E> extends State<Diagram<E>>
       repaint: _repaint,
       coordinates: () => _coordinates,
       groups: _controller.sceneGraph.groups,
-      groupBounds: () => groupBounds(_controller.sceneGraph.groups, {
-        for (final node in _controller.visibleNodes) node.id: node.renderBounds,
-      }),
+      groupBounds: () => _controller.groupBounds,
+      orientation: _controller.orientation,
       highlightedEdges: () => selected == null || selected.isEmpty || _exporting
           ? const []
           : _resolveScene().edges.where((e) => selected.contains(e.id)),

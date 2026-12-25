@@ -59,6 +59,7 @@ export 'src/layout/layouts/grouped_layout.dart';
 export 'src/layout/layouts/layered_layout.dart';
 export 'src/layout/layouts/radial_tree_layout.dart';
 export 'src/layout/layouts/reflected_layout.dart';
+export 'src/layout/layouts/swimlane_layout.dart';
 export 'src/layout/layouts/tree_layout.dart';
 
 // Editing

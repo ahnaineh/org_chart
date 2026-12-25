@@ -122,7 +122,7 @@ void main() {
     c.select(['b'], add: true);
     editor.group('g');
     expect(c.graph.groups.single.members, {'a', 'b'});
-    editor.moveToGroup({'b'}, null);
+    c.moveToGroup({'b'}, null);
     expect(c.graph.groups.single.members, {'a'});
     c.undo();
     expect(c.graph.groups.single.members, {'a', 'b'});

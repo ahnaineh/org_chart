@@ -8,6 +8,7 @@ import '../layout/layouts/layered_layout.dart';
 import '../layout/layouts/radial_tree_layout.dart';
 import '../layout/layouts/reflected_layout.dart';
 import '../layout/layouts/routing_layout.dart';
+import '../layout/layouts/swimlane_layout.dart';
 import '../layout/layouts/tree_layout.dart';
 import 'geometry_json.dart';
 
@@ -114,6 +115,10 @@ final _codecs = <String, _Codec>{
       outer: _nested(j['outer']),
       padding: decodeDouble(j['padding']),
     ),
+  ),
+  'swimlane': _Codec<SwimlaneLayout>(
+    (l) => {'base': encodeLayout(l.base)},
+    (j) => SwimlaneLayout(base: _nested(j['base']) as LayeredLayout),
   ),
   'reflected': _Codec<ReflectedLayout>(
     (l) => {

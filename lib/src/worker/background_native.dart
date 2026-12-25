@@ -23,14 +23,7 @@ BackgroundJob<LayoutResult> startLayout(
         for (final edge in request.graph.edges)
           DiagramEdge(id: edge.id, source: edge.source, target: edge.target),
       ],
-      groups: [
-        for (final group in request.graph.groups)
-          DiagramGroup(
-            id: group.id,
-            parentId: group.parentId,
-            members: group.members,
-          ),
-      ],
+      groups: request.graph.groups,
     ),
   ),
 );
