@@ -31,6 +31,8 @@ void main() {
         expect(find.text('Cached orders'), findsOneWidget);
       } else if (example.title == 'Gantt chart') {
         expect(find.text('Interviews'), findsOneWidget);
+      } else if (example.title == 'Treemap') {
+        expect(find.text('Photos'), findsOneWidget);
       } else {
         expect(find.byType(NodeCard), findsWidgets);
         expect(controllerOf(tester).nodes, isNotEmpty);

@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'examples/family.dart';
 import 'examples/gantt_chart.dart';
-import 'examples/sequence_diagram.dart';
 import 'examples/groups.dart';
 import 'examples/large_chart.dart';
 import 'examples/node_editor.dart';
 import 'examples/org_chart.dart';
 import 'examples/process.dart';
+import 'examples/sequence_diagram.dart';
 import 'examples/swimlanes.dart';
+import 'examples/treemap.dart';
 
 void main() => runApp(const Gallery());
 
@@ -49,6 +50,12 @@ final List<Example> examples = [
     hint: 'Drag a task to move it or drag either end to resize it.',
     icon: Icons.view_timeline_outlined,
     build: GanttExample.new,
+  ),
+  (
+    title: 'Treemap',
+    hint: 'Tap a file type to see its share of the disk.',
+    icon: Icons.dashboard_outlined,
+    build: TreemapExample.new,
   ),
   (
     title: 'Family',

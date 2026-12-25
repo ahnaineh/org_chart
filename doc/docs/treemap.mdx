@@ -1,0 +1,33 @@
+---
+title: Treemaps
+sidebar_position: 10
+---
+
+# Treemaps
+
+Give each leaf a weight. A folder takes up the sum of its files.
+The builder gets a header for the folder and a tile for each file.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+const files = {'Photos': 35, 'Video': 60, 'Audio': 5};
+
+Widget storage() => Treemap<String>(
+  roots: const ['Media'],
+  childrenOf: (name) => name == 'Media' ? files.keys : const [],
+  valueOf: (name) => files[name]!,
+  tileBuilder: (context, tile) => ColoredBox(
+    color: Theme.of(context).colorScheme.primaryContainer,
+    child: Center(child: Text(tile.data, overflow: TextOverflow.ellipsis)),
+  ),
+);
+```
+
+`tile.share` is a fraction of the whole chart. Use `tile.size` to decide
+how much detail fits. Tiles under 12 logical pixels on either side get a
+solid fill instead. A zero weight takes no space.
+
+Set `maxDepth` to zero to show just the roots. Their weights still include
+every leaf.
