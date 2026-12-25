@@ -61,6 +61,37 @@ Widget process(DiagramController<String> controller) => Diagram(
 `edge.data` is what you passed to `DiagramEdge.data`. `edgeMotionOf` animates
 edges, for example with dots that travel along them.
 
+`start` and `end` put a symbol at either end of an edge:
+
+| `EdgeEnding` | Use |
+| --- | --- |
+| `none`, `arrow`, `triangle` | Flow |
+| `hollowTriangle` | Inheritance in UML |
+| `diamond`, `hollowDiamond` | Composition and aggregation in UML |
+| `hollowCircle`, `many`, `zeroOrMany` | Zero or one, many, and zero or more rows in a database |
+| `circle` | Connections |
+
+Extend `EdgeEnding` to draw your own. The edge comes from the left and ends at
+the origin:
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+class Square extends EdgeEnding {
+  const Square();
+
+  @override
+  double get length => 1;
+
+  @override
+  void paint(Canvas canvas, double size, Paint stroke) =>
+      canvas.drawRect(Rect.fromLTRB(-size, -size / 2, 0, size / 2), stroke);
+}
+
+const style = EdgeStyle(start: Square(), end: EdgeEnding.none);
+```
+
 Hidden edges (`EdgeStyle(hidden: true)`) are not drawn, but still influence the
 layout.
 
@@ -106,10 +137,12 @@ import 'package:dgramz/dgramz.dart';
 const spacious = RoutingOptions(
   router: OrthogonalEdgeRouter(clearance: 24, edgeSeparation: 16),
 );
+const curved = RoutingOptions(router: CurvedEdgeRouter());
 const straight = RoutingOptions(router: StraightEdgeRouter());
 ```
 
 Clearance is a preference: a narrow gap is still used when it is the only way.
-`PolylineEdgeRouter` takes shortcuts at an angle. In a tree, the children of a
+`CurvedEdgeRouter` draws a sweep from node to node, and wide bends around nodes
+in the way. `PolylineEdgeRouter` takes shortcuts at an angle. In a tree, the children of a
 node share one line; to draw them separately, set
 `controller.relationships = TreeRelationships(bundleChildren: false)`.

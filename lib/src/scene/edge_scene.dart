@@ -3,7 +3,6 @@ import 'dart:ui';
 import '../edges/edge_crossings.dart';
 import '../edges/edge_models.dart';
 import '../edges/edge_motion.dart';
-import '../edges/edge_endings.dart';
 import '../edges/edge_stroke_plan.dart';
 import '../geometry/scene_index.dart';
 import '../labels/edge_label_layout.dart';

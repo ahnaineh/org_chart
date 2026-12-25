@@ -1,6 +1,7 @@
 import 'dart:convert';
 import '../geometry/geometry.dart';
 import '../layout/layout.dart';
+import '../routing/curved_router.dart';
 import '../routing/edge_router.dart';
 import '../routing/orthogonal_router.dart';
 import '../routing/polyline_router.dart';
@@ -23,6 +24,10 @@ abstract final class RoutingProtocol {
       'maxVertices': router.maxVertices,
       'maxVisibilityTests': router.maxVisibilityTests,
       'fallback': RoutingProtocol.router(router.fallback),
+    },
+    CurvedEdgeRouter() when router.runtimeType == CurvedEdgeRouter => {
+      'type': 'curved',
+      'guide': RoutingProtocol.router(router.guide),
     },
     OrthogonalEdgeRouter() when router.runtimeType == OrthogonalEdgeRouter => {
       'type': 'orthogonal',
@@ -58,6 +63,10 @@ abstract final class RoutingProtocol {
           maxVertices: json['maxVertices'] as int,
           maxVisibilityTests: json['maxVisibilityTests'] as int,
           fallback: readRouter(json['fallback'] as Map) as OrthogonalEdgeRouter,
+        );
+      case 'curved':
+        return CurvedEdgeRouter(
+          guide: readRouter(json['guide'] as Map) as OrthogonalEdgeRouter,
         );
       case 'orthogonal':
         final [bend, crossing, contact, overlap] = (json['costs'] as List)

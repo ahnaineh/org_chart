@@ -37,8 +37,8 @@ class EdgePathRenderer {
     final start = style.startEnding, end = style.endEnding;
     final path = _shortened(
       buildPath(points),
-      start.inset * size,
-      end.inset * size,
+      start.inset(size),
+      end.inset(size),
     );
     final dash = style.dash ?? const <double>[];
     if (dash.isEmpty) {
@@ -48,8 +48,8 @@ class EdgePathRenderer {
         drawDashedMetric(canvas, metric, dash, paint);
       }
     }
-    start.paint(canvas, points.first, points.first - points[1], size, paint);
-    end.paint(
+    start.paintAt(canvas, points.first, points.first - points[1], size, paint);
+    end.paintAt(
       canvas,
       points.last,
       points.last - points[points.length - 2],

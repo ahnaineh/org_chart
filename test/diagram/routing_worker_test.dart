@@ -185,6 +185,7 @@ void main() {
         distributePorts: false,
       ),
       const PolylineEdgeRouter(clearance: 20),
+      const CurvedEdgeRouter(guide: OrthogonalEdgeRouter(clearance: 7)),
     ]) {
       for (final direction in GraphOrientation.values) {
         final requests = fixture(direction);
@@ -205,6 +206,7 @@ void main() {
     for (final router in <EdgeRouter>[
       const OrthogonalEdgeRouter(clearance: 64),
       const PolylineEdgeRouter(),
+      const CurvedEdgeRouter(),
     ]) {
       final requests = fixture(GraphOrientation.leftToRight);
       final process = await Process.start('node', [

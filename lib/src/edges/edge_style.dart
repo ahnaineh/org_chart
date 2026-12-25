@@ -1,34 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
+import 'edge_endings.dart';
 
-/// The symbol at an end of an edge.
-enum EdgeEnding {
-  none,
-  arrow,
-
-  /// A filled arrow head.
-  triangle,
-
-  /// Inheritance in UML.
-  hollowTriangle,
-
-  /// Composition in UML.
-  diamond,
-
-  /// Aggregation in UML.
-  hollowDiamond,
-  circle,
-  hollowCircle,
-
-  /// Exactly one, in the crow's foot notation for databases.
-  bar,
-
-  /// Many, in the crow's foot notation.
-  many,
-  oneOrMany,
-  zeroOrOne,
-  zeroOrMany,
-}
+export 'edge_endings.dart' hide EdgeEndingPlacement;
 
 /// How an edge is drawn. Unset values fall back to the diagram's edge style,
 /// and from there to the ambient theme.
@@ -82,6 +56,16 @@ class EdgeStyle {
         );
 
   double get strokeWidth => width ?? 1;
+  EdgeEnding get startEnding => start ?? EdgeEnding.none;
+  EdgeEnding get endEnding => end ?? EdgeEnding.arrow;
+  double get symbolSize => endingSize ?? 10;
+
+  /// How far anything of the edge lies from its line.
+  double get reach =>
+      strokeWidth / 2 +
+      (startEnding == EdgeEnding.none && endEnding == EdgeEnding.none
+          ? 0
+          : symbolSize / 2);
 
   Paint toPaint() {
     final base = color ?? const Color(0xff000000);

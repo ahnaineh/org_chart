@@ -25,6 +25,8 @@ class IncrementalRouter extends EdgeRouter {
   IncrementalRouter(this.delegate);
   @override
   double get preferredClearance => delegate.preferredClearance;
+  @override
+  bool get sharesStems => delegate.sharesStems;
 
   IncrementalRouteSnapshot snapshot() =>
       IncrementalRouteSnapshot._(Map.of(_cache));

@@ -170,6 +170,7 @@ class _NodeEditorExampleState extends State<NodeEditorExample> {
           controller: controller,
           editor: editor,
           edgeStyle: const EdgeStyle(width: 2, end: EdgeEnding.none),
+          routing: const RoutingOptions(router: CurvedEdgeRouter()),
           interaction: DiagramInteraction(
             showPorts: true,
             marqueeSelection: _marquee,

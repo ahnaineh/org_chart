@@ -54,6 +54,7 @@ class _ProcessExampleState extends State<ProcessExample> {
     levelSpacing: 70,
   );
   var _crossings = EdgeCrossingStyle.bridge;
+  var _routing = const RoutingOptions();
   bool _animated = false;
 
   @override
@@ -80,6 +81,18 @@ class _ProcessExampleState extends State<ProcessExample> {
             ),
           ],
         ),
+        DropdownMenu<EdgeRouter>(
+          label: const Text('Lines'),
+          initialSelection: _routing.router,
+          onSelected: (router) =>
+              setState(() => _routing = RoutingOptions(router: router!)),
+          dropdownMenuEntries: const [
+            DropdownMenuEntry(value: OrthogonalEdgeRouter(), label: 'Angled'),
+            DropdownMenuEntry(value: CurvedEdgeRouter(), label: 'Curved'),
+            DropdownMenuEntry(value: PolylineEdgeRouter(), label: 'Shortest'),
+            DropdownMenuEntry(value: StraightEdgeRouter(), label: 'Straight'),
+          ],
+        ),
         SegmentedButton(
           segments: [
             for (final style in EdgeCrossingStyle.values)
@@ -99,6 +112,7 @@ class _ProcessExampleState extends State<ProcessExample> {
         controller: controller,
         edgeStyle: const EdgeStyle(width: 1.5, end: EdgeEnding.arrow),
         crossings: EdgeCrossings(style: _crossings),
+        routing: _routing,
         edgeMotionOf: _animated
             ? (edge) => EdgeMotion(color: colors.primary)
             : null,

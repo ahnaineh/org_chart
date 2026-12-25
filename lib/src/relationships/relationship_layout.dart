@@ -158,6 +158,11 @@ class RelationshipLayout {
         (dependencies[spec.id] ??= {}).add(anchor.relationshipId);
       }
     }
+    // Edges from a junction cannot do without the line that leads to it.
+    String? bundleOf(DiagramRelationship spec) =>
+        router.sharesStems || spec.sourceJunction != null
+        ? spec.bundleId
+        : null;
     Offset? resolve(RelationshipAnchor? anchor, String nodeId) {
       if (anchor == null) return null;
       final rect = rectangles[nodeId]!;
@@ -266,11 +271,12 @@ class RelationshipLayout {
           dependencies[spec.id]?.any((id) => !result.containsKey(id)) ?? false;
       final blockedBundles = {
         for (final spec in pending)
-          if (spec.bundleId != null && isBlocked(spec)) spec.bundleId!,
+          if (bundleOf(spec) != null && isBlocked(spec)) bundleOf(spec)!,
       };
       final batch = [
         for (final spec in pending)
-          if (!isBlocked(spec) && !blockedBundles.contains(spec.bundleId)) spec,
+          if (!isBlocked(spec) && !blockedBundles.contains(bundleOf(spec)))
+            spec,
       ];
       if (batch.isEmpty) {
         throw ArgumentError('Cyclic relationship attachment dependencies');
@@ -284,7 +290,7 @@ class RelationshipLayout {
             (s) =>
                 !s.feedback &&
                 s.source != s.target &&
-                s.bundleId == null &&
+                bundleOf(s) == null &&
                 !s.direct,
           )
           .toList();
@@ -375,14 +381,14 @@ class RelationshipLayout {
           data: spec.data,
         );
         initial[spec.id] = edge;
-        if (spec.bundleId != null) {
-          final group = bundles.putIfAbsent(spec.bundleId!, () => []);
+        if (bundleOf(spec) case final bundle?) {
+          final group = bundles.putIfAbsent(bundle, () => []);
           if (group.isNotEmpty &&
               (group.first.points.first != edge.points.first ||
                   (group.first.sourceJunction?.id ?? group.first.source.id) !=
                       (edge.sourceJunction?.id ?? sourceId))) {
             throw ArgumentError(
-              'Bundle members must share an attachment: ${spec.bundleId}',
+              'Bundle members must share an attachment: $bundle',
             );
           }
           group.add(edge);

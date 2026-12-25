@@ -76,8 +76,23 @@ void main() {
     }
   });
 
+  testWidgets('applications can draw their own', (tester) async {
+    final at = await draw(tester, line.merge(const EdgeStyle(end: _Square())));
+    expect(isInk(at(70, 45)), isTrue);
+    expect(isInk(at(90, 45)), isTrue);
+    expect(isInk(at(50, 45)), isFalse);
+  });
+
   testWidgets('every symbol fits an edge shorter than itself', (tester) async {
-    for (final ending in EdgeEnding.values) {
+    for (final ending in const [
+      EdgeEnding.none,
+      EdgeEnding.arrow,
+      EdgeEnding.triangle,
+      EdgeEnding.hollowDiamond,
+      EdgeEnding.circle,
+      EdgeEnding.zeroOrMany,
+      _Square(),
+    ]) {
       final recorder = _Edge(
         line.merge(EdgeStyle(start: ending, end: ending)),
         const [Offset.zero, Offset(3, 0)],
@@ -89,9 +104,9 @@ void main() {
 
   test('styles merge each end separately', () {
     const base = EdgeStyle(start: EdgeEnding.circle, endingSize: 14);
-    final merged = base.merge(const EdgeStyle(end: EdgeEnding.bar));
+    final merged = base.merge(const EdgeStyle(end: EdgeEnding.many));
     expect(merged.start, EdgeEnding.circle);
-    expect(merged.end, EdgeEnding.bar);
+    expect(merged.end, EdgeEnding.many);
     expect(merged.endingSize, 14);
   });
 }
@@ -105,4 +120,15 @@ class _Edge extends CustomPainter {
       EdgePathRenderer(style: style).draw(canvas, points);
   @override
   bool shouldRepaint(_Edge old) => true;
+}
+
+class _Square extends EdgeEnding {
+  const _Square();
+  @override
+  double get length => 2;
+  @override
+  void paint(Canvas canvas, double size, Paint stroke) => canvas.drawRect(
+    Rect.fromLTRB(-2 * size, -size, 0, size),
+    Paint()..color = stroke.color,
+  );
 }

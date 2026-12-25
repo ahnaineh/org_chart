@@ -1,122 +1,141 @@
 import 'package:flutter/painting.dart';
-import 'edge_style.dart';
 
-/// The symbols of [EdgeEnding], as they lie along an edge.
-extension EdgeEndingSymbol on EdgeEnding {
-  /// How much of the edge the symbol covers, for an [EdgeStyle.endingSize] of
-  /// one.
-  double get length => switch (this) {
-    EdgeEnding.none => 0,
-    EdgeEnding.arrow || EdgeEnding.triangle || EdgeEnding.hollowTriangle => .9,
-    EdgeEnding.diamond || EdgeEnding.hollowDiamond => 1.6,
-    EdgeEnding.circle || EdgeEnding.hollowCircle => 1,
-    EdgeEnding.bar => .7,
-    EdgeEnding.many => 1,
-    EdgeEnding.oneOrMany => 1.4,
-    EdgeEnding.zeroOrOne => 1.7,
-    EdgeEnding.zeroOrMany => 2,
-  };
+/// The symbol at an end of an edge. Extend this class to draw your own.
+abstract class EdgeEnding {
+  const EdgeEnding();
 
-  /// How far before its tip the edge stops, so that it does not show through.
-  double get inset => switch (this) {
-    EdgeEnding.none ||
-    EdgeEnding.arrow ||
-    EdgeEnding.bar ||
-    EdgeEnding.many ||
-    EdgeEnding.oneOrMany => 0,
-    // The symbol draws the line within itself.
-    _ => length,
-  };
+  static const EdgeEnding none = _None();
+  static const EdgeEnding arrow = _Arrow();
+
+  /// A filled arrow head.
+  static const EdgeEnding triangle = _Polygon(_triangle);
+
+  /// Inheritance in UML.
+  static const EdgeEnding hollowTriangle = _Polygon(_triangle, hollow: true);
+
+  /// Composition in UML.
+  static const EdgeEnding diamond = _Polygon(_diamond);
+
+  /// Aggregation in UML.
+  static const EdgeEnding hollowDiamond = _Polygon(_diamond, hollow: true);
+  static const EdgeEnding circle = _Circle();
+
+  /// Zero or one, in diagrams of databases.
+  static const EdgeEnding hollowCircle = _Circle(hollow: true);
+
+  /// Many, in diagrams of databases.
+  static const EdgeEnding many = _CrowsFoot();
+  static const EdgeEnding zeroOrMany = _CrowsFoot(optional: true);
+
+  /// How much of the edge the symbol covers, for a size of one.
+  double get length;
+
+  /// Whether the edge continues to its end behind the symbol. Otherwise it
+  /// stops where the symbol begins.
+  bool get showsEdge => false;
+
+  /// Draws the symbol for an edge that comes from the left and ends at the
+  /// origin. The symbol therefore lies between `-length * size` and zero.
+  void paint(Canvas canvas, double size, Paint stroke);
+
+  static const _triangle = [Offset.zero, Offset(-.9, -.45), Offset(-.9, .45)];
+  static const _diamond = [
+    Offset.zero,
+    Offset(-.8, -.45),
+    Offset(-1.6, 0),
+    Offset(-.8, .45),
+  ];
+}
+
+/// How the package places endings on edges.
+extension EdgeEndingPlacement on EdgeEnding {
+  /// How far before its end the edge stops.
+  double inset(double size) => showsEdge ? 0 : length * size;
 
   /// Draws the symbol of an edge that arrives at [tip] in [direction].
-  void paint(
+  void paintAt(
     Canvas canvas,
     Offset tip,
     Offset direction,
     double size,
     Paint stroke,
   ) {
-    if (this == EdgeEnding.none || direction == Offset.zero) return;
-    final along = direction / direction.distance;
-    final across = Offset(-along.dy, along.dx);
-
-    /// The point [back] from the tip and [aside] from the edge.
-    Offset at(double back, [double aside = 0]) =>
-        tip - along * (back * size) + across * (aside * size);
-    void line(Offset a, Offset b) => canvas.drawLine(a, b, stroke);
-    void shape(List<Offset> points, {required bool filled}) {
-      final path = Path()..addPolygon(points, true);
-      if (filled) canvas.drawPath(path, _filled(stroke));
-      canvas.drawPath(path, stroke);
-    }
-
-    void bar(double back) => line(at(back, -.5), at(back, .5));
-    void ring(double back, double radius, {bool filled = false}) => canvas
-        .drawCircle(at(back), radius * size, filled ? _filled(stroke) : stroke);
-    void crowsFoot() {
-      for (final side in const [-.5, .5]) {
-        line(at(1), at(0, side));
-      }
-    }
-
-    switch (this) {
-      case EdgeEnding.none:
-        break;
-      case EdgeEnding.arrow:
-        canvas.drawPath(
-          Path()..addPolygon([at(length, -.5), tip, at(length, .5)], false),
-          stroke,
-        );
-      case EdgeEnding.triangle || EdgeEnding.hollowTriangle:
-        shape([
-          tip,
-          at(length, -.45),
-          at(length, .45),
-        ], filled: this == EdgeEnding.triangle);
-      case EdgeEnding.diamond || EdgeEnding.hollowDiamond:
-        shape([
-          tip,
-          at(length / 2, -.45),
-          at(length),
-          at(length / 2, .45),
-        ], filled: this == EdgeEnding.diamond);
-      case EdgeEnding.circle || EdgeEnding.hollowCircle:
-        ring(.5, .5, filled: this == EdgeEnding.circle);
-      case EdgeEnding.bar:
-        bar(length);
-      case EdgeEnding.many:
-        crowsFoot();
-      case EdgeEnding.oneOrMany:
-        crowsFoot();
-        bar(length);
-      case EdgeEnding.zeroOrOne:
-        bar(.6);
-        ring(1.35, .35);
-        line(at(1), tip);
-      case EdgeEnding.zeroOrMany:
-        crowsFoot();
-        ring(1.65, .35);
-        line(at(1.3), tip);
-    }
+    canvas
+      ..save()
+      ..translate(tip.dx, tip.dy)
+      ..rotate(direction.direction);
+    paint(canvas, size, stroke);
+    canvas.restore();
   }
-
-  static Paint _filled(Paint stroke) => Paint()..color = stroke.color;
 }
 
-/// The parts of [style] that lie at the ends of an edge.
-extension EdgeStyleEndings on EdgeStyle {
-  EdgeEnding get startEnding => start ?? EdgeEnding.none;
-  EdgeEnding get endEnding => end ?? EdgeEnding.arrow;
-  double get symbolSize => endingSize ?? 10;
+Paint _fill(Paint stroke) => Paint()..color = stroke.color;
 
-  /// How much of the edge the symbols at its ends cover.
-  double get startRoom => startEnding.length * symbolSize;
-  double get endRoom => endEnding.length * symbolSize;
+class _None extends EdgeEnding {
+  const _None();
+  @override
+  double get length => 0;
+  @override
+  void paint(Canvas canvas, double size, Paint stroke) {}
+}
 
-  /// How far anything of the edge lies from its line.
-  double get reach =>
-      strokeWidth / 2 +
-      (startEnding == EdgeEnding.none && endEnding == EdgeEnding.none
-          ? 0
-          : symbolSize / 2);
+class _Arrow extends EdgeEnding {
+  const _Arrow();
+  @override
+  double get length => .9;
+  @override
+  bool get showsEdge => true;
+  @override
+  void paint(Canvas canvas, double size, Paint stroke) => canvas.drawPath(
+    Path()..addPolygon([
+      Offset(-.9, -.5) * size,
+      Offset.zero,
+      Offset(-.9, .5) * size,
+    ], false),
+    stroke,
+  );
+}
+
+class _Polygon extends EdgeEnding {
+  final List<Offset> corners;
+  final bool hollow;
+  const _Polygon(this.corners, {this.hollow = false});
+  @override
+  double get length => corners.fold(0, (far, p) => -p.dx > far ? -p.dx : far);
+  @override
+  void paint(Canvas canvas, double size, Paint stroke) {
+    final path = Path()..addPolygon([for (final p in corners) p * size], true);
+    if (!hollow) canvas.drawPath(path, _fill(stroke));
+    canvas.drawPath(path, stroke);
+  }
+}
+
+class _Circle extends EdgeEnding {
+  final bool hollow;
+  const _Circle({this.hollow = false});
+  @override
+  double get length => 1;
+  @override
+  void paint(Canvas canvas, double size, Paint stroke) => canvas.drawCircle(
+    Offset(-size / 2, 0),
+    size / 2,
+    hollow ? stroke : _fill(stroke),
+  );
+}
+
+class _CrowsFoot extends EdgeEnding {
+  /// Adds a circle before the foot.
+  final bool optional;
+  const _CrowsFoot({this.optional = false});
+  @override
+  double get length => optional ? 1.7 : 1;
+  @override
+  void paint(Canvas canvas, double size, Paint stroke) {
+    for (final side in const [-.5, 0.0, .5]) {
+      canvas.drawLine(Offset(-size, 0), Offset(0, side * size), stroke);
+    }
+    if (optional) {
+      canvas.drawCircle(const Offset(-1.35, 0) * size, .35 * size, stroke);
+    }
+  }
 }

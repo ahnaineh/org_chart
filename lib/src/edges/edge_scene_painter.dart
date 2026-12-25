@@ -1,6 +1,5 @@
 import 'package:flutter/rendering.dart';
 import 'edge_crossings.dart';
-import 'edge_endings.dart';
 import 'edge_models.dart';
 import 'edge_motion.dart';
 import 'edge_path_renderer.dart';
@@ -64,8 +63,10 @@ class EdgeScenePainter<E> extends CustomPainter {
         'terminal:${edge.id}': CrossingStroke(
           _path('terminal:${edge.id}', plan.terminalPoints[edge.id]!),
           {edge.id},
-          startRoom: styles[edge.id]!.startRoom,
-          endRoom: styles[edge.id]!.endRoom,
+          startRoom:
+              styles[edge.id]!.startEnding.length * styles[edge.id]!.symbolSize,
+          endRoom:
+              styles[edge.id]!.endEnding.length * styles[edge.id]!.symbolSize,
         ),
       for (final (path, _) in plan.sharedStrokes)
         sharedId(path): CrossingStroke(_path(sharedId(path), path), {

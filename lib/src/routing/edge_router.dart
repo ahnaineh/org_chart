@@ -98,6 +98,10 @@ abstract class EdgeRouter {
   double get preferredClearance => 12;
   EdgeRoute route(EdgeRouteRequest request);
 
+  /// Whether siblings in a tree share the first part of their way. They get
+  /// separate routes otherwise.
+  bool get sharesStems => true;
+
   /// Router used while attached nodes are moving. Its routes are provisional:
   /// the surface solves them again with this router once movement stops.
   /// Override it to trade route quality for latency; the default changes nothing.

@@ -39,6 +39,7 @@ export 'src/relationships/relationships.dart';
 
 // Routing
 export 'src/routing/branch_router.dart' show BranchRouter;
+export 'src/routing/curved_router.dart' show CurvedEdgeRouter;
 export 'src/routing/edge_router.dart'
     show EdgeRoute, EdgeRouteRequest, EdgeRouter, PortSide;
 export 'src/routing/group_boundaries.dart' show GroupBoundaryRouting;

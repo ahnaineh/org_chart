@@ -321,11 +321,18 @@ class _LabelSearch {
   bool get _coversBend {
     // Turns are drawn rounded.
     final rect = _rectAt(position).inflate(8);
-    for (var i = 1; i < _path.length - 1; i++) {
-      if (rect.contains(_path[i])) return true;
-    }
-    return false;
+    return _bends.any(rect.contains);
   }
+
+  /// Where the edge turns sharply. Curves are easy to follow.
+  late final List<Offset> _bends = [
+    for (var i = 1; i < _path.length - 1; i++)
+      if (_turn(_path[i] - _path[i - 1], _path[i + 1] - _path[i]) > math.pi / 6)
+        _path[i],
+  ];
+
+  static double _turn(Offset a, Offset b) =>
+      math.atan2(a.dx * b.dy - a.dy * b.dx, a.dx * b.dx + a.dy * b.dy).abs();
 
   /// Moves along the edge to the nearest free place, on a straight part if there
   /// is one.
