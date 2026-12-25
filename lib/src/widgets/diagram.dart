@@ -756,7 +756,7 @@ class _DiagramState<E> extends State<Diagram<E>>
           : _resolveScene().edges.where((e) => selected.contains(e.id)),
       previews: () => _tools.previewPaths,
       previewStyle: _styler.base.merge(
-        const EdgeStyle(dash: [4, 4], ending: EdgeEnding.arrow),
+        const EdgeStyle(dash: [4, 4], end: EdgeEnding.arrow),
       ),
       color: theme.colorScheme.primary,
       labelStyle: (theme.textTheme.labelSmall ?? const TextStyle()).copyWith(

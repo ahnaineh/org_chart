@@ -40,9 +40,14 @@ class CrossingStroke {
   /// The edges it belongs to. Strokes of the same edge never jump over another.
   final Set<String> owners;
 
-  /// Whether it ends with an arrow or a dot, which stays free.
-  final bool hasEnding;
-  const CrossingStroke(this.points, this.owners, {this.hasEnding = false});
+  /// What the symbols at its ends cover, which stays free.
+  final double startRoom, endRoom;
+  const CrossingStroke(
+    this.points,
+    this.owners, {
+    this.startRoom = 0,
+    this.endRoom = 0,
+  });
 }
 
 /// Rounds the corners of strokes and decorates their crossings. Drawing,
@@ -77,14 +82,14 @@ class EdgeCrossingResolver {
     final ids = strokes.keys.toList()..sort();
     final signature = <Object?>[
       settings,
-      renderer.arrowHeadLength,
       renderer.runtimeType,
       renderer.geometryKey,
       renderer.cornerRadius,
       ...renderer.obstacles,
       for (final id in ids) ...[
         id,
-        strokes[id]!.hasEnding,
+        strokes[id]!.startRoom,
+        strokes[id]!.endRoom,
         strokes[id]!.points.length,
         ...strokes[id]!.points,
         ...(strokes[id]!.owners.toList()..sort()),
@@ -181,9 +186,7 @@ class EdgeCrossingResolver {
           segment,
           distance,
           radius: settings.radius,
-          reserved: strokes[segment.id]!.hasEnding
-              ? renderer.arrowHeadLength
-              : 0,
+          stroke: strokes[segment.id]!,
         );
         final chosen = _choose(
           hop(a, at.$1),
@@ -395,14 +398,14 @@ class _Hop {
     _Segment segment,
     double at, {
     required double radius,
-    required double reserved,
+    required CrossingStroke stroke,
   }) {
     final room = [
       radius,
       at - segment.start,
       segment.end - at,
-      at - 1,
-      segment.pathLength - reserved - at,
+      at - math.max(1, stroke.startRoom),
+      segment.pathLength - stroke.endRoom - at,
     ].reduce(math.min);
     return _Hop._(segment, at - room, at + room, room, 1);
   }
@@ -461,8 +464,6 @@ class CrossingPathRenderer extends EdgePathRenderer {
         style: base.style,
         cornerRadius: base.cornerRadius,
         obstacles: base.obstacles,
-        arrowHeadLength: base.arrowHeadLength,
-        arrowHeadAngle: base.arrowHeadAngle,
       );
   @override
   Object get geometryKey => path;

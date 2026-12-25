@@ -1,5 +1,6 @@
 import 'package:flutter/rendering.dart';
 import 'edge_crossings.dart';
+import 'edge_endings.dart';
 import 'edge_models.dart';
 import 'edge_motion.dart';
 import 'edge_path_renderer.dart';
@@ -50,13 +51,21 @@ class EdgeScenePainter<E> extends CustomPainter {
     final obstacles = nodeBounds?.call() ?? const <Rect>[];
     String sharedId(List<Offset> path) =>
         'shared:${plan.sharedOwners[path]?.$1}';
-    final styles = {for (final edge in plan.edges) edge.id: styler.of(edge)};
+    const noStart = EdgeStyle(start: EdgeEnding.none);
+    // What branches off a shared stroke starts there, not at a node.
+    final styles = {
+      for (final edge in plan.edges)
+        edge.id: plan.terminalPoints[edge.id]!.first == edge.points.first
+            ? styler.of(edge)
+            : styler.of(edge).merge(noStart),
+    };
     final strokes = <String, CrossingStroke>{
       for (final edge in plan.edges)
         'terminal:${edge.id}': CrossingStroke(
           _path('terminal:${edge.id}', plan.terminalPoints[edge.id]!),
           {edge.id},
-          hasEnding: styles[edge.id]!.ending != EdgeEnding.none,
+          startRoom: styles[edge.id]!.startRoom,
+          endRoom: styles[edge.id]!.endRoom,
         ),
       for (final (path, _) in plan.sharedStrokes)
         sharedId(path): CrossingStroke(_path(sharedId(path), path), {
@@ -84,12 +93,10 @@ class EdgeScenePainter<E> extends CustomPainter {
 
     for (final (path, style) in plan.sharedStrokes) {
       final id = sharedId(path);
-      final renderer = draw(
-        id,
-        style.merge(const EdgeStyle(ending: EdgeEnding.none)),
-      );
+      final owners = plan.sharedOwners[path]?.$2 ?? <EdgeInfo<E>>[];
+      final renderer = draw(id, _sharedStyle(path, style, owners));
       // A shared stroke is animated once, by its first active owner.
-      for (final edge in plan.sharedOwners[path]?.$2 ?? <EdgeInfo<E>>[]) {
+      for (final edge in owners) {
         if (_drawMotion(canvas, id, strokes[id]!.points, renderer, edge)) break;
       }
     }
@@ -103,6 +110,19 @@ class EdgeScenePainter<E> extends CustomPainter {
     }
     canvas.restore();
     onPainted?.call();
+  }
+
+  /// [style] with the symbol at the source of the edges that leave it together
+  /// along [path].
+  EdgeStyle _sharedStyle(
+    List<Offset> path,
+    EdgeStyle style,
+    List<EdgeInfo<E>> owners,
+  ) {
+    EdgeEnding at(Offset end) => owners.any((edge) => edge.points.first == end)
+        ? style.startEnding
+        : EdgeEnding.none;
+    return style.merge(EdgeStyle(start: at(path.first), end: at(path.last)));
   }
 
   List<Offset> _path(String id, List<Offset> path) =>

@@ -43,7 +43,7 @@ void main() {
         ],
       );
       final styler = EdgeStyler<String>(
-        EdgeStyle(width: 4, ending: EdgeEnding.none),
+        EdgeStyle(width: 4, end: EdgeEnding.none),
       );
       EdgeScenePainter<String>(
         plan: () => EdgeStrokePlan.build(geometry: [edge], styler: styler),

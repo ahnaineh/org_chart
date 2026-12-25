@@ -1,8 +1,34 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
-/// Shape drawn where an edge reaches its target.
-enum EdgeEnding { none, arrow, circle }
+/// The symbol at an end of an edge.
+enum EdgeEnding {
+  none,
+  arrow,
+
+  /// A filled arrow head.
+  triangle,
+
+  /// Inheritance in UML.
+  hollowTriangle,
+
+  /// Composition in UML.
+  diamond,
+
+  /// Aggregation in UML.
+  hollowDiamond,
+  circle,
+  hollowCircle,
+
+  /// Exactly one, in the crow's foot notation for databases.
+  bar,
+
+  /// Many, in the crow's foot notation.
+  many,
+  oneOrMany,
+  zeroOrOne,
+  zeroOrMany,
+}
 
 /// How an edge is drawn. Unset values fall back to the diagram's edge style,
 /// and from there to the ambient theme.
@@ -14,7 +40,13 @@ class EdgeStyle {
 
   /// Alternating dash and gap lengths; an empty list draws a solid line.
   final List<double>? dash;
-  final EdgeEnding? ending;
+
+  /// The symbols at the source and at the target. By default only the target
+  /// has one, an arrow.
+  final EdgeEnding? start, end;
+
+  /// The width of these symbols. The default is 10.
+  final double? endingSize;
   final StrokeCap? cap;
 
   /// Hidden edges are not drawn or labelled, but keep their route.
@@ -25,7 +57,9 @@ class EdgeStyle {
     this.width,
     this.opacity,
     this.dash,
-    this.ending,
+    this.start,
+    this.end,
+    this.endingSize,
     this.cap,
     this.hidden = false,
   });
@@ -40,7 +74,9 @@ class EdgeStyle {
           width: other.width ?? width,
           opacity: other.opacity ?? opacity,
           dash: other.dash ?? dash,
-          ending: other.ending ?? ending,
+          start: other.start ?? start,
+          end: other.end ?? end,
+          endingSize: other.endingSize ?? endingSize,
           cap: other.cap ?? cap,
           hidden: other.hidden || hidden,
         );
@@ -63,7 +99,9 @@ class EdgeStyle {
       other.width == width &&
       other.opacity == opacity &&
       listEquals(other.dash, dash) &&
-      other.ending == ending &&
+      other.start == start &&
+      other.end == end &&
+      other.endingSize == endingSize &&
       other.cap == cap &&
       other.hidden == hidden;
 
@@ -73,7 +111,9 @@ class EdgeStyle {
     width,
     opacity,
     dash == null ? null : Object.hashAll(dash!),
-    ending,
+    start,
+    end,
+    endingSize,
     cap,
     hidden,
   );

@@ -2,13 +2,8 @@ import 'package:flutter/painting.dart';
 import 'dart:ui' as ui;
 import 'dart:math' as math;
 import '../geometry/route_geometry.dart';
+import 'edge_endings.dart';
 import 'edge_style.dart';
-
-/// Default arrow head length
-const double defaultArrowHeadLength = 10.0;
-
-/// Default arrow head angle (30 degrees in radians)
-const double defaultArrowHeadAngle = math.pi / 6;
 
 /// Small epsilon value for collinearity checks.
 const double collinearityEpsilon = 0.0001;
@@ -24,32 +19,27 @@ class EdgePathRenderer {
   final double cornerRadius;
   final List<Rect> obstacles;
 
-  /// Constants for arrow head
-  final double arrowHeadLength;
-  final double arrowHeadAngle;
-
   EdgePathRenderer({
     this.style = const EdgeStyle(),
     this.cornerRadius = 0,
     this.obstacles = const [],
-    this.arrowHeadLength = defaultArrowHeadLength,
-    this.arrowHeadAngle = defaultArrowHeadAngle,
   }) {
-    if (!cornerRadius.isFinite ||
-        cornerRadius < 0 ||
-        !arrowHeadLength.isFinite ||
-        arrowHeadLength < 0 ||
-        !arrowHeadAngle.isFinite ||
-        arrowHeadAngle < 0 ||
-        arrowHeadAngle > math.pi) {
-      throw ArgumentError('Invalid edge rendering dimensions');
+    if (!cornerRadius.isFinite || cornerRadius < 0) {
+      throw ArgumentError.value(cornerRadius, 'cornerRadius');
     }
   }
 
-  /// Draws the edge along [points], including dashes and its ending.
+  /// Draws the edge along [points], including dashes and the symbols at its
+  /// ends.
   void draw(Canvas canvas, List<Offset> points) {
     if (points.length < 2) return;
-    final paint = style.toPaint(), path = buildPath(points);
+    final paint = style.toPaint(), size = style.symbolSize;
+    final start = style.startEnding, end = style.endEnding;
+    final path = _shortened(
+      buildPath(points),
+      start.inset * size,
+      end.inset * size,
+    );
     final dash = style.dash ?? const <double>[];
     if (dash.isEmpty) {
       canvas.drawPath(path, paint);
@@ -58,19 +48,25 @@ class EdgePathRenderer {
         drawDashedMetric(canvas, metric, dash, paint);
       }
     }
-    final direction = points.last - points[points.length - 2];
-    switch (style.ending ?? EdgeEnding.arrow) {
-      case EdgeEnding.arrow:
-        _drawArrow(canvas, points.last, direction.direction, paint);
-      case EdgeEnding.circle:
-        canvas.drawCircle(
-          points.last,
-          arrowHeadLength / 2,
-          Paint()..color = paint.color,
-        );
-      case EdgeEnding.none:
-        break;
+    start.paint(canvas, points.first, points.first - points[1], size, paint);
+    end.paint(
+      canvas,
+      points.last,
+      points.last - points[points.length - 2],
+      size,
+      paint,
+    );
+  }
+
+  static Path _shortened(Path path, double start, double end) {
+    if (start == 0 && end == 0) return path;
+    final metrics = path.computeMetrics().toList(), result = Path();
+    for (final (i, metric) in metrics.indexed) {
+      final from = i == 0 ? start : 0.0;
+      final to = metric.length - (i == metrics.length - 1 ? end : 0);
+      if (from < to) result.addPath(metric.extractPath(from, to), Offset.zero);
     }
+    return result;
   }
 
   /// Draw a solid path with rounded corners
@@ -196,19 +192,6 @@ class EdgePathRenderer {
       position = next;
       index = (index + 1) % pattern.length;
     }
-  }
-
-  void _drawArrow(Canvas canvas, Offset tip, double angle, Paint paint) {
-    Offset side(double offset) =>
-        tip - Offset.fromDirection(angle + offset, arrowHeadLength);
-    final left = side(-arrowHeadAngle), right = side(arrowHeadAngle);
-    canvas.drawPath(
-      Path()
-        ..moveTo(left.dx, left.dy)
-        ..lineTo(tip.dx, tip.dy)
-        ..lineTo(right.dx, right.dy),
-      paint,
-    );
   }
 
   /// Check if three points are collinear (form a straight line)

@@ -4,7 +4,7 @@ import '../internals.dart';
 
 class CountingPathRenderer extends EdgePathRenderer {
   int builds = 0;
-  CountingPathRenderer(List<Rect> obstacles, {super.arrowHeadLength = 10})
+  CountingPathRenderer(List<Rect> obstacles)
     : super(cornerRadius: 10, obstacles: obstacles);
   @override
   Path buildPath(List<Offset> points) {
@@ -61,24 +61,24 @@ void main() {
 
   test('arrow size invalidates crossing clearance without rerounding', () {
     final resolver = EdgeCrossingResolver();
-    const strokes = {
+    Map<String, CrossingStroke> strokes(double endRoom) => {
       'a': CrossingStroke(
-        [Offset.zero, Offset(100, 0)],
-        {'a'},
-        hasEnding: true,
+        const [Offset.zero, Offset(100, 0)],
+        const {'a'},
+        endRoom: endRoom,
       ),
       'b': CrossingStroke(
-        [Offset(80, -50), Offset(80, 15)],
-        {'b'},
-        hasEnding: true,
+        const [Offset(80, -50), Offset(80, 15)],
+        const {'b'},
+        endRoom: endRoom,
       ),
     };
     const settings = EdgeCrossings(style: EdgeCrossingStyle.gap);
     final initial = CountingPathRenderer([]);
-    resolver.resolve(strokes, initial, settings);
+    resolver.resolve(strokes(10), initial, settings);
     expect(resolver.crossings, 1);
-    final larger = CountingPathRenderer([], arrowHeadLength: 20);
-    resolver.resolve(strokes, larger, settings);
+    final larger = CountingPathRenderer([]);
+    resolver.resolve(strokes(20), larger, settings);
     expect(
       resolver.crossings,
       0,

@@ -78,7 +78,7 @@ class _GroupsExampleState extends State<GroupsExample> {
       ],
       child: Diagram(
         controller: controller,
-        edgeStyle: const EdgeStyle(width: 1.5, ending: EdgeEnding.arrow),
+        edgeStyle: const EdgeStyle(width: 1.5, end: EdgeEnding.arrow),
         nodeBuilder: (context, node) =>
             NodeCard(width: 130, title: node.data, isSelected: node.isSelected),
       ),

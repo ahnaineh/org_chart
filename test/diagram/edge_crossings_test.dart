@@ -8,8 +8,8 @@ void main() {
   CrossingStroke line(
     String owner,
     List<Offset> points, {
-    bool hasEnding = true,
-  }) => CrossingStroke(points, {owner}, hasEnding: hasEnding);
+    double endRoom = 10,
+  }) => CrossingStroke(points, {owner}, endRoom: endRoom);
   CrossingStroke vertical(String owner, double x) =>
       line(owner, [Offset(x, 0), Offset(x, 100)]);
   final horizontal = line('h', const [Offset(0, 50), Offset(100, 50)]);
@@ -67,17 +67,17 @@ void main() {
   });
 
   test('only edges with an ending keep its place free', () {
-    Map<String, Path> cross({required bool hasEnding}) =>
+    Map<String, Path> cross({required double endRoom}) =>
         EdgeCrossingResolver().resolve(
           {
-            'h': line('h', horizontal.points, hasEnding: hasEnding),
+            'h': line('h', horizontal.points, endRoom: endRoom),
             'v': vertical('v', 92),
           },
           flat,
           bridges,
         );
-    expect(length(cross(hasEnding: true)['h']!), closeTo(100, .01));
-    expect(length(cross(hasEnding: false)['h']!), greaterThan(105));
+    expect(length(cross(endRoom: 10)['h']!), closeTo(100, .01));
+    expect(length(cross(endRoom: 0)['h']!), greaterThan(105));
   });
 
   test('short bent edges do not cross what they go around', () {

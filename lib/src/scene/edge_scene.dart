@@ -3,7 +3,7 @@ import 'dart:ui';
 import '../edges/edge_crossings.dart';
 import '../edges/edge_models.dart';
 import '../edges/edge_motion.dart';
-import '../edges/edge_path_renderer.dart';
+import '../edges/edge_endings.dart';
 import '../edges/edge_stroke_plan.dart';
 import '../geometry/scene_index.dart';
 import '../labels/edge_label_layout.dart';
@@ -50,19 +50,19 @@ class EdgeScene<E> {
       final style = styler.of(edge), motion = motionOf?.call(edge);
       final reach = [
         bridge,
-        if (style.ending != EdgeEnding.none) defaultArrowHeadLength,
+        style.reach,
         if (motion != null) ...[motion.particleRadius, motion.width / 2],
       ].reduce(math.max);
       include(
         SceneIndex.pathBounds(
           strokes.terminalPoints[edge.id] ?? edge.points,
-          padding: reach + style.strokeWidth / 2,
+          padding: reach,
         ),
       );
     }
     for (final (points, style) in strokes.sharedStrokes) {
       include(
-        SceneIndex.pathBounds(points, padding: bridge + style.strokeWidth / 2),
+        SceneIndex.pathBounds(points, padding: math.max(bridge, style.reach)),
       );
     }
     for (final label in labels.values) {

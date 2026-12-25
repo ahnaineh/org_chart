@@ -78,7 +78,7 @@ class GenogramRelationships<E> extends DiagramRelationships<E> {
           ),
           style: EdgeStyle(
             color: color,
-            ending: EdgeEnding.none,
+            end: EdgeEnding.none,
           ).merge(style.marriage(status)),
           decoration: status.slashes == 0
               ? null
@@ -110,7 +110,7 @@ class GenogramRelationships<E> extends DiagramRelationships<E> {
             targetAnchor: const NodeAttachment(AttachmentSide.flowStart),
             style: EdgeStyle(
               color: color,
-              ending: EdgeEnding.none,
+              end: EdgeEnding.none,
             ).merge(style.child),
           ),
         );
@@ -127,7 +127,7 @@ class GenogramRelationships<E> extends DiagramRelationships<E> {
             sourceAnchor: const NodeAttachment(AttachmentSide.flowEnd),
             targetAnchor: const NodeAttachment(AttachmentSide.flowStart),
             style: const EdgeStyle(
-              ending: EdgeEnding.none,
+              end: EdgeEnding.none,
             ).merge(style.singleParentChild),
           ),
         );

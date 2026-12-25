@@ -67,7 +67,7 @@ class _OrgChartExampleState extends State<OrgChartExample> {
     ],
     child: Diagram(
       controller: controller,
-      edgeStyle: const EdgeStyle(width: 1.5, ending: EdgeEnding.none),
+      edgeStyle: const EdgeStyle(width: 1.5, end: EdgeEnding.none),
       onDrop: _changeManager,
       nodeBuilder: (context, node) => NodeCard(
         title: node.data.name,

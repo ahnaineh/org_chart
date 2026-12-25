@@ -97,7 +97,7 @@ class _ProcessExampleState extends State<ProcessExample> {
       ],
       child: Diagram(
         controller: controller,
-        edgeStyle: const EdgeStyle(width: 1.5, ending: EdgeEnding.arrow),
+        edgeStyle: const EdgeStyle(width: 1.5, end: EdgeEnding.arrow),
         crossings: EdgeCrossings(style: _crossings),
         edgeMotionOf: _animated
             ? (edge) => EdgeMotion(color: colors.primary)

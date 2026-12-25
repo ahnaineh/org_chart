@@ -169,7 +169,7 @@ class _NodeEditorExampleState extends State<NodeEditorExample> {
         child: Diagram(
           controller: controller,
           editor: editor,
-          edgeStyle: const EdgeStyle(width: 2, ending: EdgeEnding.none),
+          edgeStyle: const EdgeStyle(width: 2, end: EdgeEnding.none),
           interaction: DiagramInteraction(
             showPorts: true,
             marqueeSelection: _marquee,

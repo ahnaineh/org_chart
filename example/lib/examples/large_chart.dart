@@ -52,7 +52,7 @@ class _LargeChartExampleState extends State<LargeChartExample> {
       ],
       child: Diagram(
         controller: controller,
-        edgeStyle: const EdgeStyle(ending: EdgeEnding.none),
+        edgeStyle: const EdgeStyle(end: EdgeEnding.none),
         virtualization: const Virtualization(),
         nodeSizeOf: (_) => const Size(120, 44),
         nodeBuilder: (context, node) => SizedBox(

@@ -48,7 +48,7 @@ import 'package:flutter/material.dart';
 
 Widget process(DiagramController<String> controller) => Diagram(
   controller: controller,
-  edgeStyle: const EdgeStyle(width: 2, ending: EdgeEnding.arrow),
+  edgeStyle: const EdgeStyle(width: 2, end: EdgeEnding.arrow),
   edgeStyleOf: (edge) => edge.data == 'rejected'
       ? const EdgeStyle(color: Colors.red, dash: [6, 4])
       : null,
