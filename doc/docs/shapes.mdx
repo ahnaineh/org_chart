@@ -1,0 +1,105 @@
+---
+title: Shapes
+sidebar_position: 4
+---
+
+# Shapes
+
+Wrap what a node shows in a `ShapeNode` to give it the outline of a
+`NodeShape`. The shape grows until its contents fit, edges and ports meet the
+outline, and only the area inside it reacts to taps.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+enum StepKind { start, task, check, store, end }
+
+class FlowStep {
+  final String id, label;
+  final StepKind kind;
+  const FlowStep(this.id, this.label, this.kind);
+}
+
+final flowchart = DiagramController<FlowStep>(
+  items: const [
+    FlowStep('1', 'Start', StepKind.start),
+    FlowStep('2', 'Validate order', StepKind.task),
+    FlowStep('3', 'In stock?', StepKind.check),
+    FlowStep('4', 'Save invoice', StepKind.store),
+    FlowStep('5', 'Done', StepKind.end),
+  ],
+  idOf: (step) => step.id,
+  edges: const [
+    DiagramEdge(id: 'e1', source: '1', target: '2'),
+    DiagramEdge(id: 'e2', source: '2', target: '3'),
+    DiagramEdge(id: 'e3', source: '3', target: '4', data: 'yes'),
+    DiagramEdge(id: 'e4', source: '4', target: '5'),
+    DiagramEdge(id: 'e5', source: '3', target: '5', data: 'no'),
+  ],
+);
+
+Widget processDiagram() => Diagram(
+  controller: flowchart,
+  nodeBuilder: (context, node) => ShapeNode(
+    shape: switch (node.data.kind) {
+      StepKind.start || StepKind.end => const NodeShape.terminator(),
+      StepKind.task => const NodeShape.rectangle(radius: 8),
+      StepKind.check => const NodeShape.decision(),
+      StepKind.store => const NodeShape.database(),
+    },
+    isSelected: node.isSelected,
+    child: Text(node.data.label),
+  ),
+);
+```
+
+| Shape | Common use |
+| --- | --- |
+| `rectangle({radius})` | Steps |
+| `terminator()` | Start and end |
+| `decision()` | Questions |
+| `data()` | Input and output |
+| `document()` | Documents |
+| `database()` | Stored data |
+| `manualInput()` | Input by hand |
+| `preparation()` | Setup |
+| `predefinedProcess()` | Steps described elsewhere |
+| `delay()` | Waiting |
+| `offPage()` | Continues on another page |
+| `ellipse()`, `circle()` | States, use cases and events |
+| `triangle()`, `trapezoid()` | Anything else |
+| `cloud()` | Networks and external services |
+| `note()` | Remarks |
+| `package()` | UML packages |
+
+Colors come from the theme; `color`, `border` and `elevation` replace them.
+
+## Your own shapes
+
+A shape is a function that draws the outline in a rectangle, and one that says
+how much of each side its contents can't use:
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/painting.dart';
+
+Path _tag(Rect box) => Path()
+  ..addPolygon([
+    box.topLeft,
+    box.topRight - const Offset(20, 0),
+    box.centerRight,
+    box.bottomRight - const Offset(20, 0),
+    box.bottomLeft,
+  ], true);
+
+EdgeInsets _tagPadding(Size size) => const EdgeInsets.only(right: 20);
+
+const tag = NodeShape(outline: _tag, contentPadding: _tagPadding);
+```
+
+`details` draws lines on top of the shape, like the rim of the database.
+
+`NodeShape` is an `OutlinedBorder`, so Flutter's own `Material`, `Card` and
+`ShapeDecoration` can use shapes too, but edges reach the outline of a
+`ShapeNode` only.

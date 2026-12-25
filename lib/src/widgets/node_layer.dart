@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../controller/graph_controller.dart';
 import '../controller/size_change_policy.dart';
 import '../model/node.dart';
+import '../shapes/shape_node.dart';
 
 class GraphLayout<E> extends MultiChildRenderObjectWidget {
   final GraphController<E> controller;
@@ -95,7 +96,8 @@ class GraphLayoutParentData<E> extends ContainerBoxParentData<RenderBox> {
 class RenderGraphLayout<E> extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, GraphLayoutParentData<E>>,
-        RenderBoxContainerDefaultsMixin<RenderBox, GraphLayoutParentData<E>> {
+        RenderBoxContainerDefaultsMixin<RenderBox, GraphLayoutParentData<E>>
+    implements ShapeReader {
   GraphController<E> _controller;
   AnimationController _animationController;
   Curve _curve;
@@ -198,7 +200,9 @@ class RenderGraphLayout<E> extends RenderBox
       final Node<E>? node = parentData.node;
       if (node != null) {
         final Size previousSize = node.size;
-        node.size = child.size;
+        node
+          ..size = child.size
+          ..shape = shapeOf(child);
         if (policy.isSignificant(previousSize, child.size)) {
           significantSizeChange = true;
           if (policy.action == SizeChangeAction.avoidCollisions) {

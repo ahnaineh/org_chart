@@ -1,4 +1,6 @@
 import 'dart:ui';
+import '../shapes/node_shape.dart';
+import 'graph.dart';
 
 /// One item placed in a diagram.
 ///
@@ -18,6 +20,9 @@ class Node<E> {
   /// Measured size of the node's widget.
   Size size;
 
+  /// The outline of the node's widget, when it is a `ShapeNode`.
+  NodeShape? shape;
+
   /// Size chosen by the user; null lets the widget size itself.
   Size? requestedSize;
 
@@ -30,6 +35,7 @@ class Node<E> {
     this.position = Offset.zero,
     this.renderPosition = Offset.zero,
     this.size = Size.zero,
+    this.shape,
     this.requestedSize,
     this.isCollapsed = false,
   });
@@ -41,12 +47,19 @@ class Node<E> {
     position: position,
     renderPosition: renderPosition,
     size: size,
+    shape: shape,
     requestedSize: requestedSize,
     isCollapsed: isCollapsed,
   );
 
   Rect get bounds => position & size;
   Rect get renderBounds => renderPosition & size;
+
+  /// Where [port] is drawn now: on the outline, when it is on the border.
+  Offset positionOf(DiagramPort port) {
+    final point = renderPosition + port.position(size);
+    return shape?.attach(renderBounds, point) ?? point;
+  }
 
   @override
   String toString() => 'Node($id, $position, $size)';

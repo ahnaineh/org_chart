@@ -484,6 +484,50 @@ class RelationshipLayout {
       }
       pending.removeWhere((s) => result.containsKey(s.id));
     }
-    complete([for (final spec in relationships) result[spec.id]!]);
+    complete([
+      for (final spec in relationships)
+        _touchingShapes(result[spec.id]!, rectangles),
+    ]);
   }
+}
+
+/// Extends an edge from the border of its nodes to the outlines inside them.
+EdgeInfo<E> _touchingShapes<E>(EdgeInfo<E> edge, Map<String, Rect> bounds) {
+  final path = edge.points;
+  Offset touching(Node<E> node, Offset end, Offset before) {
+    final shape = node.shape, rect = bounds[node.id]!;
+    return shape == null || !rect.inflate(.01).contains(end)
+        ? end
+        : shape.outlinePoint(rect, end, end - before) ?? end;
+  }
+
+  if (path.length < 2 ||
+      edge.source.shape == null && edge.target.shape == null) {
+    return edge;
+  }
+  final start = edge.sourceJunction == null
+      ? touching(edge.source, path.first, path[1])
+      : path.first;
+  final end = touching(edge.target, path.last, path[path.length - 2]);
+  // Shared stems and branches start and end where the whole edge does.
+  List<Offset> extended(List<Offset> points) => [
+    points.first == path.first ? start : points.first,
+    ...points.sublist(1, points.length - 1),
+    points.last == path.last ? end : points.last,
+  ];
+  return edge.copyWith(
+    points: extended(path),
+    branchPoints: switch (edge.branchPoints) {
+      final points? when points.length > 1 => extended(points),
+      _ => null,
+    },
+    sharedPaths: [
+      for (final shared in edge.sharedPaths)
+        SharedEdgePath(
+          id: shared.id,
+          points: extended(shared.points),
+          style: shared.style,
+        ),
+    ],
+  );
 }

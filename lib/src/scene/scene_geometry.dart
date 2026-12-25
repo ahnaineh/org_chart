@@ -13,6 +13,7 @@ import '../model/graph.dart';
 import '../model/node.dart';
 import '../relationships/relationship_layout.dart';
 import '../relationships/relationships.dart';
+import '../shapes/node_shape.dart';
 import '../routing/route_quality.dart';
 import '../routing/routing_program.dart';
 import '../worker/background_job.dart';
@@ -165,8 +166,14 @@ class SceneGeometry<E> {
       labels: _labelRevision,
       nodes: nodes,
       bounds: [for (final node in nodes) node.renderBounds],
+      shapes: _shapesOf(nodes),
     );
   }
+
+  static Map<String, NodeShape> _shapesOf(List<Node<Object?>> nodes) => {
+    for (final node in nodes)
+      if (node.shape case final shape?) node.id: shape,
+  };
 
   /// The scene returned last by [resolve].
   EdgeScene<E>? get shown => _shown;
@@ -581,6 +588,7 @@ class SceneGeometry<E> {
       labels: _labelRevision,
       nodes: visible,
       bounds: bounds.values.toList(),
+      shapes: _shapesOf(visible),
     );
     final before = [for (final n in visible) n.bounds];
     void cancelWhenStale() {
@@ -723,6 +731,7 @@ class _Inputs<E> {
   final int labels;
   final List<Node<E>> nodes;
   final List<Rect> bounds;
+  final Map<String, NodeShape> shapes;
   _Inputs({
     required this.graph,
     required this.relationships,
@@ -731,6 +740,7 @@ class _Inputs<E> {
     required this.labels,
     required this.nodes,
     required this.bounds,
+    required this.shapes,
   });
 
   late final Map<String, Rect> boundsById = {
@@ -743,6 +753,7 @@ class _Inputs<E> {
       identical(settings, other.settings) &&
       relationships == other.relationships &&
       orientation == other.orientation &&
+      mapEquals(shapes, other.shapes) &&
       (identical(nodes, other.nodes)
           ? listEquals(bounds, other.bounds)
           : mapEquals(boundsById, other.boundsById));

@@ -26,8 +26,8 @@ void main() {
   for (final example in examples) {
     testWidgets('${example.title} opens', (tester) async {
       await open(tester, example.title);
-      expect(find.byType(NodeCard), findsWidgets);
-      expect(controllerOf(tester).nodes, isNotEmpty);
+      final node = controllerOf(tester).nodes.first;
+      expect(find.byKey(ValueKey(node.id)), findsOneWidget);
     });
   }
 
@@ -71,7 +71,7 @@ void main() {
     await tester.tap(find.text('Circular').last);
     await tester.pumpAndSettle();
     expect(controller.nodeById('Ship')!.position, isNot(before));
-    expect(find.text('sold out'), findsOneWidget);
+    expect(find.text('declined'), findsOneWidget);
   });
 
   testWidgets('groups collapse into one node', (tester) async {

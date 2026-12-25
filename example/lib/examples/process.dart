@@ -2,34 +2,35 @@ import 'package:dgramz/dgramz.dart';
 import 'package:flutter/material.dart';
 import '../example_widgets.dart';
 
-const _steps = [
-  'Order received',
-  'Check stock',
-  'Reorder parts',
-  'Reserve items',
-  'Take payment',
-  'Contact customer',
-  'Pack',
-  'Ship',
-  'Close order',
-];
+const _task = NodeShape.rectangle(radius: 10);
+const _steps = {
+  'Order received': NodeShape.terminator(),
+  'In stock?': NodeShape.decision(),
+  'Reorder parts': NodeShape.manualInput(),
+  'Reserve items': NodeShape.database(),
+  'Payment': NodeShape.decision(),
+  'Contact customer': NodeShape.document(),
+  'Pack': _task,
+  'Ship': _task,
+  'Close order': NodeShape.terminator(),
+};
 
 const _links = [
-  ('Order received', 'Check stock', ''),
-  ('Order received', 'Take payment', ''),
-  ('Check stock', 'Reserve items', 'in stock'),
-  ('Check stock', 'Reorder parts', 'sold out'),
-  ('Reorder parts', 'Check stock', 'delivered'),
-  ('Take payment', 'Pack', 'paid'),
-  ('Take payment', 'Contact customer', 'declined'),
-  ('Contact customer', 'Take payment', 'new card'),
+  ('Order received', 'In stock?', ''),
+  ('Order received', 'Payment', ''),
+  ('In stock?', 'Reserve items', 'yes'),
+  ('In stock?', 'Reorder parts', 'no'),
+  ('Reorder parts', 'In stock?', 'delivered'),
+  ('Payment', 'Pack', 'paid'),
+  ('Payment', 'Contact customer', 'declined'),
+  ('Contact customer', 'Payment', 'new card'),
   ('Contact customer', 'Close order', 'cancelled'),
   ('Reserve items', 'Pack', ''),
   ('Pack', 'Ship', ''),
   ('Ship', 'Close order', ''),
 ];
 
-/// A graph with loops, labelled edges and a choice of layouts.
+/// A flowchart with loops, labelled edges and a choice of layouts.
 class ProcessExample extends StatefulWidget {
   const ProcessExample({super.key});
 
@@ -39,7 +40,7 @@ class ProcessExample extends StatefulWidget {
 
 class _ProcessExampleState extends State<ProcessExample> {
   final controller = DiagramController<String>(
-    items: _steps,
+    items: _steps.keys.toList(),
     idOf: (step) => step,
     edges: [
       for (final (source, target, label) in _links)
@@ -124,8 +125,11 @@ class _ProcessExampleState extends State<ProcessExample> {
           ),
           _ => null,
         },
-        nodeBuilder: (context, node) =>
-            NodeCard(title: node.data, isSelected: node.isSelected),
+        nodeBuilder: (context, node) => ShapeNode(
+          shape: _steps[node.data]!,
+          isSelected: node.isSelected,
+          child: Text(node.data),
+        ),
       ),
     );
   }

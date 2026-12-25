@@ -141,38 +141,6 @@ void main() {
     editor.dispose();
     c.dispose();
   });
-  test('shape sockets lie on the chosen boundary', () {
-    const size = Size(200, 100);
-    final port = const DiagramPort(
-      'ellipse',
-      alignment: Offset(1, 1),
-      boundary: EllipseBoundary(),
-    ).position(size);
-    expect(
-      ((port.dx - 100) / 100) * ((port.dx - 100) / 100) +
-          ((port.dy - 50) / 50) * ((port.dy - 50) / 50),
-      closeTo(1, 1e-8),
-    );
-    final diamond = PolygonBoundary(const [
-      Offset(.5, 0),
-      Offset(1, .5),
-      Offset(.5, 1),
-      Offset(0, .5),
-    ]);
-    expect(
-      diamond.project(size, const Offset(200, 100)),
-      const Offset(150, 75),
-    );
-    expect(
-      () => PolygonBoundary(const [
-        Offset.zero,
-        Offset(1, 0),
-        Offset(.2, .2),
-        Offset(0, 1),
-      ]),
-      throwsArgumentError,
-    );
-  });
   test('room for edges is reserved between levels', () {
     final graph = DiagramGraph(
       nodes: ['a', 'b'],

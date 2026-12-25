@@ -1,6 +1,5 @@
 import 'dart:collection';
 import '../geometry/geometry.dart';
-import '../geometry/node_boundary.dart';
 
 /// A named connection point on a node, expressed as a fraction of its bounds.
 enum PortDirection { input, output, bidirectional }
@@ -16,7 +15,6 @@ class DiagramPort {
 
   /// Optional pixel offset from node top-left for dynamic socket rows.
   final Offset? offset;
-  final NodeBoundary? boundary;
   const DiagramPort(
     this.id, {
     this.alignment = const Offset(1, .5),
@@ -24,13 +22,9 @@ class DiagramPort {
     this.dataType,
     this.capacity,
     this.offset,
-    this.boundary,
   });
-  Offset position(Size size) {
-    final point =
-        offset ?? Offset(size.width * alignment.dx, size.height * alignment.dy);
-    return boundary?.project(size, point) ?? point;
-  }
+  Offset position(Size size) =>
+      offset ?? Offset(size.width * alignment.dx, size.height * alignment.dy);
 }
 
 /// Topology is independent of widget instances, positions, and animation.

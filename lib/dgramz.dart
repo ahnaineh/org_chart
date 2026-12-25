@@ -28,7 +28,10 @@ export 'src/model/diagram_archive.dart';
 export 'src/model/diagram_document.dart';
 export 'src/model/graph.dart';
 export 'src/model/node.dart' show Node;
-export 'src/geometry/node_boundary.dart';
+
+// Shapes
+export 'src/shapes/node_shape.dart';
+export 'src/shapes/shape_node.dart' show ShapeNode;
 
 // Edges
 export 'src/edges/edge_crossings.dart' show EdgeCrossings, EdgeCrossingStyle;

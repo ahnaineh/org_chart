@@ -15,13 +15,16 @@ Future<void> settle(WidgetTester tester, {bool Function()? done}) async {
 }
 
 /// The path along which each edge is drawn, by edge.
-Map<String, List<Offset>> paintedRoutes(WidgetTester tester) => tester
+Map<String, List<Offset>> paintedRoutes(WidgetTester tester) =>
+    paintedStrokes(tester).terminalPoints;
+
+/// All lines that the diagram paints for its edges.
+EdgeStrokePlan<Object?> paintedStrokes(WidgetTester tester) => tester
     .widgetList<CustomPaint>(find.byType(CustomPaint))
     .map((paint) => paint.painter)
     .whereType<EdgeScenePainter<Object?>>()
     .single
-    .plan()
-    .terminalPoints;
+    .plan();
 
 /// Labels that cover a node, another label or somebody else's edge.
 List<String> labelConflicts(EdgeScene<Object?> scene, List<Rect> nodes) {

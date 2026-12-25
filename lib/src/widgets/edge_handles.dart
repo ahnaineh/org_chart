@@ -39,7 +39,7 @@ class EdgeHandles<E> extends StatelessWidget {
         for (final node in nodes)
           for (final port in portsOf(node.data))
             _handle(
-              node.renderPosition + port.position(node.size),
+              node.positionOf(port),
               node.id,
               DiagramPointerTarget.port,
               'Connect from ${node.id} port ${port.id}',

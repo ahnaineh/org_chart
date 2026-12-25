@@ -407,7 +407,7 @@ class _DiagramState<E> extends State<Diagram<E>>
     if (node == null) return null;
     for (final port in _controller.portsOf?.call(node.data) ?? const []) {
       if (port.id == portId) {
-        return node.renderPosition + port.position(node.size);
+        return node.positionOf(port);
       }
     }
     return null;
@@ -421,7 +421,7 @@ class _DiagramState<E> extends State<Diagram<E>>
     for (final node in _controller.visibleNodes) {
       if (!node.renderBounds.inflate(distance).contains(position)) continue;
       for (final port in portsOf(node.data)) {
-        final point = node.renderPosition + port.position(node.size);
+        final point = node.positionOf(port);
         if ((point - position).distance < distance) {
           distance = (point - position).distance;
           closest = (node.id, port.id);
