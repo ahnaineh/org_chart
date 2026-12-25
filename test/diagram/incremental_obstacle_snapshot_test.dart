@@ -1,7 +1,7 @@
 import 'dart:collection';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 class _Obstacles extends ListBase<Rect> {
   final List<Rect> values;

@@ -1,187 +1,132 @@
-import 'package:flutter/material.dart';
-import 'edge_path_renderer.dart';
-import 'edge_models.dart';
-import 'edge_stroke_plan.dart';
-import 'edge_motion.dart';
+import 'package:flutter/rendering.dart';
 import 'edge_crossings.dart';
-import 'edge_route_transition.dart';
+import 'edge_models.dart';
+import 'edge_motion.dart';
+import 'edge_path_renderer.dart';
+import 'edge_stroke_plan.dart';
 
-/// The only edge stroke/decorations renderer, used by every diagram preset.
+/// Paints every stroke, line ending, decoration and edge animation of a scene,
+/// in the document coordinates that [prepare] sets the canvas up for.
 class EdgeScenePainter<E> extends CustomPainter {
-  final List<EdgeInfo<E>> Function(Size) geometry;
-  final EdgePathRenderer utils;
-  final EdgeStrokePlan<E> Function(Size)? scene;
-  final EdgeStyle Function(EdgeInfo<E>)? style;
-  final void Function(Canvas, Size)? background;
-  final EdgeMotion? Function(EdgeInfo<E>)? motion;
-  final double Function()? seconds;
-  final EdgeMotionRenderer? motionRenderer;
-  final EdgeRouteTransitions? transitions;
-  final Duration transitionDuration;
-  final List<Offset> Function(String, List<Offset>)? animatedPath;
-  final List<Rect> Function(Size)? nodeBounds;
-  final VoidCallback? onPainted;
+  final EdgeStrokePlan<E> Function() plan;
+  final void Function(Canvas)? prepare;
+  final EdgeStyler<E> styler;
+  final double cornerRadius;
   final EdgeCrossings crossings;
-  final EdgeCrossingResolver? crossingResolver;
+  final EdgeCrossingResolver crossingResolver;
+
+  /// Rounded corners never cut through these rectangles.
+  final List<Rect> Function()? nodeBounds;
+
+  /// The path to draw for a stroke while its route is in transition.
+  final List<Offset> Function(String id, List<Offset> path)? animate;
+  final EdgeMotion? Function(EdgeInfo<E>)? motion;
+  final EdgeMotionRenderer? motionRenderer;
+  final double Function()? seconds;
+  final VoidCallback? onPainted;
 
   EdgeScenePainter({
-    required this.geometry,
-    required this.utils,
-    this.style,
-    this.scene,
-    this.background,
-    this.motion,
-    this.seconds,
-    this.motionRenderer,
-    this.transitions,
-    this.animatedPath,
-    this.transitionDuration = Duration.zero,
-    this.nodeBounds,
-    this.onPainted,
+    required this.plan,
+    this.prepare,
+    EdgeStyler<E>? styler,
+    this.cornerRadius = 0,
     this.crossings = const EdgeCrossings(),
-    this.crossingResolver,
+    EdgeCrossingResolver? crossingResolver,
+    this.nodeBounds,
+    this.animate,
+    this.motion,
+    this.motionRenderer,
+    this.seconds,
+    this.onPainted,
     super.repaint,
-  });
+  }) : styler = styler ?? EdgeStyler<E>(),
+       crossingResolver = crossingResolver ?? EdgeCrossingResolver();
 
   @override
   void paint(Canvas canvas, Size size) {
-    background?.call(canvas, size);
-    final plan =
-        scene?.call(size) ??
-        EdgeStrokePlan<E>.build(
-          geometry: geometry(size),
-          linePaint: utils.linePaint,
-          style: style,
-        );
-    final edges = plan.edges;
-    final terminalPoints = plan.terminalPoints;
-    final blockers = nodeBounds?.call(size) ?? const <Rect>[];
-    final renderer = EdgePathRenderer(
-      linePaint: utils.linePaint,
-      cornerRadius: utils.cornerRadius,
-      arrowStyle: utils.arrowStyle,
-      lineEndingType: utils.lineEndingType,
-      arrowHeadLength: utils.arrowHeadLength,
-      arrowHeadAngle: utils.arrowHeadAngle,
-      obstacles: blockers,
-    );
-    List<Offset> animate(String id, List<Offset> path) =>
-        animatedPath?.call(id, path) ??
-        transitions?.path(
-          id,
-          path,
-          seconds?.call() ?? 0,
-          transitionDuration,
-          blockers,
-        ) ??
-        path;
-    final animated = <String, List<Offset>>{
-      for (final edge in edges)
-        'terminal:${edge.id}': animate(
-          'terminal:${edge.id}',
-          terminalPoints[edge.id]!,
+    final plan = this.plan();
+    canvas.save();
+    prepare?.call(canvas);
+    final obstacles = nodeBounds?.call() ?? const <Rect>[];
+    String sharedId(List<Offset> path) =>
+        'shared:${plan.sharedOwners[path]?.$1}';
+    final styles = {for (final edge in plan.edges) edge.id: styler.of(edge)};
+    final strokes = <String, CrossingStroke>{
+      for (final edge in plan.edges)
+        'terminal:${edge.id}': CrossingStroke(
+          _path('terminal:${edge.id}', plan.terminalPoints[edge.id]!),
+          {edge.id},
+          hasEnding: styles[edge.id]!.ending != EdgeEnding.none,
         ),
-      for (final stroke in plan.sharedStrokes)
-        'shared:${plan.sharedOwners[stroke.$1]?.$1}': animate(
-          'shared:${plan.sharedOwners[stroke.$1]?.$1}',
-          stroke.$1,
-        ),
+      for (final (path, _) in plan.sharedStrokes)
+        sharedId(path): CrossingStroke(_path(sharedId(path), path), {
+          for (final edge in plan.sharedOwners[path]?.$2 ?? <EdgeInfo<E>>[])
+            edge.id,
+        }),
     };
-    final decorated = (crossingResolver ?? EdgeCrossingResolver()).resolve(
-      {
-        for (final edge in edges)
-          'terminal:${edge.id}': CrossingStroke(
-            animated['terminal:${edge.id}']!,
-            {edge.id},
-          ),
-        for (final stroke in plan.sharedStrokes)
-          'shared:${plan.sharedOwners[stroke.$1]?.$1}': CrossingStroke(
-            animated['shared:${plan.sharedOwners[stroke.$1]?.$1}']!,
-            {
-              for (final edge
-                  in plan.sharedOwners[stroke.$1]?.$2 ?? <EdgeInfo<E>>[])
-                edge.id,
-            },
-          ),
-      },
-      renderer,
+    final crossingPaths = crossingResolver.resolve(
+      strokes,
+      EdgePathRenderer(cornerRadius: cornerRadius, obstacles: obstacles),
       crossings,
     );
-    for (final (originalPoints, paint) in plan.sharedStrokes) {
-      final owner = plan.sharedOwners[originalPoints];
-      final key = 'shared:${owner?.$1}';
-      final points = animated[key]!;
-      final sharedRenderer = CrossingPathRenderer(
+    EdgePathRenderer draw(String id, EdgeStyle style) {
+      final renderer = CrossingPathRenderer(
         EdgePathRenderer(
-          linePaint: paint,
-          cornerRadius: utils.cornerRadius,
-          arrowStyle: utils.arrowStyle,
-          lineEndingType: LineEndingType.none,
-          obstacles: blockers,
+          style: style,
+          cornerRadius: cornerRadius,
+          obstacles: obstacles,
         ),
-        decorated[key]!,
+        crossingPaths[id]!,
       );
-      sharedRenderer.drawConnectionWithPoints(canvas, points, paint: paint);
+      renderer.draw(canvas, strokes[id]!.points);
+      return renderer;
+    }
 
-      if (owner != null) {
-        for (final edge in owner.$2) {
-          final animation = motion?.call(edge);
-          if (animation == null) continue;
-          motionRenderer?.paint(
-            canvas,
-            'shared:${owner.$1}',
-            points,
-            sharedRenderer,
-            animation,
-            seconds?.call() ?? 0,
-            opacity: edge.baseStyle.merge(style?.call(edge)).opacity ?? 1,
-          );
-          break; // A physical shared stroke is animated once, by its first active owner.
-        }
-      }
-    }
-    for (final edge in edges) {
-      final appearance = edge.baseStyle.merge(style?.call(edge));
-      final paint = appearance.applyTo(utils.linePaint);
-      final points = animated['terminal:${edge.id}']!;
-      final edgeRenderer = CrossingPathRenderer(
-        EdgePathRenderer(
-          linePaint: paint,
-          cornerRadius: utils.cornerRadius,
-          arrowStyle: utils.arrowStyle,
-          lineEndingType: edge.drawArrow
-              ? utils.lineEndingType
-              : LineEndingType.none,
-          obstacles: blockers,
-        ),
-        decorated['terminal:${edge.id}']!,
+    for (final (path, style) in plan.sharedStrokes) {
+      final id = sharedId(path);
+      final renderer = draw(
+        id,
+        style.merge(const EdgeStyle(ending: EdgeEnding.none)),
       );
-      edgeRenderer.drawConnectionWithPoints(canvas, points, paint: paint);
-      final animation = motion?.call(edge);
-      if (animation != null) {
-        motionRenderer?.paint(
-          canvas,
-          'terminal:${edge.id}',
-          points,
-          edgeRenderer,
-          animation,
-          seconds?.call() ?? 0,
-          opacity: appearance.opacity ?? 1,
-        );
-      }
-      if (edge.decoration != null) {
-        canvas.saveLayer(
-          null,
-          Paint()
-            ..color = Colors.white.withValues(
-              alpha: (appearance.opacity ?? 1).clamp(0.0, 1.0),
-            ),
-        );
-        edge.decoration!(canvas, edge.points, paint);
-        canvas.restore();
+      // A shared stroke is animated once, by its first active owner.
+      for (final edge in plan.sharedOwners[path]?.$2 ?? <EdgeInfo<E>>[]) {
+        if (_drawMotion(canvas, id, strokes[id]!.points, renderer, edge)) break;
       }
     }
+    for (final edge in plan.edges) {
+      final id = 'terminal:${edge.id}', style = styles[edge.id]!;
+      final renderer = draw(id, style);
+      _drawMotion(canvas, id, strokes[id]!.points, renderer, edge);
+      if (edge.decoration case final decoration?) {
+        decoration(canvas, edge.points, style.toPaint());
+      }
+    }
+    canvas.restore();
     onPainted?.call();
+  }
+
+  List<Offset> _path(String id, List<Offset> path) =>
+      animate?.call(id, path) ?? path;
+
+  bool _drawMotion(
+    Canvas canvas,
+    String id,
+    List<Offset> points,
+    EdgePathRenderer renderer,
+    EdgeInfo<E> edge,
+  ) {
+    final animation = motion?.call(edge);
+    if (animation == null) return false;
+    motionRenderer?.paint(
+      canvas,
+      id,
+      points,
+      renderer,
+      animation,
+      seconds?.call() ?? 0,
+      opacity: styler.of(edge).opacity ?? 1,
+    );
+    return true;
   }
 
   @override

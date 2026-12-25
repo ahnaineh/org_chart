@@ -1,0 +1,40 @@
+---
+title: Large diagrams
+sidebar_position: 6
+---
+
+# Large diagrams
+
+Thousands of nodes stay smooth with two settings:
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+Widget large(DiagramController<int> controller) => Diagram(
+  controller: controller,
+  virtualization: const Virtualization(),
+  nodeSizeOf: (item) => const Size(120, 44),
+  nodeBuilder: (context, node) => SizedBox(
+    width: 120,
+    height: 44,
+    child: Card(child: Text('${node.data}')),
+  ),
+);
+```
+
+- `virtualization` builds only the nodes and labels near the visible area.
+- `nodeSizeOf` tells sizes in advance. Without it, every node has to be built
+  once to be measured.
+
+While a node is dragged, only edges near it are routed again.
+
+## Background work
+
+`arrange()`, and the routing of diagrams with 32 or more edges, run in an isolate
+on native platforms and in a web worker in browsers.
+`RoutingOptions.backgroundThreshold` changes that number, and null turns it off.
+
+The web worker is an asset of the package, so nothing has to be set up. If your
+site sends a content security policy, allow `worker-src 'self'`. Layouts and
+routers that you wrote yourself run on the main thread in browsers.

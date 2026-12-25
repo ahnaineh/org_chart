@@ -8,13 +8,63 @@ import '../edges/edge_models.dart';
 import '../model/graph.dart';
 import '../layout/layout.dart';
 import '../routing/edge_router.dart';
+import '../routing/orthogonal_router.dart';
 import '../routing/branch_router.dart';
 import '../routing/group_boundaries.dart';
 import '../routing/relationship_branches.dart';
 import 'relationships.dart';
 
-/// Resolves declarative attachments, routes links/bundles and applies the scene
-/// transform. Every domain adapter uses this pipeline.
+/// The relationships to draw, and everything their routes depend on.
+class RelationshipScene<E> {
+  final List<DiagramRelationship> relationships;
+  final Map<String, Node<E>> nodes;
+
+  /// Where the nodes are. By default where they are drawn now.
+  final Map<String, Rect> bounds;
+  final GraphOrientation orientation;
+  final List<DiagramPort> Function(E)? ports;
+  final List<Rect> routingObstacles;
+
+  /// The areas of labels, and the relationship that each belongs to.
+  final Map<String, Rect> labelObstacles;
+  final Map<String, String> labelOwners;
+  final List<DiagramGroup> groups;
+  final Map<String, Rect> groupBounds;
+  final GroupBoundaryRouting? boundaryRouting;
+
+  RelationshipScene({
+    required this.relationships,
+    required this.nodes,
+    Map<String, Rect>? bounds,
+    this.orientation = GraphOrientation.topToBottom,
+    this.ports,
+    this.routingObstacles = const [],
+    this.labelObstacles = const {},
+    this.labelOwners = const {},
+    this.groups = const [],
+    this.groupBounds = const {},
+    this.boundaryRouting,
+  }) : bounds =
+           bounds ??
+           {for (final e in nodes.entries) e.key: e.value.renderBounds};
+
+  /// What every edge avoids. A list that is the same for all is compared once.
+  late final List<Rect> obstacles = List.unmodifiable([
+    ...bounds.values,
+    ...routingObstacles,
+  ]);
+
+  /// What the relationships in [ids] avoid: also the labels of others.
+  List<Rect> obstaclesOf(Set<String> ids) => labelObstacles.isEmpty
+      ? obstacles
+      : List.unmodifiable([
+          ...obstacles,
+          for (final MapEntry(:key, :value) in labelObstacles.entries)
+            if (!ids.contains(labelOwners[key] ?? key)) value,
+        ]);
+}
+
+/// Resolves the attachments of relationships and routes them.
 class RelationshipLayout {
   static final _sorted =
       Expando<(List<DiagramRelationship>, List<DiagramRelationship>)>();
@@ -44,94 +94,41 @@ class RelationshipLayout {
     BranchRouter? branchRouter,
   }) : _branchRouter = branchRouter;
 
-  /// Builds canvas geometry for every relationship on this isolate.
-  List<EdgeInfo<E>> build<E>({
-    required List<DiagramRelationship> relationships,
-    required Map<String, Node<E>> nodes,
-    required GraphOrientation orientation,
-    Size canvasSize = Size.zero,
-    TextDirection textDirection = TextDirection.ltr,
-    List<DiagramPort> Function(E)? ports,
-    List<Rect> routingObstacles = const [],
-    Map<String, Rect> labelObstacles = const {},
-    Map<String, String> labelOwners = const {},
-    Map<String, Rect> groupBounds = const {},
-    List<DiagramGroup> groups = const [],
-    GroupBoundaryRouting? boundaryRouting,
-  }) {
+  /// Routes every relationship, in the order of [RelationshipScene.relationships].
+  List<EdgeInfo<E>> build<E>(RelationshipScene<E> scene) {
     late List<EdgeInfo<E>> result;
-    for (final step in _steps<E>(
-      relationships: relationships,
-      nodes: nodes,
-      orientation: orientation,
-      canvasSize: canvasSize,
-      textDirection: textDirection,
-      ports: ports,
-      routingObstacles: routingObstacles,
-      labelObstacles: labelObstacles,
-      labelOwners: labelOwners,
-      groupBounds: groupBounds,
-      groups: groups,
-      boundaryRouting: boundaryRouting,
-      complete: (value) => result = value,
-    )) {
+    for (final step in _steps(scene, (edges) => result = edges)) {
       step.run();
     }
     return result;
   }
 
   /// Counterpart of [build] that may route in the background.
-  Future<List<EdgeInfo<E>>> buildAsync<E>({
-    required List<DiagramRelationship> relationships,
-    required Map<String, Node<E>> nodes,
-    required GraphOrientation orientation,
-    Size canvasSize = Size.zero,
-    TextDirection textDirection = TextDirection.ltr,
-    List<DiagramPort> Function(E)? ports,
-    List<Rect> routingObstacles = const [],
-    Map<String, Rect> labelObstacles = const {},
-    Map<String, String> labelOwners = const {},
-    Map<String, Rect> groupBounds = const {},
-    List<DiagramGroup> groups = const [],
-    GroupBoundaryRouting? boundaryRouting,
-    required RoutingSession session,
-  }) async {
+  Future<List<EdgeInfo<E>>> buildAsync<E>(
+    RelationshipScene<E> scene,
+    RoutingSession session,
+  ) async {
     late List<EdgeInfo<E>> result;
-    for (final step in _steps<E>(
-      relationships: relationships,
-      nodes: nodes,
-      orientation: orientation,
-      canvasSize: canvasSize,
-      textDirection: textDirection,
-      ports: ports,
-      routingObstacles: routingObstacles,
-      labelObstacles: labelObstacles,
-      labelOwners: labelOwners,
-      groupBounds: groupBounds,
-      groups: groups,
-      boundaryRouting: boundaryRouting,
-      complete: (value) => result = value,
-    )) {
+    for (final step in _steps(scene, (edges) => result = edges)) {
       await session.run(step);
     }
     return result;
   }
 
-  Iterable<RoutingStep<dynamic>> _steps<E>({
-    required List<DiagramRelationship> relationships,
-    required Map<String, Node<E>> nodes,
-    required GraphOrientation orientation,
-    Size canvasSize = Size.zero,
-    TextDirection textDirection = TextDirection.ltr,
-    List<DiagramPort> Function(E)? ports,
-    List<Rect> routingObstacles = const [],
-    Map<String, Rect> labelObstacles = const {},
-    Map<String, String> labelOwners = const {},
-    Map<String, Rect> groupBounds = const {},
-    List<DiagramGroup> groups = const [],
-    GroupBoundaryRouting? boundaryRouting,
-    required void Function(List<EdgeInfo<E>>) complete,
-  }) sync* {
+  Iterable<RoutingStep<dynamic>> _steps<E>(
+    RelationshipScene<E> scene,
+    void Function(List<EdgeInfo<E>>) complete,
+  ) sync* {
+    final RelationshipScene(
+      :relationships,
+      :nodes,
+      :bounds,
+      :orientation,
+      :ports,
+      :groupBounds,
+      :groups,
+      :boundaryRouting,
+    ) = scene;
     final specs = <String, DiagramRelationship>{};
     for (final spec in relationships) {
       if (spec.id.isEmpty || specs.containsKey(spec.id)) {
@@ -142,27 +139,23 @@ class RelationshipLayout {
       }
       specs[spec.id] = spec;
     }
-    final rectangles = {
-      for (final e in nodes.entries) e.key: e.value.renderBounds,
-    };
-    final commonObstacles = List<Rect>.unmodifiable([
-      ...rectangles.values,
-      ...routingObstacles,
-    ]);
+    final rectangles = bounds;
     final vertical = orientation.isVertical;
     final result = <String, EdgeInfo<E>>{};
     final occupied = <List<Offset>>[];
-    Set<String> dependencies(DiagramRelationship spec) => {
+    // The relationships whose routes others are attached to. Most have none.
+    final dependencies = <String, Set<String>>{};
+    for (final spec in relationships) {
       for (final anchor in [
         spec.sourceAnchor,
         spec.targetAnchor,
         spec.sourceJunction?.anchor,
-      ])
-        if (anchor is RouteAttachment) anchor.relationshipId,
-    };
-    for (final spec in relationships) {
-      if (!dependencies(spec).every(specs.containsKey)) {
-        throw ArgumentError('Unknown attachment relationship: ${spec.id}');
+      ]) {
+        if (anchor is! RouteAttachment) continue;
+        if (!specs.containsKey(anchor.relationshipId)) {
+          throw ArgumentError('Unknown attachment relationship: ${spec.id}');
+        }
+        (dependencies[spec.id] ??= {}).add(anchor.relationshipId);
       }
     }
     Offset? resolve(RelationshipAnchor? anchor, String nodeId) {
@@ -203,16 +196,10 @@ class RelationshipLayout {
             p.dy > 1) {
           throw ArgumentError('Port alignment must lie within 0..1');
         }
-        // Validate in node-local coordinates. Subtracting translated rectangle
-        // endpoints can shrink an exact boundary by a rounding error mid-motion.
-        final size = nodes[nodeId]!.size;
-        final offset = found.single.position(size);
-        if (!offset.dx.isFinite ||
-            !offset.dy.isFinite ||
-            offset.dx < 0 ||
-            offset.dy < 0 ||
-            offset.dx > size.width ||
-            offset.dy > size.height) {
+        final offset = found.single.position(rect.size);
+        // The size of a rectangle at a fractional position has rounding errors.
+        if (!offset.isFinite ||
+            !(Offset.zero & rect.size).inflate(.001).contains(offset)) {
           throw ArgumentError('Port lies outside its node');
         }
         return rect.topLeft + offset;
@@ -275,19 +262,16 @@ class RelationshipLayout {
 
     final pending = List.of(_byId(relationships));
     while (pending.isNotEmpty) {
-      bool ready(DiagramRelationship spec) =>
-          dependencies(spec).every(result.containsKey);
-      final readiness = {for (final spec in pending) spec: ready(spec)};
+      bool isBlocked(DiagramRelationship spec) =>
+          dependencies[spec.id]?.any((id) => !result.containsKey(id)) ?? false;
       final blockedBundles = {
         for (final spec in pending)
-          if (spec.bundleId != null && !readiness[spec]!) spec.bundleId!,
+          if (spec.bundleId != null && isBlocked(spec)) spec.bundleId!,
       };
-      final batch = pending
-          .where(
-            (spec) =>
-                readiness[spec]! && !blockedBundles.contains(spec.bundleId),
-          )
-          .toList();
+      final batch = [
+        for (final spec in pending)
+          if (!isBlocked(spec) && !blockedBundles.contains(spec.bundleId)) spec,
+      ];
       if (batch.isEmpty) {
         throw ArgumentError('Cyclic relationship attachment dependencies');
       }
@@ -386,8 +370,7 @@ class RelationshipLayout {
                           ? rectangles[targetId]!.centerRight
                           : rectangles[targetId]!.centerLeft)),
           ],
-          baseStyle: spec.style,
-          drawArrow: spec.drawArrow,
+          style: spec.style,
           decoration: spec.decoration,
           data: spec.data,
         );
@@ -420,6 +403,7 @@ class RelationshipLayout {
             targetPoint: end ?? rectangles[targetId]!.center,
             clearance: router.preferredClearance,
           );
+          final obstacles = scene.obstaclesOf({spec.id});
           requests[spec.id] = EdgeRouteRequest(
             source: spec.sourceAnchor is GroupAttachment
                 ? groupBounds[(spec.sourceAnchor as GroupAttachment).groupId]!
@@ -441,15 +425,9 @@ class RelationshipLayout {
                 ? incomingIndices[spec] ?? 0
                 : 0,
             targetCount: math.max(1, incoming?.length ?? 0),
-            obstacles:
-                labelObstacles.isEmpty && (boundaries?.walls.isEmpty ?? true)
-                ? commonObstacles
-                : List<Rect>.unmodifiable([
-                    ...commonObstacles,
-                    ...?boundaries?.walls,
-                    for (final e in labelObstacles.entries)
-                      if ((labelOwners[e.key] ?? e.key) != spec.id) e.value,
-                  ]),
+            obstacles: boundaries == null || boundaries.walls.isEmpty
+                ? obstacles
+                : List.unmodifiable([...obstacles, ...boundaries.walls]),
             occupiedRoutes: occupied,
             waypoints: [
               ...?boundaries?.exits,
@@ -478,26 +456,17 @@ class RelationshipLayout {
         final edge = initial[entry.key]!;
         result[entry.key] = edge.copyWith(
           points: entry.value.points,
-          data: {
-            ...edge.data,
-            'avoidedObstacles': entry.value.avoidedObstacles,
-          },
+          avoidedObstacles: entry.value.avoidedObstacles,
         );
         occupied.add(entry.value.points);
       }
       late List<EdgeInfo<E>> branchEdges;
-      yield* relationshipBranchSteps<E>(
-        groups: bundles,
-        boundaryRouting: boundaryRouting,
-        containers: groups,
-        groupBounds: groupBounds,
-        routingObstacles: routingObstacles,
-        labelObstacles: labelObstacles,
-        labelOwners: labelOwners,
-        rectangles: rectangles,
-        branchRouter: branchRouter,
+      yield* relationshipBranchSteps(
+        bundles,
+        scene,
+        occupied,
         router: router,
-        occupiedRoutes: occupied,
+        branchRouter: branchRouter,
         complete: (value) => branchEdges = value,
       );
       for (final edge in branchEdges) {
@@ -509,11 +478,6 @@ class RelationshipLayout {
       }
       pending.removeWhere((s) => result.containsKey(s.id));
     }
-    final ordered = relationships.map((s) => result[s.id]!).toList();
-    complete(
-      textDirection == TextDirection.rtl
-          ? ordered.map((e) => mirrorRelationship(e, canvasSize.width)).toList()
-          : ordered,
-    );
+    complete([for (final spec in relationships) result[spec.id]!]);
   }
 }

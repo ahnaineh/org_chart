@@ -1,32 +1,28 @@
 import 'dart:convert';
 import 'dart:js_interop';
 import 'geometry_protocol.dart';
-export 'geometry_protocol.dart' show executeGeometryMessage;
 
 @JS('self')
-external WorkerScope get scope;
-extension type WorkerScope(JSObject _) implements JSObject {
+external _WorkerScope get _scope;
+extension type _WorkerScope(JSObject _) implements JSObject {
   external set onmessage(JSFunction handler);
   external void postMessage(JSAny? message);
 }
-extension type Message(JSObject _) implements JSObject {
+extension type _Message(JSObject _) implements JSObject {
   external JSAny? get data;
 }
-void main() => runLayoutWorker();
 
-/// Install application codecs before starting the message loop.
-void runLayoutWorker() {
-  scope.onmessage = ((Message event) {
+/// The web worker that is packaged as `assets/diagram_worker.js`. Build it with
+/// `dart tool/build_worker.dart`.
+void main() {
+  _scope.onmessage = ((_Message event) {
+    Map<String, Object?> reply;
     try {
-      scope.postMessage(
-        jsonEncode(
-          executeGeometryMessage(
-            jsonDecode((event.data as JSString).toDart) as Map,
-          ),
-        ).toJS,
-      );
+      final request = jsonDecode((event.data as JSString).toDart) as Map;
+      reply = executeGeometryMessage(request);
     } catch (error) {
-      scope.postMessage(jsonEncode({'error': error.toString()}).toJS);
+      reply = {'error': error.toString()};
     }
+    _scope.postMessage(jsonEncode(reply).toJS);
   }).toJS;
 }

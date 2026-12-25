@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/geometry/route_geometry.dart';
+import '../internals.dart';
 
 void main() {
   test(
@@ -55,7 +54,7 @@ void main() {
             final route =
                 OrthogonalEdgeRouter(
                   clearance: clearance,
-                  bendPenalty: penalty,
+                  costs: RoutingCosts(bend: penalty),
                 ).route(
                   EdgeRouteRequest(
                     source: source,

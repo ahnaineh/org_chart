@@ -11,7 +11,7 @@ class SceneViewport extends SingleChildRenderObjectWidget {
   const SceneViewport({
     super.key,
     required this.viewport,
-    this.sceneOrigin = _zeroOrigin,
+    required this.sceneOrigin,
     required super.child,
   });
 
@@ -79,5 +79,3 @@ class RenderSceneViewport extends RenderProxyBox {
         hitTest: (result, point) => child!.hitTest(result, position: point),
       );
 }
-
-Offset _zeroOrigin() => Offset.zero;

@@ -1,5 +1,4 @@
 import 'package:flutter/widgets.dart';
-import 'diagram_commands.dart';
 
 class UndoDiagramIntent extends Intent {
   const UndoDiagramIntent();
@@ -11,9 +10,4 @@ class RedoDiagramIntent extends Intent {
 
 class CancelDiagramToolIntent extends Intent {
   const CancelDiagramToolIntent();
-}
-
-class ExecuteDiagramCommandIntent extends Intent {
-  final DiagramCommand command;
-  const ExecuteDiagramCommandIntent(this.command);
 }

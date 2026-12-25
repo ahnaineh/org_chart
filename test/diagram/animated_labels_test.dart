@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 class _BentRoute extends EdgeRouter {
   final double y;
@@ -20,25 +20,19 @@ void main() {
   test(
     'label keeps its route anchor and avoidance offset during interpolation',
     () {
-      const placement = EdgeLabelPlacement(
+      const placement = PlacedLabel(
         Offset(75, 110),
         0,
         Rect.fromLTWH(65, 105, 20, 10),
       );
       const target = [Offset(0, 100), Offset(100, 100)];
-      final moved = EdgeLabelLayout.followPath(placement, target, const [
+      final moved = placement.following(target, const [
         Offset(0, 20),
         Offset(100, 20),
       ]);
       expect(moved.position, const Offset(75, 30));
-      expect(
-        EdgeLabelLayout.followPath(placement, target, target),
-        same(placement),
-      );
-      expect(
-        EdgeLabelLayout.followPath(placement, const [], const []),
-        same(placement),
-      );
+      expect(placement.following(target, target), same(placement));
+      expect(placement.following(const [], const []), same(placement));
     },
   );
 
@@ -47,9 +41,9 @@ void main() {
     (tester) async {
       final controller = DiagramController<String>(
         items: ['a', 'b'],
-        idProvider: (n) => n,
-        axis: GraphAxis.horizontal,
-        runSpacing: 600,
+        idOf: (n) => n,
+        orientation: GraphOrientation.leftToRight,
+        levelSpacing: 600,
         edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
       );
       addTearDown(controller.dispose);
@@ -63,16 +57,21 @@ void main() {
                 rebuild = setState;
                 return Diagram<String>(
                   controller: controller,
-                  duration: Duration.zero,
-                  edgeTransitionDuration: const Duration(seconds: 1),
-                  router: _BentRoute(y),
-                  labelRoutingOptions: const LabelRoutingOptions(maxPasses: 0),
-                  edgeLabelBuilder: (_) => const SizedBox(
+                  nodeBuilder: (context, _) =>
+                      const SizedBox(width: 40, height: 400),
+                  animation: DiagramAnimation(
+                    duration: Duration.zero,
+                    routeDuration: const Duration(seconds: 1),
+                  ),
+                  edgeLabelBuilder: (context, _) => const SizedBox(
                     width: 40,
                     height: 20,
                     child: Text('route label'),
                   ),
-                  builder: (_) => const SizedBox(width: 40, height: 400),
+                  labels: LabelOptions(
+                    routing: const LabelRouting(maxPasses: 0),
+                  ),
+                  routing: RoutingOptions(router: _BentRoute(y)),
                 );
               },
             ),

@@ -1,24 +1,24 @@
 import 'dart:async';
-import '../layout/layout.dart';
-import '../layout/layout_coordination.dart';
 import 'dart:typed_data';
 import 'package:flutter/animation.dart';
-import 'package:pdf/widgets.dart' as pw;
+import '../layout/layout.dart';
+import '../layout/layout_coordination.dart';
 
-/// A surface-owned navigation/export capability. Document state never owns a
-/// viewer controller, widget key, or rasterization implementation.
+/// What a controller needs from the widget that shows it.
 abstract interface class DiagramView {
+  /// Identifies the widget, so that a stale one cannot detach its successor.
   Object get owner;
-  FutureOr<RoutingFeedback> Function(LayoutResult)? get layoutFeedback;
+
+  /// Scores a placement by routing its edges and placing its labels.
+  Future<RoutingFeedback> evaluateLayout(LayoutResult layout);
   void cancelGeometry();
-  void center();
-  Future<void> centerOnRect(
+  void fit();
+  Future<void> centerOn(
     Rect rect, {
     double? scale,
-    required bool animate,
     required Duration duration,
     required Curve curve,
   });
-  Future<Uint8List?> exportImage();
-  Future<pw.Document?> exportPdf();
+  Future<Uint8List> exportImage(double pixelRatio);
+  Future<Uint8List> exportPdf(double pixelRatio);
 }

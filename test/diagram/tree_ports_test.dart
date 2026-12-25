@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 void main() {
   test('independent tree edges distribute by geometry, not edge ID', () {
-    final controller = DiagramController<String>.fromParents(
+    final controller = DiagramController<String>.tree(
       items: ['root', 'z-upper', 'a-lower'],
-      idProvider: (s) => s,
-      parentIdProvider: (s) => s == 'root' ? null : 'root',
+      idOf: (s) => s,
+      parentIdOf: (s) => s == 'root' ? null : 'root',
     );
     addTearDown(controller.dispose);
     final nodes = {
@@ -38,11 +38,13 @@ void main() {
         RelationshipLayout(
           router: OrthogonalEdgeRouter(distributePorts: split),
         ).build(
-          relationships: TreeRelationships<String>(
-            bundleChildren: bundled,
-          ).describe(context),
-          nodes: nodes,
-          orientation: GraphOrientation.leftToRight,
+          RelationshipScene(
+            relationships: TreeRelationships<String>(
+              bundleChildren: bundled,
+            ).describe(context),
+            nodes: nodes,
+            orientation: GraphOrientation.leftToRight,
+          ),
         );
     final split = geometry(false, true);
     final upper = split.singleWhere((e) => e.target.data == 'z-upper');

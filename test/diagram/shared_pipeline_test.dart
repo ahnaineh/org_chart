@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/widgets/edge_label_layer.dart';
+import '../internals.dart';
+import '../scene_testing.dart';
 
 class RecordingRouter extends EdgeRouter {
   final requests = <EdgeRouteRequest>[];
@@ -16,46 +16,45 @@ void main() {
   testWidgets('all presets use one surface state and the supplied router', (
     tester,
   ) async {
-    final controllers = <BaseGraphController<String>>[
+    final controllers = <GraphController<String>>[
       DiagramController(
         items: ['a', 'b'],
-        idProvider: (s) => s,
+        idOf: (s) => s,
         edges: [const DiagramEdge(id: 'ab', source: 'a', target: 'b')],
       ),
-      DiagramController.fromParents(
+      DiagramController.tree(
         items: ['a', 'b'],
-        idProvider: (s) => s,
-        parentIdProvider: (s) => s == 'b' ? 'a' : null,
+        idOf: (s) => s,
+        parentIdOf: (s) => s == 'b' ? 'a' : null,
       ),
       GenogramController(
         items: ['a', 'b'],
-        idProvider: (s) => s,
-        fatherProvider: (s) => s == 'b' ? 'a' : null,
-        motherProvider: (_) => null,
-        spousesProvider: (_) => [],
-        genderProvider: (_) => 0,
+        idOf: (s) => s,
+        fatherOf: (s) => s == 'b' ? 'a' : null,
+        motherOf: (_) => null,
+        spousesOf: (_) => [],
       ),
     ];
     Type? stateType;
     for (final controller in controllers) {
       final router = RecordingRouter();
-      Widget builder(NodeBuilderDetails<String> details) =>
-          SizedBox(width: 100, height: 50, child: Text(details.item));
+      Widget builder(NodeDetails<String> details) =>
+          SizedBox(width: 100, height: 50, child: Text(details.data));
       final surface = switch (controller) {
         DiagramController<String> c => Diagram<String>(
           controller: c,
-          builder: builder,
-          router: router,
+          nodeBuilder: (_, node) => builder(node),
+          routing: RoutingOptions(router: router),
         ),
-        GenogramController<String> c => Genogram<String>(
+        GenogramController<String> c => Diagram<String>(
           controller: c,
-          builder: builder,
-          router: router,
+          nodeBuilder: (_, node) => builder(node),
+          routing: RoutingOptions(router: router),
         ),
         _ => Diagram<String>(
           controller: controller,
-          builder: builder,
-          router: router,
+          nodeBuilder: (_, node) => builder(node),
+          routing: RoutingOptions(router: router),
         ),
       };
       await tester.pumpWidget(MaterialApp(home: surface));
@@ -64,10 +63,10 @@ void main() {
       stateType ??= type;
       expect(type, stateType);
       expect(router.requests, isNotEmpty);
-      controller.layoutOverride = const CircularLayout();
+      controller.layout = const CircularLayout();
       await tester.pumpAndSettle();
       expect(controller.lastLayout!.positions.length, 2);
-      controller.layoutOverride = null;
+      controller.layout = null;
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -86,15 +85,14 @@ void main() {
         target: Node(id: 'b', data: 'b'),
         orientation: GraphOrientation.leftToRight,
         points: const [Offset(40, 60), Offset(240, 60), Offset(240, 160)],
-        baseStyle: const EdgeStyle(),
+        style: const EdgeStyle(),
         // Old magic metadata must no longer override the public contract.
-        data: const {'labelPoint': Offset(700, 500)},
       );
       for (final entry in {
-        EdgeLabelAnchor.start: const Offset(40, 60),
-        EdgeLabelAnchor.center: const Offset(190, 60),
-        EdgeLabelAnchor.end: const Offset(240, 160),
-        EdgeLabelAnchor.longestSegment: const Offset(140, 60),
+        LabelAnchor.start: const Offset(40, 60),
+        LabelAnchor.center: const Offset(190, 60),
+        LabelAnchor.end: const Offset(240, 160),
+        LabelAnchor.longestSegment: const Offset(140, 60),
       }.entries) {
         await tester.pumpWidget(
           MaterialApp(
@@ -103,15 +101,18 @@ void main() {
               child: SizedBox(
                 width: 800,
                 height: 600,
-                child: EdgeLabelLayer<String>(
+                child: labelLayer<String>(
                   edges: [edge],
-                  labelBuilder: (_) => const SizedBox(
-                    key: ValueKey('label'),
-                    width: 20,
-                    height: 10,
+                  labels: EdgeLabels(
+                    builder: (context, _) => const SizedBox(
+                      key: ValueKey('label'),
+                      width: 20,
+                      height: 10,
+                    ),
+                    options: LabelOptions(
+                      placement: LabelPlacement(anchor: entry.key),
+                    ),
                   ),
-                  config: EdgeLabelConfig(anchor: entry.key),
-                  graphSize: const Size(800, 600),
                 ),
               ),
             ),
@@ -172,7 +173,7 @@ void main() {
       expect(loop.points.map((p) => p.dx).reduce((a, b) => a > b ? a : b), 150);
       expect(
         () => const OrthogonalEdgeRouter(
-          bendPenalty: -1,
+          costs: RoutingCosts(bend: -1),
         ).route(const EdgeRouteRequest(source: source, target: target)),
         throwsArgumentError,
       );

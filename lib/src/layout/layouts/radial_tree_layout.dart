@@ -60,7 +60,7 @@ class RadialTreeLayout extends DiagramLayout {
     var radius = 0.0;
     for (final level in rings.keys.toList()..sort()) {
       final ids = rings[level]!..sort((a, b) => angle(a).compareTo(angle(b)));
-      if (level != rings.keys.first) radius += diagonal + r.runSpacing;
+      if (level != rings.keys.first) radius += diagonal + r.levelSpacing;
       if (ids.length > 1) {
         var minimum = 2 * math.pi;
         for (var i = 0; i < ids.length; i++) {

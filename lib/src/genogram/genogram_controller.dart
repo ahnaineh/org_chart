@@ -1,119 +1,141 @@
-import '../controller/base_controller.dart';
-import '../model/node.dart';
-import '../model/graph.dart';
+import '../controller/graph_controller.dart';
 import '../layout/layout.dart';
 import '../layout/layouts/genogram_layout.dart';
+import '../model/graph.dart';
+import '../model/node.dart';
+import 'genogram_relationships.dart';
+import 'genogram_style.dart';
 
-class GenogramController<E> extends BaseGraphController<E> {
-  final String? Function(E) fatherProvider;
-  final String? Function(E) motherProvider;
-  final List<String>? Function(E) spousesProvider;
-  final int Function(E) genderProvider;
-  double _spouseSpacing;
-  Map<String, int> _levels = {};
-  Map<String, List<String>> _spouses = {};
-  List<(String, String)> _unions = [];
+/// Controls a family tree with two parents per person and marriages.
+///
+/// References to people who are not among the items are ignored.
+class GenogramController<E> extends GraphController<E> {
+  /// The IDs of a person's parents, or null when unknown.
+  final String? Function(E) fatherOf, motherOf;
+
+  /// The IDs of a person's spouses. Naming the marriage on one side is enough.
+  final List<String>? Function(E) spousesOf;
+
+  /// The state of a marriage; [MarriageStatus.married] when null.
+  final MarriageStatus Function(E person, E spouse)? marriageStatusOf;
+
   GenogramController({
     required super.items,
-    required super.idProvider,
-    required this.fatherProvider,
-    required this.motherProvider,
-    required this.spousesProvider,
-    required this.genderProvider,
-    super.spacing = 30,
-    super.runSpacing = 60,
-    super.axis,
-    super.flow,
-    super.levelAlignment,
-    super.sizeChangeAction,
-    super.sizeChangeThreshold,
-    super.preserveManualPositionsOnSizeChange,
-    super.collisionSettings,
-    super.historyLimit,
+    required super.idOf,
+    required this.fatherOf,
+    required this.motherOf,
+    required this.spousesOf,
+    this.marriageStatusOf,
+    GenogramStyle style = const GenogramStyle(),
     double? spouseSpacing,
-  }) : _spouseSpacing = spouseSpacing ?? 30 {
-    _spouseSpacing = spouseSpacing ?? spacing;
-    if (!this.spouseSpacing.isFinite || this.spouseSpacing < 0) {
-      throw ArgumentError.value(spouseSpacing, 'spouseSpacing');
-    }
+    super.orientation,
+    super.levelAlignment,
+    super.spacing = 30,
+    super.levelSpacing = 60,
+    super.sizeChange,
+    super.historyLimit,
+  }) : _style = style,
+       _spouseSpacing = spouseSpacing ?? spacing {
+    _validate(_spouseSpacing);
     initializeGraph();
   }
+
+  /// Gap between spouses.
   double get spouseSpacing => _spouseSpacing;
+  double _spouseSpacing;
   set spouseSpacing(double value) {
-    if (!value.isFinite || value < 0) {
-      throw ArgumentError.value(value, 'spouseSpacing');
-    }
+    _validate(value);
+    if (value == _spouseSpacing) return;
     _spouseSpacing = value;
     requestLayout();
   }
 
-  List<(String, String)> get unions => List.unmodifiable(_unions);
+  static void _validate(double spacing) {
+    if (!spacing.isFinite || spacing < 0) {
+      throw ArgumentError.value(spacing, 'spouseSpacing');
+    }
+  }
+
+  GenogramStyle get style => _style;
+  GenogramStyle _style;
+  set style(GenogramStyle value) {
+    if (identical(value, _style)) return;
+    _style = value;
+    _defaultRelationships = null;
+    notifyListeners();
+  }
+
   @override
-  DiagramLayout get layoutAlgorithm =>
-      GenogramLayout(unions: unions, spouseSpacing: spouseSpacing);
+  GenogramRelationships<E> get defaultRelationships =>
+      _defaultRelationships ??= GenogramRelationships(
+        fatherOf: fatherOf,
+        motherOf: motherOf,
+        spousesOf: spousesOf,
+        marriageStatusOf: marriageStatusOf,
+        style: style,
+      );
+  GenogramRelationships<E>? _defaultRelationships;
+
+  @override
+  DiagramLayout get defaultLayout =>
+      GenogramLayout(marriages: marriages, spouseSpacing: spouseSpacing);
+
   @override
   DiagramGraph buildGraph(List<E> items) {
-    final ids = items.map(idProvider).toSet();
-    final edges = <DiagramEdge>[];
-    for (final item in items) {
-      final id = idProvider(item);
-      for (final parent in {fatherProvider(item), motherProvider(item)}) {
-        if (parent != null && ids.contains(parent)) {
-          edges.add(
-            DiagramEdge(
-              id: 'ancestry:${edges.length}',
-              source: parent,
-              target: id,
-            ),
-          );
-        }
-      }
-      if ((spousesProvider(item) ?? []).contains(id)) {
-        throw ArgumentError('A person cannot be their own spouse: $id');
-      }
-    }
-    final result = DiagramGraph(nodes: items.map(idProvider), edges: edges);
-    result.topologicalOrder();
-    return result;
+    final ids = items.map(idOf).toSet();
+    return DiagramGraph(
+      nodes: ids,
+      edges: [
+        for (final item in items)
+          for (final parent in {fatherOf(item), motherOf(item)}.nonNulls)
+            if (ids.contains(parent))
+              DiagramEdge(
+                id: 'ancestry:$parent:${idOf(item)}',
+                source: parent,
+                target: idOf(item),
+              ),
+      ],
+    )..topologicalOrder(); // Rejects people who are their own ancestor.
   }
+
+  Map<String, int> _levels = {};
+  Map<String, Set<String>> _spouses = {};
 
   @override
   void onGraphChanged() {
     _levels = graph.levels();
-    _spouses = {for (final id in graph.nodeIds) id: []};
-    final pairs = <(String, String)>{};
-    for (final n in nodes) {
-      final id = n.id;
-      for (final other in spousesProvider(n.data) ?? <String>[]) {
-        if (!graph.incoming.containsKey(other) || other == id) continue;
-        final pair = id.compareTo(other) < 0 ? (id, other) : (other, id);
-        if (pairs.add(pair)) {
-          _spouses[id]!.add(other);
-          _spouses[other]!.add(id);
+    _spouses = {for (final id in graph.nodeIds) id: {}};
+    for (final person in nodes) {
+      for (final spouse in spousesOf(person.data) ?? const <String>[]) {
+        if (spouse == person.id) {
+          throw ArgumentError('$spouse cannot be their own spouse');
         }
+        if (nodeById(spouse) == null) continue;
+        _spouses[person.id]!.add(spouse);
+        _spouses[spouse]!.add(person.id);
       }
     }
-    _unions = pairs.toList()
-      ..sort((a, b) {
-        final first = a.$1.compareTo(b.$1);
-        return first == 0 ? a.$2.compareTo(b.$2) : first;
-      });
   }
 
+  /// Each married couple once, in a stable order.
+  List<(String, String)> get marriages => [
+    for (final id in _spouses.keys.toList()..sort())
+      for (final spouse in _spouses[id]!.toList()..sort())
+        if (id.compareTo(spouse) < 0) (id, spouse),
+  ];
+
+  /// The generation of a person, starting at 1.
   @override
-  int getLevel(Node<E> node) => _levels[node.id] ?? 1;
-  bool isMale(E data) => genderProvider(data) == 0;
-  bool isFemale(E data) => genderProvider(data) == 1;
-  List<Node<E>> getParents(Node<E> node) =>
-      graph.incoming[node.id]!.map((e) => nodeById(e.source)!).toList();
-  List<Node<E>> getChildren(List<Node<E>> parents) {
-    final ids = {
-      for (final n in parents)
-        for (final e in graph.outgoing[n.id]!) e.target,
-    };
-    return nodes.where((n) => ids.contains(n.id)).toList();
-  }
-
-  List<Node<E>> getSpouseList(E data) =>
-      (_spouses[idProvider(data)] ?? []).map((id) => nodeById(id)!).toList();
+  int levelOf(String id) => _levels[id] ?? 1;
+  List<Node<E>> parentsOf(String id) => [
+    for (final e in graph.incoming[id] ?? const <DiagramEdge>[])
+      nodeById(e.source)!,
+  ];
+  List<Node<E>> childrenOf(String id) => [
+    for (final e in graph.outgoing[id] ?? const <DiagramEdge>[])
+      nodeById(e.target)!,
+  ];
+  List<Node<E>> marriedTo(String id) => [
+    for (final spouse in _spouses[id] ?? const <String>{}) nodeById(spouse)!,
+  ];
 }

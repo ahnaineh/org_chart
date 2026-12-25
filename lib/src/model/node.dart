@@ -34,6 +34,17 @@ class Node<E> {
     this.isCollapsed = false,
   });
 
+  /// This node showing [data], with the same place, size and state.
+  Node<E> withData(E data) => Node(
+    id: id,
+    data: data,
+    position: position,
+    renderPosition: renderPosition,
+    size: size,
+    requestedSize: requestedSize,
+    isCollapsed: isCollapsed,
+  );
+
   Rect get bounds => position & size;
   Rect get renderBounds => renderPosition & size;
 

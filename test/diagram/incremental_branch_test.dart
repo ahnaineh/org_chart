@@ -1,6 +1,6 @@
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 void main() {
   test('branch cache preserves whole units and invalidates new blockers', () {

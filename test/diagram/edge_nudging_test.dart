@@ -1,8 +1,7 @@
 import 'dart:math';
 import 'dart:ui';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/geometry/route_geometry.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../internals.dart';
 
 void main() {
   Map<String, EdgeRoute> route(int seed, EdgeRouter router, List<Rect> nodes) {
@@ -37,7 +36,7 @@ void main() {
       final routes = route(seed, const OrthogonalEdgeRouter(), nodes);
       final plain = route(
         seed,
-        const OrthogonalEdgeRouter(optimizationPasses: 0),
+        const OrthogonalEdgeRouter(refine: false),
         <Rect>[],
       );
       for (final entry in routes.entries) {
@@ -134,21 +133,19 @@ void main() {
       };
       final description = const GraphRelationships<String>().describe(
         RelationshipContext(
-          document: DiagramDocument(
-            items: ids,
-            idProvider: (s) => s,
-            graph: graph,
-          ),
+          document: DiagramDocument(items: ids, idOf: (s) => s, graph: graph),
           visibleIds: ids.toSet(),
         ),
       );
       final router = IncrementalRouter(const OrthogonalEdgeRouter());
       for (var step = 0; step < 30; step++) {
         router.provisional = step % 6 != 0;
-        final edges = RelationshipLayout(router: router).build<String>(
-          relationships: description,
-          nodes: nodes,
-          orientation: GraphOrientation.topToBottom,
+        final edges = RelationshipLayout(router: router).build(
+          RelationshipScene<String>(
+            relationships: description,
+            nodes: nodes,
+            orientation: GraphOrientation.topToBottom,
+          ),
         );
         final ports = <(String, Offset)>{};
         for (final edge in edges) {

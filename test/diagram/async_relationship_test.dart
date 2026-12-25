@@ -2,13 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
-import 'package:dgramz/src/worker/executor_native.dart' as native;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/routing/routing_program.dart';
-import 'package:dgramz/src/routing/branch_request.dart';
-import 'package:dgramz/src/worker/branch_protocol.dart';
+import '../internals.dart';
 
 class CustomRouter extends OrthogonalEdgeRouter {
   int calls = 0;
@@ -103,17 +99,21 @@ void main() {
       final session = RoutingSession();
       addTearDown(session.cancel);
       final result = await layout.buildAsync(
-        relationships: family,
-        nodes: nodes,
-        orientation: GraphOrientation.leftToRight,
-        session: session,
+        RelationshipScene(
+          relationships: family,
+          nodes: nodes,
+          orientation: GraphOrientation.leftToRight,
+        ),
+        session,
       );
       compare(
         result,
         layout.build(
-          relationships: family,
-          nodes: nodes,
-          orientation: GraphOrientation.leftToRight,
+          RelationshipScene(
+            relationships: family,
+            nodes: nodes,
+            orientation: GraphOrientation.leftToRight,
+          ),
         ),
       );
       expect(session.remoteOperations, 1);
@@ -126,12 +126,14 @@ void main() {
       final router = CustomRouter();
       final session = RoutingSession();
       final result = await RelationshipLayout(router: router).buildAsync(
-        relationships: const [
-          DiagramRelationship(id: 'edge', source: 'a', target: 'c'),
-        ],
-        nodes: nodes,
-        orientation: GraphOrientation.leftToRight,
-        session: session,
+        RelationshipScene(
+          relationships: const [
+            DiagramRelationship(id: 'edge', source: 'a', target: 'c'),
+          ],
+          nodes: nodes,
+          orientation: GraphOrientation.leftToRight,
+        ),
+        session,
       );
       expect(result.single.points, isNotEmpty);
       expect(router.calls, 1);
@@ -143,10 +145,12 @@ void main() {
     final session = RoutingSession()..cancel();
     await expectLater(
       const RelationshipLayout().buildAsync(
-        relationships: family,
-        nodes: nodes,
-        orientation: GraphOrientation.leftToRight,
-        session: session,
+        RelationshipScene(
+          relationships: family,
+          nodes: nodes,
+          orientation: GraphOrientation.leftToRight,
+        ),
+        session,
       ),
       throwsA(isA<GeometryCancelled>()),
     );
@@ -158,12 +162,13 @@ void main() {
       final graph = DiagramGraph(nodes: ['a'], edges: const []);
       final pending = Completer<RoutingFeedback>();
       var cancelled = false, finished = false;
-      final future = const LayoutRoutingCoordinator().solveAsync(
-        base: const TreeLayout(),
+      final future = arrangeForRouting(
+        maxPasses: 4,
+        layout: const TreeLayout(),
         request: LayoutRequest(graph: graph, sizes: {'a': const Size(80, 60)}),
         place: (algorithm, request) async => algorithm.layout(request),
         evaluate: (_) => pending.future,
-        cancelled: () => cancelled,
+        isCancelled: () => cancelled,
       );
       future.then((_) => finished = true);
       await Future<void>.delayed(Duration.zero);
@@ -178,7 +183,7 @@ void main() {
     (tester) async {
       final controller = DiagramController<String>(
         items: ['a', 'b', 'c'],
-        idProvider: (s) => s,
+        idOf: (s) => s,
         edges: const [
           DiagramEdge(id: 'ab', source: 'a', target: 'b'),
           DiagramEdge(id: 'ac', source: 'a', target: 'c'),
@@ -189,25 +194,23 @@ void main() {
         MaterialApp(
           home: Diagram<String>(
             controller: controller,
-            relationships: const TreeRelationships(),
-            duration: Duration.zero,
-            edgeTransitionDuration: Duration.zero,
-            nodeSizeProvider: (_) => const Size(80, 60),
-            edgeLabelBuilder: (edge) => Text('Label ${edge.id}'),
-            builder: (details) =>
-                SizedBox(width: 80, height: 60, child: Text(details.item)),
+            nodeBuilder: (context, details) =>
+                SizedBox(width: 80, height: 60, child: Text(details.data)),
+            animation: DiagramAnimation(
+              duration: Duration.zero,
+              routeDuration: Duration.zero,
+            ),
+            edgeLabelBuilder: (context, edge) => Text('Label ${edge.id}'),
+            nodeSizeOf: (_) => const Size(80, 60),
           ),
         ),
       );
       await tester.pumpAndSettle();
       final accepted = await tester.runAsync(
-        () => controller.arrange(
-          coordinator: const LayoutRoutingCoordinator(maxPasses: 1),
-        ),
+        () => controller.arrange(maxPasses: 1),
       );
       expect(accepted, isTrue);
       await tester.pumpAndSettle();
-      expect(controller.lastArrangement, isNotNull);
       expect(find.textContaining('Label '), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     },
@@ -218,7 +221,7 @@ void main() {
       final router = CustomRouter();
       final controller = DiagramController<String>(
         items: ['a', 'b', 'c'],
-        idProvider: (s) => s,
+        idOf: (s) => s,
         edges: const [
           DiagramEdge(id: 'ab', source: 'a', target: 'b'),
           DiagramEdge(id: 'ac', source: 'a', target: 'c'),
@@ -229,28 +232,26 @@ void main() {
         MaterialApp(
           home: Diagram<String>(
             controller: controller,
-            router: router,
-            incrementalRouting: false,
-            duration: Duration.zero,
-            edgeTransitionDuration: Duration.zero,
-            nodeSizeProvider: (_) => const Size(80, 60),
-            edgeLabelBuilder: (edge) => Text('Label ${edge.id}'),
-            builder: (details) =>
-                SizedBox(width: 80, height: 60, child: Text(details.item)),
+            nodeBuilder: (context, details) =>
+                SizedBox(width: 80, height: 60, child: Text(details.data)),
+            animation: DiagramAnimation(
+              duration: Duration.zero,
+              routeDuration: Duration.zero,
+            ),
+            edgeLabelBuilder: (context, edge) => Text('Label ${edge.id}'),
+            routing: RoutingOptions(router: router),
+            nodeSizeOf: (_) => const Size(80, 60),
           ),
         ),
       );
       await tester.pumpAndSettle();
       final accepted = await tester.runAsync(
-        () => controller.arrange(
-          coordinator: const LayoutRoutingCoordinator(maxPasses: 1),
-        ),
+        () => controller.arrange(maxPasses: 1),
       );
       expect(accepted, isTrue);
       final calls = router.calls;
       expect(calls, greaterThan(0));
       await tester.pumpAndSettle();
-      expect(controller.lastArrangement, isNotNull);
       expect(router.calls, calls);
       expect(find.textContaining('Label '), findsNWidgets(2));
       expect(tester.takeException(), isNull);
@@ -270,10 +271,10 @@ void main() {
         ),
         sizes: {'a': const Size(80, 60), 'b': const Size(90, 50)},
       );
-      final result = await native.executeLayout(
+      final result = await startLayout(
         const PayloadCheckingLayout(),
         request,
-      );
+      ).result;
       expect(result.positions, const TreeLayout().layout(request).positions);
       expect(request.graph.edges.single.data, same(resource));
     },
@@ -284,8 +285,8 @@ void main() {
       final node = Node(id: 'a', data: 'a', size: const Size(20, 20));
       EdgeInfo<String> edge(String id, List<Offset> points) => EdgeInfo(
         id: id,
-        baseStyle: const EdgeStyle(),
-        type: EdgeType.diagram,
+        style: const EdgeStyle(),
+        type: EdgeType.connection,
         source: node,
         target: node,
         orientation: GraphOrientation.leftToRight,
@@ -295,18 +296,17 @@ void main() {
       final crossing = edge('cross', const [Offset(110, 0), Offset(110, 100)]);
       final pending = Completer<List<EdgeInfo<String>>>();
       var finished = false;
-      final result = LabelRoutingOptimizer.solveAsync<String>(
-        initial: [owner, crossing],
-        reroute: (obstacles) {
-          expect(obstacles.keys, ['label']);
-          return pending.future;
-        },
-        labelSizes: {'label': const Size(50, 18)},
-        nodeBounds: [],
-        graphSize: const Size(300, 200),
-        config: const EdgeLabelConfig(avoidOverlaps: false),
-        linePaint: Paint(),
-      );
+      final result =
+          LabelRoutingOptimizer<String>(
+            initial: [owner, crossing],
+
+            labelSizes: {'label': const Size(50, 18)},
+            nodeBounds: [],
+            placement: const LabelPlacement(avoidOverlaps: false),
+          ).solveAsync((obstacles) {
+            expect(obstacles.keys, ['label']);
+            return pending.future;
+          });
       result.then((_) => finished = true);
       await Future<void>.delayed(Duration.zero);
       expect(finished, isFalse);
@@ -321,7 +321,7 @@ void main() {
       ]);
       final accepted = await result;
       expect(accepted.passes, 1);
-      expect(accepted.remainingConflicts, 0);
+      expect(accepted.conflicts, 0);
       expect(accepted.labels.keys, ['label']);
     },
   );
@@ -330,31 +330,31 @@ void main() {
     () async {
       final node = Node(id: 'a', data: 'a', size: const Size(20, 20));
       var checkpoints = 0, reroutes = 0;
-      final operation = LabelRoutingOptimizer.solveAsync<String>(
-        initial: [
-          EdgeInfo(
-            id: 'label',
-            baseStyle: const EdgeStyle(),
-            type: EdgeType.diagram,
-            source: node,
-            target: node,
-            orientation: GraphOrientation.leftToRight,
-            points: const [Offset.zero, Offset(200, 0)],
-          ),
-        ],
-        labelSizes: {'label': const Size(80, 25)},
-        nodeBounds: const [Rect.fromLTWH(-100, -100, 400, 200)],
-        graphSize: const Size(300, 200),
-        config: const EdgeLabelConfig(),
-        linePaint: Paint(),
-        checkCancelled: () {
-          if (++checkpoints == 4) throw const GeometryCancelled();
-        },
-        reroute: (_) async {
-          reroutes++;
-          return [];
-        },
-      );
+      final operation =
+          LabelRoutingOptimizer<String>(
+            initial: [
+              EdgeInfo(
+                id: 'label',
+                style: const EdgeStyle(),
+                type: EdgeType.connection,
+                source: node,
+                target: node,
+                orientation: GraphOrientation.leftToRight,
+                points: const [Offset.zero, Offset(200, 0)],
+              ),
+            ],
+            labelSizes: {'label': const Size(80, 25)},
+            nodeBounds: const [Rect.fromLTWH(-100, -100, 400, 200)],
+            placement: const LabelPlacement(),
+          ).solveAsync(
+            (_) async {
+              reroutes++;
+              return [];
+            },
+            checkCancelled: () {
+              if (++checkpoints == 4) throw const GeometryCancelled();
+            },
+          );
       await expectLater(operation, throwsA(isA<GeometryCancelled>()));
       expect(checkpoints, 4);
       expect(reroutes, 0);
@@ -411,7 +411,7 @@ void main() {
       const branches = BranchRouter();
       final message = BranchProtocol.encode(router, branches, request);
       final process = await Process.start('node', [
-        'tool/worker_host.cjs',
+        'test/worker_host.cjs',
         'assets/diagram_worker.js',
       ]);
       process.stdin.write(jsonEncode(message));

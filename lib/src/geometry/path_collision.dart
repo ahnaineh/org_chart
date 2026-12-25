@@ -1,5 +1,8 @@
 import 'package:flutter/painting.dart';
 
+/// A line as it is drawn, and the edges that share it.
+typedef PhysicalPath = ({List<Offset> points, Set<String> owners});
+
 /// Exact segment intersection with a closed rectangle, including diagonals.
 bool pathIntersectsRect(List<Offset> path, Rect rect) {
   for (var i = 1; i < path.length; i++) {

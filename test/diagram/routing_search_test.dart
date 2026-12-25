@@ -1,7 +1,6 @@
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/geometry/route_geometry.dart';
+import '../internals.dart';
 
 void main() {
   test('certifies a clear two-bend optimum even with one search step', () {
@@ -88,21 +87,25 @@ void main() {
           'n$i': Size(80 + (i % 4) * 20, 50 + (i % 3) * 15),
       };
       final placed = const LayeredLayout().layout(
-        LayoutRequest(graph: graph, sizes: sizes, spacing: 35, runSpacing: 90),
+        LayoutRequest(
+          graph: graph,
+          sizes: sizes,
+          spacing: 35,
+          levelSpacing: 90,
+        ),
       );
       final rectangles = {
         for (final id in graph.nodeIds) id: placed.positions[id]! & sizes[id]!,
       };
       final obstacles = rectangles.values.toList();
-      final routes = const OrthogonalEdgeRouter(optimizationBudget: 8)
-          .routeAll({
-            for (final edge in graph.edges)
-              edge.id: EdgeRouteRequest(
-                source: rectangles[edge.source]!,
-                target: rectangles[edge.target]!,
-                obstacles: obstacles,
-              ),
-          });
+      final routes = const OrthogonalEdgeRouter().routeAll({
+        for (final edge in graph.edges)
+          edge.id: EdgeRouteRequest(
+            source: rectangles[edge.source]!,
+            target: rectangles[edge.target]!,
+            obstacles: obstacles,
+          ),
+      });
       for (final edge in graph.edges) {
         final route = routes[edge.id]!;
         expect(route.avoidedObstacles, isTrue, reason: edge.id);

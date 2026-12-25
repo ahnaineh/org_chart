@@ -1,6 +1,6 @@
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 void main() {
   test('sink ranking places a short argument immediately above its root', () {
@@ -18,7 +18,7 @@ void main() {
     final r = LayoutRequest(
       graph: graph,
       sizes: {for (final id in graph.nodeIds) id: const Size(60, 40)},
-      runSpacing: 30,
+      levelSpacing: 30,
     );
     final source = const LayeredLayout(ranking: LayerRanking.sources).layout(r);
     const sinkAlgorithm = LayeredLayout(ranking: LayerRanking.sinks);
@@ -35,9 +35,7 @@ void main() {
       ),
     );
     expect(
-      LayoutProtocol.readAlgorithm(
-        LayoutProtocol.algorithm(sinkAlgorithm),
-      ).layout(r).positions,
+      decodeLayout(encodeLayout(sinkAlgorithm)).layout(r).positions,
       sink.positions,
     );
     for (final e in graph.edges) {
@@ -131,7 +129,7 @@ void main() {
       }
       final baseline = const OrthogonalEdgeRouter(
         clearance: 8,
-        optimizationPasses: 0,
+        refine: false,
       ).routeAll(requests);
       final improved = const OrthogonalEdgeRouter(
         clearance: 8,

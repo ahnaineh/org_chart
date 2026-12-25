@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 void main() {
   test(
@@ -8,7 +8,7 @@ void main() {
     () {
       final c = DiagramController<String>(
         items: ['a', 'b'],
-        idProvider: (s) => s,
+        idOf: (s) => s,
         edges: const [
           DiagramEdge(id: 'ab', source: 'a', target: 'b'),
           DiagramEdge(id: 'ba', source: 'b', target: 'a'),
@@ -34,17 +34,14 @@ void main() {
   );
 
   test('parent import creates an ordinary editable general graph', () {
-    final c = DiagramController<String>.fromParents(
+    final c = DiagramController<String>.tree(
       items: ['a', 'b', 'c'],
-      idProvider: (s) => s,
-      parentIdProvider: (s) => s == 'c' ? 'a' : null,
+      idOf: (s) => s,
+      parentIdOf: (s) => s == 'c' ? 'a' : null,
     );
     addTearDown(c.dispose);
     c.connect(const DiagramEdge(id: 'bc', source: 'b', target: 'c'));
-    expect(c.parentsOf(c.nodeById('c')!).map((n) => n.data).toSet(), {
-      'a',
-      'b',
-    });
+    expect(c.parentsOf('c').map((n) => n.data).toSet(), {'a', 'b'});
     c.connect(const DiagramEdge(id: 'ca', source: 'c', target: 'a'));
     expect(c.isReachable('a', 'a'), isTrue);
     final request = LayoutRequest(
@@ -52,16 +49,16 @@ void main() {
       sizes: {for (final id in c.graph.nodeIds) id: const Size(100, 50)},
     );
     expect(() => const TreeLayout().layout(request), throwsArgumentError);
-    c.layoutAlgorithm = const LayeredLayout();
-    expect(c.layoutAlgorithm.layout(request).positions.length, 3);
-    expect(c.nodes.every((n) => c.getLevel(n) > 0), isTrue);
+    c.layout = const LayeredLayout();
+    expect(c.layout.layout(request).positions.length, 3);
+    expect(c.nodes.every((n) => c.levelOf(n.id) > 0), isTrue);
   });
   test(
     'reconnect deletion bridges a removed cycle atomically across all parents',
     () {
       final c = DiagramController<String>(
         items: ['a', 'b', 'x', 'y', 'c', 'd'],
-        idProvider: (s) => s,
+        idOf: (s) => s,
         edges: [
           for (final pair in [
             ('a', 'x'),
@@ -97,26 +94,29 @@ void main() {
     },
   );
   test(
-    'import rejects dangling references and data edits do not rewrite edges',
+    'a tree follows its items and keeps connections edited in the diagram',
     () {
-      expect(
-        () => DiagramController<String>.fromParents(
-          items: ['a'],
-          idProvider: (s) => s,
-          parentIdProvider: (_) => 'missing',
-        ),
-        throwsArgumentError,
-      );
-      final c = DiagramController<({String id, String? parent})>.fromParents(
-        items: [(id: 'a', parent: null), (id: 'b', parent: 'a')],
-        idProvider: (s) => s.id,
-        parentIdProvider: (s) => s.parent,
-      );
+      final c =
+          DiagramController<({String id, String? parent, int version})>.tree(
+            items: [
+              (id: 'a', parent: null, version: 0),
+              (id: 'b', parent: 'a', version: 0),
+              (id: 'c', parent: 'missing', version: 0),
+            ],
+            idOf: (s) => s.id,
+            parentIdOf: (s) => s.parent,
+          );
       addTearDown(c.dispose);
-      c.upsertItem((id: 'b', parent: null));
       expect(c.graph.edges.single.source, 'a');
-      c.disconnect(c.graph.edges.single.id);
-      expect(c.graph.edges, isEmpty);
+      c.upsertItem((id: 'missing', parent: null, version: 0));
+      expect(c.parentsOf('c').single.id, 'missing');
+      c.disconnect(c.graph.incoming['b']!.single.id);
+      c.upsertItem((id: 'b', parent: 'a', version: 1));
+      expect(c.parentsOf('b'), isEmpty);
+      c.upsertItem((id: 'b', parent: 'c', version: 1));
+      expect(c.parentsOf('b').single.id, 'c');
+      c.upsertItem((id: 'b', parent: null, version: 1));
+      expect(c.parentsOf('b'), isEmpty);
     },
   );
 }

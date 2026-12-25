@@ -4,329 +4,463 @@ import 'package:flutter/foundation.dart';
 import '../geometry/scene_index.dart';
 import 'edge_path_renderer.dart';
 
-enum EdgeCrossingStyle { none, gap, bridge }
+/// How a crossing of two edges is drawn.
+enum EdgeCrossingStyle {
+  /// Both edges are drawn through.
+  none,
 
-/// Presentation for proper crossings between unrelated physical strokes.
-/// Shared junctions and endpoint contacts retain their original semantics.
+  /// One edge is interrupted.
+  gap,
+
+  /// One edge jumps over the other.
+  bridge,
+}
+
+/// How edges are drawn where they cross. Places where they join or end on each
+/// other are not crossings.
+@immutable
 class EdgeCrossings {
   final EdgeCrossingStyle style;
+
+  /// Half the width of a gap or bridge. Less is used where space is short.
   final double radius;
-  final int comparisonBudget;
-  const EdgeCrossings({
-    this.style = EdgeCrossingStyle.none,
-    this.radius = 5,
-    this.comparisonBudget = 100000,
-  });
+  const EdgeCrossings({this.style = EdgeCrossingStyle.none, this.radius = 5});
+
+  @override
+  bool operator ==(Object other) =>
+      other is EdgeCrossings && other.style == style && other.radius == radius;
+  @override
+  int get hashCode => Object.hash(style, radius);
 }
 
+/// A line that is drawn as one.
 class CrossingStroke {
   final List<Offset> points;
+
+  /// The edges it belongs to. Strokes of the same edge never jump over another.
   final Set<String> owners;
-  const CrossingStroke(this.points, this.owners);
+
+  /// Whether it ends with an arrow or a dot, which stays free.
+  final bool hasEnding;
+  const CrossingStroke(this.points, this.owners, {this.hasEnding = false});
 }
 
-/// Cached canonical paths: strokes, motion and hit testing consume the same
-/// decorated geometry. Gaps are actual missing segments, never background paint.
+/// Rounds the corners of strokes and decorates their crossings. Drawing,
+/// animation and hit testing all use the resulting paths.
 class EdgeCrossingResolver {
+  /// Pairs of segments to compare before giving up on further crossings.
+  final int maxComparisons;
+  EdgeCrossingResolver({this.maxComparisons = 100000});
+
   List<Object?> _signature = [];
   List<Object?> _roundingSignature = [];
   Set<Rect> _roundingObstacles = {};
-  final _rounded = <String, (List<Offset>, Path, List<PathMetric>)>{};
+  final _rounded = <String, _RoundedPath>{};
+  Map<String, Path> _paths = {};
 
-  /// Straight pieces of each rounded path, kept until that path changes.
-  final _segments = <String, List<_Segment>>{};
-  Map<String, Path> paths = {};
+  /// The parts of each edge, for finding out which one was hit.
   Map<String, List<PathMetric>> hitPaths = {};
+
+  /// How many crossings are drawn with a gap or a bridge.
   int crossings = 0;
-  bool budgetExceeded = false;
 
   static const _minimumRadius = 2.0;
-
-  /// Picks the edge that gives way at a crossing. By convention the flatter one
-  /// does, so hops read the same way everywhere. It needs a straight run around
-  /// the crossing; near a corner or an arrow, the other edge or a smaller hop is
-  /// used instead.
-  static (_Segment, double, double)? _chooseHop(
-    (_Segment, double, double) first,
-    (_Segment, double, double) second,
-    EdgeCrossings settings,
-    double arrowLength,
-  ) {
-    // Ending on another edge is a contact, not a crossing.
-    for (final (_, at, length) in [first, second]) {
-      if (at < 1 || at > length - 1) return null;
-    }
-    double slope(_Segment s) {
-      final d = s.b - s.a;
-      return d.distance == 0 ? 1 : d.dy.abs() / d.distance;
-    }
-
-    final difference = slope(first.$1) - slope(second.$1);
-    final firstGives = difference.abs() < 1e-6
-        ? first.$1.id.compareTo(second.$1.id) > 0
-        : difference < 0;
-    double room((_Segment, double, double) side) {
-      final (segment, at, length) = side;
-      return [
-        settings.radius,
-        at - segment.start,
-        segment.end - at,
-        at - 1,
-        length - arrowLength - at,
-      ].reduce(math.min);
-    }
-
-    final ordered = firstGives ? [first, second] : [second, first];
-    final rooms = ordered.map(room).toList();
-    var pick = 0;
-    if (rooms[0] < settings.radius && rooms[1] > rooms[0]) pick = 1;
-    if (rooms[pick] < _minimumRadius) return null;
-    return (ordered[pick].$1, ordered[pick].$2, rooms[pick]);
-  }
-
-  /// Hops go up, or right for vertical runs, unless a node is in the way. Null
-  /// when neither side is open.
-  static bool? _hopDirection(Offset from, Offset to, List<Rect> obstacles) {
-    final d = to - from;
-    final preferred = d.dx.abs() > d.dy.abs() ? d.dx > 0 : d.dy > 0;
-    for (final clockwise in [preferred, !preferred]) {
-      final side = Offset(d.dy, -d.dx) * (clockwise ? .5 : -.5);
-      final area = Rect.fromPoints(
-        from,
-        to,
-      ).expandToInclude(Rect.fromPoints(from + side, to + side));
-      if (!obstacles.any(area.overlaps)) return clockwise;
-    }
-    return null;
-  }
-
-  /// Samples curves finely, and joins consecutive samples that continue in the
-  /// same direction, so that a long straight run is a single segment.
-  static List<_Segment> _segmentsOf(String id, List<PathMetric> metrics) {
-    final result = <_Segment>[];
-    for (var m = 0; m < metrics.length; m++) {
-      final metric = metrics[m];
-      final count = math.max(1, (metric.length / 8).ceil()).clamp(1, 4096);
-      var from = 0.0, a = metric.getTangentForOffset(0)!.position;
-      var to = 0.0, b = a;
-      for (var i = 1; i <= count; i++) {
-        final next = metric.length * i / count;
-        final c = metric.getTangentForOffset(next)!.position;
-        final u = b - a, v = c - a;
-        final straight =
-            to == from ||
-            (v.distance - (next - from)).abs() < 1e-3 &&
-                (u.dx * v.dy - u.dy * v.dx).abs() < 1e-2 * v.distance;
-        if (!straight) {
-          result.add(_Segment(id, m, from, to, a, b));
-          from = to;
-          a = b;
-        }
-        to = next;
-        b = c;
-      }
-      result.add(_Segment(id, m, from, to, a, b));
-    }
-    return result;
-  }
 
   Map<String, Path> resolve(
     Map<String, CrossingStroke> strokes,
     EdgePathRenderer renderer,
     EdgeCrossings settings,
   ) {
-    if (!settings.radius.isFinite ||
-        settings.radius <= 0 ||
-        settings.comparisonBudget < 0) {
-      throw ArgumentError('Invalid crossing settings');
+    if (!settings.radius.isFinite || settings.radius <= 0) {
+      throw ArgumentError.value(settings.radius, 'radius');
     }
     final ids = strokes.keys.toList()..sort();
-    final roundingSignature = <Object?>[
+    final signature = <Object?>[
+      settings,
+      renderer.arrowHeadLength,
       renderer.runtimeType,
       renderer.geometryKey,
       renderer.cornerRadius,
-    ];
-    final signature = <Object?>[
-      settings.style,
-      settings.radius,
-      settings.comparisonBudget,
-      renderer.arrowHeadLength,
-      ...roundingSignature,
       ...renderer.obstacles,
       for (final id in ids) ...[
         id,
+        strokes[id]!.hasEnding,
         strokes[id]!.points.length,
         ...strokes[id]!.points,
         ...(strokes[id]!.owners.toList()..sort()),
       ],
     ];
-    if (listEquals(signature, _signature)) return paths;
+    if (listEquals(signature, _signature)) return _paths;
     _signature = signature;
-    if (!listEquals(roundingSignature, _roundingSignature)) {
-      _roundingSignature = roundingSignature;
+    _roundCorners(ids, strokes, renderer);
+    crossings = 0;
+    _paths = {for (final id in ids) id: _rounded[id]!.path};
+    if (settings.style != EdgeCrossingStyle.none) {
+      _decorate(ids, strokes, renderer, settings);
+    }
+    hitPaths = {};
+    for (final id in ids) {
+      final rounded = _rounded[id]!;
+      final metrics = identical(_paths[id], rounded.path)
+          ? rounded.metrics
+          : _paths[id]!.computeMetrics().toList();
+      for (final owner in strokes[id]!.owners) {
+        hitPaths.putIfAbsent(owner, () => []).addAll(metrics);
+      }
+    }
+    return _paths;
+  }
+
+  /// Builds the paths that changed. A corner only depends on obstacles within
+  /// the bounds of its own path, so that moving one node leaves most alone.
+  void _roundCorners(
+    List<String> ids,
+    Map<String, CrossingStroke> strokes,
+    EdgePathRenderer renderer,
+  ) {
+    final signature = [
+      renderer.runtimeType,
+      renderer.geometryKey,
+      renderer.cornerRadius,
+    ];
+    if (!listEquals(signature, _roundingSignature)) {
+      _roundingSignature = signature;
       _rounded.clear();
     }
-    // A corner only depends on obstacles within its own path's bounds. Moving
-    // one node must not rebuild every rounded path in the scene.
     final obstacles = renderer.obstacles.toSet();
     final moved = [
       ...obstacles.difference(_roundingObstacles),
       ..._roundingObstacles.difference(obstacles),
     ];
     _roundingObstacles = obstacles;
-    if (moved.isNotEmpty) {
-      _rounded.removeWhere((_, entry) {
-        final bounds = SceneIndex.pathBounds(entry.$1);
-        return moved.any(bounds.overlaps);
-      });
-    }
-    // Keep the cache bounded to the current painted scene. A viewport change
-    // only rounds newly entering/changed paths, not every retained neighbor.
-    _rounded.removeWhere((id, _) => !strokes.containsKey(id));
-    _segments.removeWhere((id, _) => !_rounded.containsKey(id));
+    _rounded.removeWhere((id, rounded) {
+      if (!strokes.containsKey(id)) return true;
+      final bounds = SceneIndex.pathBounds(rounded.points);
+      return moved.any(bounds.overlaps);
+    });
     for (final id in ids) {
       final points = strokes[id]!.points;
-      if (listEquals(_rounded[id]?.$1, points)) continue;
-      final path = renderer.buildPath(points);
-      _rounded[id] = (List.of(points), path, path.computeMetrics().toList());
-      _segments.remove(id);
+      if (listEquals(_rounded[id]?.points, points)) continue;
+      _rounded[id] = _RoundedPath(
+        id,
+        List.of(points),
+        renderer.buildPath(points),
+      );
     }
-    crossings = 0;
-    budgetExceeded = false;
-    paths = {for (final id in ids) id: _rounded[id]!.$2};
-    final metrics = {for (final id in ids) id: _rounded[id]!.$3};
-    final segments = <_Segment>[];
-    if (settings.style != EdgeCrossingStyle.none) {
-      for (final id in ids) {
-        segments.addAll(_segments[id] ??= _segmentsOf(id, metrics[id]!));
-      }
-    }
+  }
+
+  void _decorate(
+    List<String> ids,
+    Map<String, CrossingStroke> strokes,
+    EdgePathRenderer renderer,
+    EdgeCrossings settings,
+  ) {
+    final segments = [for (final id in ids) ..._rounded[id]!.segments];
     final index = SceneIndex<int>({
-      for (var i = 0; i < segments.length; i++)
-        i: Rect.fromPoints(segments[i].a, segments[i].b).inflate(.001),
+      for (final (i, segment) in segments.indexed) i: segment.bounds,
     });
-    // Position along the path, with the radius that fits there.
-    final cuts = <(String, int), List<(double, double)>>{};
-    var remaining = settings.comparisonBudget;
-    for (var i = 0; i < segments.length; i++) {
-      final a = segments[i];
-      for (final j in index.query(Rect.fromPoints(a.a, a.b).inflate(.001))) {
+    final bodies = SceneIndex<int>({
+      for (final (i, rect) in renderer.obstacles.indexed) i: rect,
+    });
+    bool isBlocked(Rect area) => bodies.query(area).isNotEmpty;
+
+    final hops = <String, List<_Hop>>{};
+    var comparisons = 0;
+    for (final (i, a) in segments.indexed) {
+      for (final j in index.query(a.bounds)) {
         if (j <= i) continue;
         final b = segments[j];
         if (a.id == b.id ||
             strokes[a.id]!.owners.any(strokes[b.id]!.owners.contains)) {
           continue;
         }
-        if (remaining-- <= 0) {
-          budgetExceeded = true;
-          break;
-        }
-        final u = a.b - a.a, v = b.b - b.a, w = b.a - a.a;
-        double cross(Offset x, Offset y) => x.dx * y.dy - x.dy * y.dx;
-        final denominator = cross(u, v);
-        if (denominator.abs() < 1e-8) continue;
-        final t = cross(w, v) / denominator, s = cross(w, u) / denominator;
-        if (t < -1e-7 || t > 1 + 1e-7 || s < -1e-7 || s > 1 + 1e-7) continue;
-        final ad = a.start + (a.end - a.start) * t,
-            bd = b.start + (b.end - b.start) * s;
-        final hop = _chooseHop(
-          (a, ad, metrics[a.id]![a.metric].length),
-          (b, bd, metrics[b.id]![b.metric].length),
-          settings,
-          renderer.arrowHeadLength,
+        if (++comparisons > maxComparisons) break;
+        final at = a.crossing(b);
+        if (at == null) continue;
+        _Hop hop(_Segment segment, double distance) => _Hop(
+          segment,
+          distance,
+          radius: settings.radius,
+          reserved: strokes[segment.id]!.hasEnding
+              ? renderer.arrowHeadLength
+              : 0,
         );
-        if (hop == null) continue;
-        final (chosen, distance, radius) = hop;
-        final list = cuts.putIfAbsent((chosen.id, chosen.metric), () => []);
-        if (!list.any((old) => (old.$1 - distance).abs() < .5)) {
-          list.add((distance, radius));
-          crossings++;
+        final chosen = _choose(
+          hop(a, at.$1),
+          hop(b, at.$2),
+          (hop) =>
+              settings.style == EdgeCrossingStyle.bridge &&
+              hop.openSide(isBlocked) == null,
+        );
+        if (chosen != null) {
+          hops.putIfAbsent(chosen.segment.id, () => []).add(chosen);
         }
       }
-      if (budgetExceeded) break;
+      if (comparisons > maxComparisons) break;
     }
-    for (final id in ids) {
-      var decorated = false;
-      for (var m = 0; m < metrics[id]!.length; m++) {
-        if (cuts[(id, m)]?.isNotEmpty ?? false) {
-          decorated = true;
-          break;
+    for (final MapEntry(key: id, value: found) in hops.entries) {
+      _paths[id] = _withHops(
+        _rounded[id]!.metrics,
+        _merge(found),
+        settings.style,
+        isBlocked,
+      );
+    }
+  }
+
+  /// Picks the edge that gives way. By convention that is the flatter one, so
+  /// that hops look the same everywhere. It needs a straight run around the
+  /// crossing; beside a corner, an arrow or a node, the other edge or a smaller
+  /// hop is used instead.
+  static _Hop? _choose(
+    _Hop first,
+    _Hop second,
+    bool Function(_Hop hop) isBlocked,
+  ) {
+    // Ending on another edge is a contact, not a crossing.
+    if (first.isAtEnd || second.isAtEnd) return null;
+    final difference = first.segment.slope - second.segment.slope;
+    final firstGives = difference.abs() < 1e-6
+        ? first.segment.id.compareTo(second.segment.id) > 0
+        : difference < 0;
+    final options = [
+      for (final hop in firstGives ? [first, second] : [second, first])
+        if (hop.radius >= _minimumRadius && !isBlocked(hop)) hop,
+    ];
+    if (options.isEmpty) return null;
+    return options.length > 1 && options[1].radius > options[0].radius
+        ? options[1]
+        : options[0];
+  }
+
+  /// Edges that lie close together are crossed with one long hop.
+  static List<_Hop> _merge(List<_Hop> hops) {
+    hops.sort((a, b) {
+      final order = a.segment.metric.compareTo(b.segment.metric);
+      return order == 0 ? a.start.compareTo(b.start) : order;
+    });
+    final result = <_Hop>[];
+    for (final hop in hops) {
+      if (result.isNotEmpty &&
+          identical(result.last.segment, hop.segment) &&
+          hop.start - result.last.end < _minimumRadius) {
+        result.add(result.removeLast().joined(hop));
+      } else {
+        result.add(hop);
+      }
+    }
+    return result;
+  }
+
+  Path _withHops(
+    List<PathMetric> metrics,
+    List<_Hop> hops,
+    EdgeCrossingStyle style,
+    bool Function(Rect) isBlocked,
+  ) {
+    final result = Path();
+    for (final (m, metric) in metrics.indexed) {
+      var cursor = 0.0;
+      // Dashes and corners continue through a bridge, but not through a gap.
+      var continues = false;
+      void line(double end) {
+        final part = metric.extractPath(cursor, end);
+        continues
+            ? result.extendWithPath(part, Offset.zero)
+            : result.addPath(part, Offset.zero);
+        cursor = end;
+      }
+
+      for (final hop in hops) {
+        if (hop.segment.metric != m) continue;
+        if (style == EdgeCrossingStyle.gap) {
+          line(hop.start);
+          continues = false;
+        } else {
+          final side = hop.openSide(isBlocked);
+          // Without room beside the line, an ordinary crossing is clearer than
+          // a broken edge.
+          if (side == null) continue;
+          line(hop.start);
+          hop.addTo(result, side);
+          continues = true;
         }
+        cursor = hop.end;
+        crossings += hop.count;
       }
-      if (!decorated) continue;
-      final output = Path();
-      for (var m = 0; m < metrics[id]!.length; m++) {
-        final metric = metrics[id]![m], centers = cuts[(id, m)] ?? [];
-        centers.sort((a, b) => a.$1.compareTo(b.$1));
-        var cursor = 0.0;
-        for (var c = 0; c < centers.length; c++) {
-          final (center, room) = centers[c];
-          final radius = math.min(
-            room,
-            math.min(
-              c == 0 ? room : (center - centers[c - 1].$1) / 2,
-              c + 1 == centers.length ? room : (centers[c + 1].$1 - center) / 2,
-            ),
-          );
-          if (radius < _minimumRadius) continue;
-          final start = center - radius, end = center + radius;
-          if (start < cursor) continue;
-          final from = metric.getTangentForOffset(start)!.position;
-          final to = metric.getTangentForOffset(end)!.position;
-          bool? clockwise;
-          if (settings.style == EdgeCrossingStyle.bridge) {
-            clockwise = _hopDirection(from, to, renderer.obstacles);
-            // No room beside the line: an ordinary crossing is clearer than a
-            // broken edge.
-            if (clockwise == null) continue;
-          }
-          output.addPath(metric.extractPath(cursor, start), Offset.zero);
-          if (clockwise != null) {
-            output
-              ..moveTo(from.dx, from.dy)
-              ..arcToPoint(
-                to,
-                radius: Radius.circular(radius),
-                clockwise: clockwise,
-              );
-          }
-          cursor = end;
-        }
-        output.addPath(metric.extractPath(cursor, metric.length), Offset.zero);
-      }
-      paths[id] = output;
+      line(metric.length);
     }
-    hitPaths = {};
-    for (final id in ids) {
-      final measured = identical(paths[id], _rounded[id]!.$2)
-          ? metrics[id]!
-          : paths[id]!.computeMetrics().toList();
-      for (final owner in strokes[id]!.owners) {
-        hitPaths.putIfAbsent(owner, () => []).addAll(measured);
-      }
-    }
-    return paths;
+    return result;
   }
 }
 
+/// The path of a stroke before crossings are drawn on it.
+class _RoundedPath {
+  final String id;
+  final List<Offset> points;
+  final Path path;
+  late final List<PathMetric> metrics = path.computeMetrics().toList();
+
+  /// The path as straight lines, with long runs in one piece.
+  late final List<_Segment> segments = [
+    for (final (m, metric) in metrics.indexed) ..._segmentsOf(m, metric),
+  ];
+  _RoundedPath(this.id, this.points, this.path);
+
+  List<_Segment> _segmentsOf(int m, PathMetric metric) {
+    final result = <_Segment>[];
+    Offset at(double distance) =>
+        metric.getTangentForOffset(distance)!.position;
+    void add(double start, double end, Offset a, Offset b) {
+      if (result.isNotEmpty) {
+        final last = result.last;
+        final u = last.b - last.a, v = b - last.a;
+        if ((v.distance - (end - last.start)).abs() < 1e-3 &&
+            (u.dx * v.dy - u.dy * v.dx).abs() < 1e-2 * v.distance) {
+          result.last = _Segment(
+            id,
+            m,
+            metric.length,
+            last.start,
+            end,
+            last.a,
+            b,
+          );
+          return;
+        }
+      }
+      result.add(_Segment(id, m, metric.length, start, end, a, b));
+    }
+
+    // Halves what is not straight yet.
+    void split(double start, double end, Offset a, Offset b) {
+      final length = end - start;
+      if (length <= 1 || length - (b - a).distance < .05) {
+        return add(start, end, a, b);
+      }
+      final middle = (start + end) / 2, p = at(middle);
+      split(start, middle, a, p);
+      split(middle, end, p, b);
+    }
+
+    split(0, metric.length, at(0), at(metric.length));
+    return result;
+  }
+}
+
+/// A straight part of a path, from [start] to [end] along it.
 class _Segment {
   final String id;
   final int metric;
-  final double start, end;
+  final double pathLength, start, end;
   final Offset a, b;
-  _Segment(this.id, this.metric, this.start, this.end, this.a, this.b);
+  _Segment(
+    this.id,
+    this.metric,
+    this.pathLength,
+    this.start,
+    this.end,
+    this.a,
+    this.b,
+  );
+
+  late final Rect bounds = Rect.fromPoints(a, b).inflate(.001);
+  double get slope => end == start ? 1 : (b.dy - a.dy).abs() / (end - start);
+
+  /// How far along both paths this segment crosses [other].
+  (double, double)? crossing(_Segment other) {
+    final u = b - a, v = other.b - other.a, w = other.a - a;
+    double cross(Offset x, Offset y) => x.dx * y.dy - x.dy * y.dx;
+    final denominator = cross(u, v);
+    if (denominator.abs() < 1e-8) return null;
+    final t = cross(w, v) / denominator, s = cross(w, u) / denominator;
+    if (t < -1e-7 || t >= 1 || s < -1e-7 || s >= 1) return null;
+    return (
+      start + (end - start) * t,
+      other.start + (other.end - other.start) * s,
+    );
+  }
 }
 
-/// Supplies the canonical decorated path to existing drawing and motion code.
+/// A gap or bridge on a straight part of an edge.
+class _Hop {
+  final _Segment segment;
+  final double start, end, radius;
+
+  /// How many edges it crosses.
+  final int count;
+
+  /// A hop around the point [at] along the path, as wide as there is room.
+  factory _Hop(
+    _Segment segment,
+    double at, {
+    required double radius,
+    required double reserved,
+  }) {
+    final room = [
+      radius,
+      at - segment.start,
+      segment.end - at,
+      at - 1,
+      segment.pathLength - reserved - at,
+    ].reduce(math.min);
+    return _Hop._(segment, at - room, at + room, room, 1);
+  }
+  _Hop._(this.segment, this.start, this.end, this.radius, this.count);
+
+  _Hop joined(_Hop next) => _Hop._(
+    segment,
+    start,
+    math.max(end, next.end),
+    math.min(radius, next.radius),
+    count + next.count,
+  );
+
+  bool get isAtEnd {
+    final at = start + radius;
+    return at < 1 || at > segment.pathLength - 1;
+  }
+
+  Offset get _along => (segment.b - segment.a) / (segment.end - segment.start);
+  Offset _point(double distance) =>
+      segment.a + _along * (distance - segment.start);
+
+  /// The direction to jump in: up, or right for vertical runs, unless a node is
+  /// in the way. Null when neither side is open.
+  Offset? openSide(bool Function(Rect area) isBlocked) {
+    final along = _along;
+    final across = Offset(along.dy, -along.dx);
+    final up = along.dx.abs() > along.dy.abs() ? along.dx > 0 : along.dy > 0;
+    final from = _point(start), to = _point(end);
+    for (final side in up ? [across, -across] : [-across, across]) {
+      final area = Rect.fromPoints(from, to).expandToInclude(
+        Rect.fromPoints(from + side * radius, to + side * radius),
+      );
+      if (!isBlocked(area.inflate(1))) return side;
+    }
+    return null;
+  }
+
+  void addTo(Path path, Offset side) {
+    final along = _along, up = side * radius, corner = Radius.circular(radius);
+    final clockwise = along.dx * side.dy - along.dy * side.dx < 0;
+    final rise = _point(start + radius) + up;
+    final fall = _point(end - radius) + up, to = _point(end);
+    path
+      ..arcToPoint(rise, radius: corner, clockwise: clockwise)
+      ..lineTo(fall.dx, fall.dy)
+      ..arcToPoint(to, radius: corner, clockwise: clockwise);
+  }
+}
+
+/// Draws a path that is already decorated.
 class CrossingPathRenderer extends EdgePathRenderer {
   final Path path;
   CrossingPathRenderer(EdgePathRenderer base, this.path)
     : super(
-        linePaint: base.linePaint,
+        style: base.style,
         cornerRadius: base.cornerRadius,
-        arrowStyle: base.arrowStyle,
         obstacles: base.obstacles,
-        lineEndingType: base.lineEndingType,
         arrowHeadLength: base.arrowHeadLength,
         arrowHeadAngle: base.arrowHeadAngle,
       );

@@ -1,31 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/painting.dart';
 import 'dart:ui' as ui;
 import 'dart:math' as math;
 import '../geometry/route_geometry.dart';
-
-/// Base abstract class for arrow/line styles in graphs
-abstract class GraphArrowStyle {
-  const GraphArrowStyle();
-}
-
-/// A graph arrow style that renders a solid arrow
-class SolidGraphArrow extends GraphArrowStyle {
-  const SolidGraphArrow();
-}
-
-/// A graph arrow style that renders a dashed arrow using a customizable dash pattern
-class DashedGraphArrow extends GraphArrowStyle {
-  /// The dash pattern defined as alternating lengths of dashes and gaps.
-  final Iterable<double> pattern;
-  const DashedGraphArrow({this.pattern = const [10, 5]});
-}
-
-/// Line ending types for edge connections
-enum LineEndingType { arrow, circle, none }
-
-// Constants for arrow and path styling
-/// Default corner radius for curved edges
-// const double DEFAULT_CORNER_RADIUS = 10.0;
+import 'edge_style.dart';
 
 /// Default arrow head length
 const double defaultArrowHeadLength = 10.0;
@@ -40,29 +17,21 @@ const double collinearityEpsilon = 0.0001;
 class EdgePathRenderer {
   Object? get geometryKey => null;
 
-  /// The paint configuration for drawing lines
-  final Paint linePaint;
+  /// Resolved appearance of the edge.
+  final EdgeStyle style;
 
   /// Corner radius for curved edges
   final double cornerRadius;
   final List<Rect> obstacles;
-
-  /// Arrow/line style configuration
-  final GraphArrowStyle arrowStyle;
-
-  /// Line ending type configuration
-  final LineEndingType lineEndingType;
 
   /// Constants for arrow head
   final double arrowHeadLength;
   final double arrowHeadAngle;
 
   EdgePathRenderer({
-    required this.linePaint,
-    required this.cornerRadius,
-    required this.arrowStyle,
+    this.style = const EdgeStyle(),
+    this.cornerRadius = 0,
     this.obstacles = const [],
-    this.lineEndingType = LineEndingType.arrow,
     this.arrowHeadLength = defaultArrowHeadLength,
     this.arrowHeadAngle = defaultArrowHeadAngle,
   }) {
@@ -77,53 +46,30 @@ class EdgePathRenderer {
     }
   }
 
-  /// Draw a connection from precomputed points, including line endings.
-  void drawConnectionWithPoints(
-    Canvas canvas,
-    List<Offset> points, {
-    Paint? paint,
-  }) {
+  /// Draws the edge along [points], including dashes and its ending.
+  void draw(Canvas canvas, List<Offset> points) {
     if (points.length < 2) return;
-    final Paint connectionPaint = paint ?? linePaint;
-
-    drawPath(canvas, points, connectionPaint);
-
-    if (lineEndingType == LineEndingType.none) {
-      return;
-    }
-
-    final double angle = vectorAngle(points.last - points[points.length - 2]);
-    switch (lineEndingType) {
-      case LineEndingType.arrow:
-        drawArrowHead(canvas, points.last, angle, connectionPaint);
-        break;
-      case LineEndingType.circle:
-        drawCircleEnd(canvas, points.last, connectionPaint);
-        break;
-      case LineEndingType.none:
-        break;
-    }
-  }
-
-  /// Draw path with given points
-  void drawPath(Canvas canvas, List<Offset> points, [Paint? paint]) {
-    if (points.length < 2) return;
-
-    // Use provided paint or default linePaint
-    final Paint pathPaint = paint ?? linePaint;
-
-    final path = buildPath(points);
-    if (arrowStyle is DashedGraphArrow) {
-      for (final metric in path.computeMetrics()) {
-        drawDashedMetric(
-          canvas,
-          metric,
-          (arrowStyle as DashedGraphArrow).pattern.toList(),
-          pathPaint,
-        );
-      }
+    final paint = style.toPaint(), path = buildPath(points);
+    final dash = style.dash ?? const <double>[];
+    if (dash.isEmpty) {
+      canvas.drawPath(path, paint);
     } else {
-      canvas.drawPath(path, pathPaint);
+      for (final metric in path.computeMetrics()) {
+        drawDashedMetric(canvas, metric, dash, paint);
+      }
+    }
+    final direction = points.last - points[points.length - 2];
+    switch (style.ending ?? EdgeEnding.arrow) {
+      case EdgeEnding.arrow:
+        _drawArrow(canvas, points.last, direction.direction, paint);
+      case EdgeEnding.circle:
+        canvas.drawCircle(
+          points.last,
+          arrowHeadLength / 2,
+          Paint()..color = paint.color,
+        );
+      case EdgeEnding.none:
+        break;
     }
   }
 
@@ -252,50 +198,18 @@ class EdgePathRenderer {
     }
   }
 
-  /// Draw an arrow head at the specified position
-  void drawArrowHead(Canvas canvas, Offset tip, double angle, Paint paint) {
-    // Precompute trig values for better performance
-    final double cosAngleMinus = math.cos(angle - arrowHeadAngle);
-    final double sinAngleMinus = math.sin(angle - arrowHeadAngle);
-    final double cosAnglePlus = math.cos(angle + arrowHeadAngle);
-    final double sinAnglePlus = math.sin(angle + arrowHeadAngle);
-
-    final Offset p1 =
-        tip -
-        Offset(
-          arrowHeadLength * cosAngleMinus,
-          arrowHeadLength * sinAngleMinus,
-        );
-
-    final Offset p2 =
-        tip -
-        Offset(arrowHeadLength * cosAnglePlus, arrowHeadLength * sinAnglePlus);
-
-    // Draw both arrow head lines at once using a path for better performance
-    final Path arrowPath = Path()
-      ..moveTo(tip.dx, tip.dy)
-      ..lineTo(p1.dx, p1.dy)
-      ..moveTo(tip.dx, tip.dy)
-      ..lineTo(p2.dx, p2.dy);
-
-    canvas.drawPath(arrowPath, paint);
+  void _drawArrow(Canvas canvas, Offset tip, double angle, Paint paint) {
+    Offset side(double offset) =>
+        tip - Offset.fromDirection(angle + offset, arrowHeadLength);
+    final left = side(-arrowHeadAngle), right = side(arrowHeadAngle);
+    canvas.drawPath(
+      Path()
+        ..moveTo(left.dx, left.dy)
+        ..lineTo(tip.dx, tip.dy)
+        ..lineTo(right.dx, right.dy),
+      paint,
+    );
   }
-
-  /// Draw a circle at the end of the line
-  void drawCircleEnd(Canvas canvas, Offset center, Paint paint) {
-    // Draw filled circle
-    canvas.drawCircle(center, arrowHeadLength / 2, paint);
-
-    // Draw circle outline for better visibility
-    final Paint outlinePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = paint.strokeWidth
-      ..color = paint.color;
-    canvas.drawCircle(center, arrowHeadLength / 2, outlinePaint);
-  }
-
-  /// Calculate the angle of a vector
-  double vectorAngle(Offset vector) => math.atan2(vector.dy, vector.dx);
 
   /// Check if three points are collinear (form a straight line)
   bool _isCollinear(Offset p1, Offset p2, Offset p3) {

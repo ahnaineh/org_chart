@@ -1,8 +1,8 @@
 import 'dart:math';
 import 'dart:ui';
 
-import 'package:dgramz/dgramz.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../internals.dart';
 
 LayoutRequest requestFor(
   DiagramGraph graph, {
@@ -11,7 +11,7 @@ LayoutRequest requestFor(
   graph: graph,
   orientation: orientation,
   spacing: 17,
-  runSpacing: 31,
+  levelSpacing: 31,
   sizes: {
     for (var i = 0; i < graph.nodeIds.length; i++)
       graph.nodeIds[i]: Size(30 + (i % 7) * 13, 20 + (i % 5) * 11),

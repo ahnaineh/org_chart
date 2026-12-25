@@ -1,486 +1,402 @@
 import 'dart:async';
-import '../labels/edge_label_layout.dart';
+import 'dart:math' as math;
+import 'package:custom_interactive_viewer/custom_interactive_viewer.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import '../controller/diagram_controller.dart';
+import '../controller/diagram_view.dart';
+import '../controller/graph_controller.dart';
+import '../edges/edge_crossings.dart';
+import '../edges/edge_models.dart';
+import '../edges/edge_motion.dart';
+import '../edges/edge_scene_painter.dart';
 import '../edges/edge_stroke_plan.dart';
-import '../worker/message_execution.dart';
-import '../routing/routing_program.dart';
-import '../geometry/scene_coordinates.dart';
-import '../routing/relationship_branches.dart';
-import 'drag_region.dart';
+import '../editing/diagram_actions.dart';
+import '../editing/diagram_editor.dart';
+import '../editing/diagram_tools.dart';
+import '../geometry/scene_index.dart';
+import '../labels/edge_labels.dart';
 import '../layout/layout.dart';
 import '../layout/layout_coordination.dart';
-import '../layout/layouts/routing_layout.dart';
-import '../routing/route_quality.dart';
-import '../labels/edge_label_state.dart';
-import '../labels/label_routing_optimizer.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart';
-import 'package:flutter/foundation.dart';
-import 'base_graph.dart';
-import '../edges/edge_models.dart';
 import '../model/node.dart';
-import '../model/graph.dart';
-import '../geometry/scene_index.dart';
-import '../editing/diagram_tools.dart';
-import '../editing/diagram_editor.dart';
-import 'package:flutter/services.dart';
-import '../routing/branch_router.dart';
-import '../routing/group_boundaries.dart';
-import '../routing/incremental_router.dart';
-import '../routing/incremental_branch_router.dart';
-import '../relationships/relationships.dart';
-import '../relationships/relationship_layout.dart';
+import '../scene/edge_scene.dart';
+import '../scene/group_bounds.dart';
+import '../scene/scene_coordinates.dart';
+import '../scene/scene_geometry.dart';
+import '../scene/scene_settings.dart';
+import 'diagram_options.dart';
+import 'diagram_pointers.dart';
+import 'edge_animator.dart';
+import 'edge_handles.dart';
+import 'edge_label_layer.dart';
+import 'export.dart';
+import 'marquee_selector.dart';
+import 'node_culling.dart';
+import 'node_details.dart';
+import 'node_host.dart';
+import 'node_layer.dart';
+import 'scene_background.dart';
+import 'scene_viewport.dart';
+import 'visibility_transition.dart';
 
-/// General diagram surface. Shares measurement, animation, selection, gestures,
-/// labels, export, and camera lifecycle with all graph datasets and Genogram.
-class Diagram<E> extends BaseGraph<E> {
-  final List<DiagramPort> Function(E)? ports;
-  final DiagramRelationships<E>? relationships;
-  final BranchRouter? branchRouter;
-  final GroupBoundaryRouting? boundaryRouting;
-  final bool incrementalRouting;
+/// An interactive diagram of the items in a [GraphController].
+///
+/// ```dart
+/// Diagram(
+///   controller: DiagramController.tree(
+///     items: employees,
+///     idOf: (e) => e.id,
+///     parentIdOf: (e) => e.managerId,
+///   ),
+///   nodeBuilder: (context, node) => EmployeeCard(node.data),
+/// )
+/// ```
+///
+/// Nodes are ordinary widgets and determine their own size. Edges are routed
+/// around them, and routed again whenever something moves.
+class Diagram<E> extends StatefulWidget {
+  final GraphController<E> controller;
+  final Widget Function(BuildContext context, NodeDetails<E> node) nodeBuilder;
 
-  /// Route settled scenes of at least this many edges in the background.
-  /// Null keeps synchronous incremental routing; zero enables every scene.
-  /// Active drags and node animations retain incremental synchronous routing.
-  final int? backgroundRoutingThreshold;
+  /// The size of an item's widget, when it is known without building it. Lets
+  /// [virtualization] skip nodes that were never on screen.
+  final Size Function(E item)? nodeSizeOf;
+
+  /// How edges look. Unset values come from the ambient theme.
+  final EdgeStyle edgeStyle;
+
+  /// Overrides the look of single edges.
+  final EdgeStyle? Function(EdgeInfo<E> edge)? edgeStyleOf;
+
+  /// Builds the label of an edge, or returns null for an edge without one.
+  /// With [edgeLabelsOf], [EdgeInfo.label] tells which of the edge's labels to
+  /// build.
+  final Widget? Function(BuildContext context, EdgeInfo<E> edge)?
+  edgeLabelBuilder;
+
+  /// Gives edges any number of labels instead of one.
+  final List<EdgeLabel> Function(EdgeInfo<E> edge)? edgeLabelsOf;
+  final LabelOptions labels;
+
+  /// Animates single edges, for example to show activity.
+  final EdgeMotion? Function(EdgeInfo<E> edge)? edgeMotionOf;
+
+  /// Radius of the corners of edges.
+  final double cornerRadius;
+
+  /// How edges are drawn where they cross.
+  final EdgeCrossings crossings;
+  final RoutingOptions routing;
+  final DiagramInteraction interaction;
+
+  /// Adds selection and editing of edges.
   final DiagramEditor<E>? editor;
-  final bool marqueeSelection;
-  final List<Rect> routingObstacles;
+  final DiagramCamera camera;
+  final DiagramAnimation animation;
 
-  /// Display draggable named connection points supplied by [ports].
-  final bool showPorts;
+  /// Keeps large diagrams fast by building only what is near the visible area.
+  final Virtualization? virtualization;
 
-  /// Show reconnect and waypoint handles for this canonical edge.
-  final String? editableEdgeId;
-
-  /// Optional viewport in logical scene coordinates. Unmeasured, selected and
-  /// dragged nodes remain mounted. Leave null when exporting the full scene.
-  final Rect? viewportBounds;
-  final double viewportCacheExtent;
-
-  /// Track the viewer's camera automatically and virtualize every scene layer.
-  final bool virtualize;
-
-  /// Exact node dimensions allow offscreen nodes to skip widget measurement.
-  final Size Function(E)? nodeSizeProvider;
+  /// Called when a node is dropped on top of another one.
   final void Function(E dragged, E target)? onDrop;
-  Diagram({
+  final FocusNode? focusNode;
+
+  const Diagram({
     super.key,
-    required super.controller,
-    required super.builder,
-    super.router,
-    super.edgeMotionProvider,
-    super.edgeTransitionDuration,
-    super.onConnectionRejected,
-    super.labelRoutingOptions,
-    this.ports,
-    this.showPorts = false,
-    this.editableEdgeId,
-    this.viewportBounds,
-    this.viewportCacheExtent = 200,
-    this.virtualize = false,
-    this.nodeSizeProvider,
-    this.relationships,
-    this.branchRouter,
-    this.boundaryRouting,
-    this.incrementalRouting = true,
-    this.backgroundRoutingThreshold = 64,
+    required this.controller,
+    required this.nodeBuilder,
+    this.nodeSizeOf,
+    this.edgeStyle = const EdgeStyle(),
+    this.edgeStyleOf,
+    this.edgeLabelBuilder,
+    this.edgeLabelsOf,
+    this.labels = const LabelOptions(),
+    this.edgeMotionOf,
+    this.cornerRadius = 10,
+    this.crossings = const EdgeCrossings(),
+    this.routing = const RoutingOptions(),
+    this.interaction = const DiagramInteraction(),
     this.editor,
-    this.marqueeSelection = false,
-    this.routingObstacles = const [],
+    this.camera = const DiagramCamera(),
+    this.animation = const DiagramAnimation(),
+    this.virtualization,
     this.onDrop,
-    super.isDraggable,
-    super.isResizable,
-    super.tools,
-    super.shortcuts,
-    super.actions,
-    super.curve,
-    super.duration,
-    super.touchDragAfterLongPress,
-    super.linePaint,
-    super.cornerRadius,
-    super.crossings,
-    super.arrowStyle,
-    super.lineEndingType,
-    super.edgeStyleProvider,
-    super.edgeLabelBuilder,
-    super.edgeLabels,
-    super.edgeLabelConfig,
-    super.edgeLabelVisibility,
-    super.optionsBuilder,
-    super.onOptionSelect,
-    super.viewerController,
-    super.interactionConfig,
-    super.keyboardConfig,
-    super.zoomConfig,
-    super.focusNode,
+    this.focusNode,
   });
+
   @override
   State<Diagram<E>> createState() => _DiagramState<E>();
 }
 
-class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
-  Offset? _marqueeStart, _marqueeEnd;
-  bool _panOverride = false;
-  bool get _marqueeEnabled => widget.marqueeSelection && !_panOverride;
-  bool _cameraShortcut(KeyEvent event) {
-    if (event.logicalKey != LogicalKeyboardKey.space) return false;
-    final pressed = HardwareKeyboard.instance.logicalKeysPressed.contains(
-      LogicalKeyboardKey.space,
-    );
-    if (mounted && _panOverride != pressed) {
-      setState(() {
-        _panOverride = pressed;
-        if (pressed) {
-          _marqueeStart = null;
-          _marqueeEnd = null;
-        }
-      });
-    }
-    return false;
-  }
+/// Space around the diagram, in exports and when it is fitted to the view.
+const _margin = 8.0;
 
-  void _attachEditor() {
-    if (widget.editor != null &&
-        !identical(widget.editor!.controller, controller)) {
-      throw ArgumentError('Editor and diagram must share a controller');
-    }
-    widget.editor?.addListener(_editorChanged);
-  }
+class _DiagramState<E> extends State<Diagram<E>>
+    with TickerProviderStateMixin
+    implements DiagramView {
+  GraphController<E> get _controller => widget.controller;
 
-  void _editorChanged() {
-    if (mounted) setState(() {});
-  }
+  final _nodeLayer = GlobalKey(), _canvas = GlobalKey();
+  final _geometryChanges = ValueNotifier<int>(0);
+  final _crossings = EdgeCrossingResolver();
+  final _culling = NodeCulling<E>();
+  final _hosts = NodeHostCache<E>();
+  final _focusedNodes = <String>{};
 
-  @override
-  Widget buildEdgeSurface() {
-    if (widget.editor == null || isExporting) return super.buildEdgeSurface();
-    return Positioned.fill(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final size = Size(constraints.maxWidth, constraints.maxHeight);
-          return GestureDetector(
-            supportedDevices: const {
-              PointerDeviceKind.mouse,
-              PointerDeviceKind.stylus,
-            },
-            dragStartBehavior: DragStartBehavior.down,
-            behavior: HitTestBehavior.opaque,
-            onTapDown: handleTapDown,
-            onTapUp: (event) {
-              final hits = widget.editor!.edgesAt(
-                event.localPosition,
-                resolveEdgeGeometry(size),
-                renderedPaths: crossingResolver.hitPaths,
-              );
-              widget.editor!.selectEdge(
-                hits.firstOrNull,
-                additive: HardwareKeyboard.instance.isShiftPressed,
-              );
-            },
-            child: CustomPaint(painter: createEdgePainter()),
-          );
-        },
-      ),
-    );
-  }
+  late final AnimationController _layoutAnimation;
+  late final EdgeAnimator _edgeAnimator;
+  late final DiagramPointers _pointers;
+  late SceneGeometry<E> _geometry;
+  late VisibilityTransition<E> _transition;
+  late DiagramToolManager _tools;
+  late CustomInteractiveViewerController _camera;
+  late FocusNode _focus;
 
-  @override
-  Widget buildViewport(Widget child) {
-    if (widget.editor == null || isExporting) return child;
-    Offset canvas(Offset global) =>
-        (graphLayoutKey.currentContext!.findRenderObject() as RenderBox)
-            .globalToLocal(global);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      supportedDevices: const {
-        PointerDeviceKind.mouse,
-        PointerDeviceKind.stylus,
-      },
-      dragStartBehavior: DragStartBehavior.down,
-      onPanStart: _marqueeEnabled
-          ? (event) => setState(() {
-              _marqueeStart = canvas(event.globalPosition);
-              _marqueeEnd = _marqueeStart;
-            })
-          : null,
-      onPanUpdate: _marqueeEnabled
-          ? (event) => setState(() {
-              _marqueeEnd = canvas(event.globalPosition);
-            })
-          : null,
-      onPanEnd: _marqueeEnabled
-          ? (_) {
-              if (_marqueeStart != null && _marqueeEnd != null) {
-                widget.editor!.marquee(
-                  Rect.fromPoints(
-                    sceneCoordinates.toDocument(_marqueeStart!),
-                    sceneCoordinates.toDocument(_marqueeEnd!),
-                  ),
-                  additive: HardwareKeyboard.instance.isShiftPressed,
-                );
-              }
-              setState(() {
-                _marqueeStart = null;
-                _marqueeEnd = null;
-              });
-            }
-          : null,
-      // Keep this null when disabled: even a cancel-only recognizer steals pan.
-      onPanCancel: _marqueeEnabled
-          ? () => setState(() {
-              _marqueeStart = null;
-              _marqueeEnd = null;
-            })
-          : null,
-      child: child,
-    );
-  }
+  /// Everything that changes the geometry without rebuilding this widget.
+  late Listenable _repaint;
 
-  final _routeCandidates = Expando<IncrementalRouteSnapshot>();
-  final _branchCandidates = Expando<IncrementalBranchSnapshot>();
-  IncrementalBranchRouter? _incrementalBranches;
-  IncrementalBranchSnapshot? _adoptedBranches;
-  BranchRouter? _previousBranchRouter;
-  double? _previousBranchClearance;
-  @override
-  void acceptEdgeGeometry(List<EdgeInfo<E>> edges) {
-    final snapshot = _routeCandidates[edges];
-    if (snapshot != null) {
-      _incrementalRouter!.restore(snapshot);
-      _synchronousSnapshot = snapshot;
-      _settle(snapshot, List.of(geometryConfiguration));
-    }
-    final branches = _branchCandidates[edges];
-    if (branches != null) {
-      _incrementalBranches!.restore(branches);
-      _settledBranchSnapshot = _adoptedBranches = branches;
-    }
-  }
+  DiagramAnimation _animation = const DiagramAnimation();
+  EdgeStyler<E> _styler = EdgeStyler();
+  EdgeLabels<E>? _labels;
+  Object? _hostedDocument;
+  bool _exporting = false, _hasFitted = false;
 
-  IncrementalRouter? _incrementalRouter;
-  IncrementalRouteSnapshot? _synchronousSnapshot;
-  Object? _lastRoutedLayout;
-  Rect? _cameraViewport;
-  SceneIndex<Node<E>>? _nodeIndex;
-  Object? _nodeIndexSource;
-  List<(String, Offset, Offset, Size)> _nodeIndexGeometry = [];
-  bool _nodeRefreshPending = false;
-  bool _cameraUpdatePending = false;
   @override
   void initState() {
     super.initState();
+    _layoutAnimation = AnimationController(
+      vsync: this,
+      duration: _animation.duration,
+    )..addListener(_layoutAnimated);
+    _edgeAnimator = EdgeAnimator(this);
+    _pointers = DiagramPointers(
+      tools: () => _tools,
+      toDocument: _toDocument,
+      requestFocus: () => _focus.requestFocus(),
+    );
+    _focus = widget.focusNode ?? FocusNode(debugLabel: 'Diagram');
+    _attachCamera();
+    _attachController();
     _attachEditor();
-    HardwareKeyboard.instance.addHandler(_cameraShortcut);
+    _attachTools();
     _applyKnownSizes();
-    if (widget.nodeSizeProvider != null && controller.isLayoutRequested) {
-      controller.performLayout();
-      for (final node in controller.visibleNodes) {
+    if (widget.nodeSizeOf != null && _controller.isLayoutRequested) {
+      _controller.performLayout();
+      for (final node in _controller.visibleNodes) {
         node.renderPosition = node.position;
       }
     }
-    viewerController.addListener(_cameraChanged);
-    layoutAnimationController.addListener(_sceneAnimated);
-    _cameraChanged();
   }
 
-  void _sceneAnimated() {
-    if (mounted && (widget.virtualize || widget.viewportBounds != null)) {
-      setState(() {});
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _configure();
+  }
+
+  @override
+  void didUpdateWidget(Diagram<E> old) {
+    super.didUpdateWidget(old);
+    _hosts.clear();
+    final controllerChanged = old.controller != widget.controller;
+    if (controllerChanged ||
+        !listEquals(old.interaction.tools, widget.interaction.tools)) {
+      _tools.dispose();
+      old.controller.draggedNodeId = null;
+      if (!controllerChanged) _attachTools();
     }
+    if (controllerChanged) {
+      _detachController(old.controller);
+      _attachController();
+      _attachTools();
+      _hasFitted = false;
+    }
+    if (controllerChanged || old.editor != widget.editor) {
+      old.editor?.removeListener(_editorChanged);
+      _attachEditor();
+    }
+    if (old.camera.controller != widget.camera.controller) {
+      _detachCamera(old);
+      _attachCamera();
+    }
+    if (old.focusNode != widget.focusNode) {
+      if (old.focusNode == null) _focus.dispose();
+      _focus = widget.focusNode ?? FocusNode(debugLabel: 'Diagram');
+    }
+    _applyKnownSizes();
+    _configure();
+  }
+
+  @override
+  void dispose() {
+    widget.editor?.removeListener(_editorChanged);
+    _tools.dispose();
+    _controller.draggedNodeId = null;
+    _detachController(_controller);
+    _detachCamera(widget);
+    if (widget.focusNode == null) _focus.dispose();
+    _edgeAnimator.dispose();
+    _layoutAnimation.dispose();
+    _geometryChanges.dispose();
+    _labelsVisible.dispose();
+    super.dispose();
+  }
+
+  /// Applies the current options and theme.
+  void _configure() {
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _animation = reduceMotion
+        ? const DiagramAnimation.none()
+        : widget.animation;
+    _layoutAnimation.duration = _animation.duration;
+    _transition.duration = _animation.duration;
+    _edgeAnimator.configure(
+      hasMotion: widget.edgeMotionOf != null && !reduceMotion,
+      routeDuration: _animation.routeDuration,
+    );
+    _styler = EdgeStyler(
+      EdgeStyle(
+        color: Theme.of(context).colorScheme.onSurface,
+        width: 1,
+      ).merge(widget.edgeStyle),
+      widget.edgeStyleOf,
+    );
+    _labels = switch (widget.edgeLabelBuilder) {
+      null => null,
+      final builder => EdgeLabels(
+        builder: builder,
+        labelsOf: widget.edgeLabelsOf,
+        options: widget.labels,
+      ),
+    };
+    _geometry.settings = SceneSettings(
+      routing: widget.routing,
+      styler: _styler,
+      labels: _labels,
+    );
+    _cameraMoved();
   }
 
   void _applyKnownSizes() {
-    if (widget.nodeSizeProvider == null) return;
-    for (final node in controller.nodes) {
-      final size = node.requestedSize ?? widget.nodeSizeProvider!(node.data);
-      if (!size.width.isFinite || !size.height.isFinite || size.isEmpty) {
-        throw ArgumentError('Invalid node size');
+    final sizeOf = widget.nodeSizeOf;
+    if (sizeOf == null) return;
+    for (final node in _controller.nodes) {
+      final size = node.requestedSize ?? sizeOf(node.data);
+      if (!size.isFinite || size.isEmpty) {
+        throw ArgumentError.value(size, 'nodeSizeOf', 'Invalid node size');
       }
       node.size = size;
     }
   }
 
-  void _cameraChanged() {
-    if (!widget.virtualize ||
-        widget.viewportBounds != null ||
-        _cameraUpdatePending) {
-      return;
-    }
-    _cameraUpdatePending = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _cameraUpdatePending = false;
-      if (!mounted) return;
-      final viewport = context.findRenderObject(),
-          scene = graphLayoutKey.currentContext?.findRenderObject();
-      if (viewport is! RenderBox ||
-          scene is! RenderBox ||
-          !scene.hasSize ||
-          !viewport.hasSize) {
-        return;
-      }
-      final points = [
-        Offset.zero,
-        Offset(viewport.size.width, 0),
-        Offset(0, viewport.size.height),
-        Offset(viewport.size.width, viewport.size.height),
-      ].map((p) => scene.globalToLocal(viewport.localToGlobal(p))).toList();
-      final rect = sceneCoordinates.rectToDocument(
-        SceneIndex.pathBounds(points, padding: 0),
-      );
-      if (!rect.isFinite || rect == _cameraViewport) return;
-      final previous = _cameraViewport;
-      // Keep half the overscan buffer in reserve. Every visible point remains
-      // inside the retained scene while small pans only change its transform.
-      // A size change (zoom/resize) refreshes immediately to bound mounted work.
-      final reserve = widget.viewportCacheExtent / 2;
-      if (previous != null &&
-          (previous.width - rect.width).abs() <= precisionErrorTolerance &&
-          (previous.height - rect.height).abs() <= precisionErrorTolerance &&
-          reserve.isFinite &&
-          reserve > 0) {
-        final retained = previous.inflate(reserve);
-        if (retained.left <= rect.left &&
-            retained.top <= rect.top &&
-            retained.right >= rect.right &&
-            retained.bottom >= rect.bottom) {
-          return;
-        }
-      }
-      setState(() => _cameraViewport = rect);
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
+  // Controller
+
+  void _attachController() {
+    _geometry = SceneGeometry(_controller, onChanged: _geometryChanged);
+    _transition = VisibilityTransition(
+      controller: _controller,
+      vsync: this,
+      duration: _animation.duration,
+      onFinished: () => setState(() {}),
+    );
+    _repaint = Listenable.merge([
+      _layoutAnimation,
+      _transition.animation,
+      _geometryChanges,
+    ]);
+    _controller
+      ..attachView(this)
+      ..addListener(_controllerChanged);
   }
 
-  @override
-  void didUpdateWidget(covariant Diagram<E> oldWidget) {
-    if (!listEquals(_routingConfiguration, geometryConfiguration)) {
-      _routingSession?.cancel();
-    }
-    if (!listEquals(_paintingConfiguration, geometryConfiguration)) {
-      _paintingSession?.cancel();
-    }
-    final oldViewer = viewerController;
-    oldViewer.removeListener(_cameraChanged);
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.editor != widget.editor) {
-      oldWidget.editor?.removeListener(_editorChanged);
-      _attachEditor();
-    }
-    if (oldWidget.controller != widget.controller) {
-      _settle(null, const []);
-      _incrementalRouter = null;
-      _incrementalBranches = null;
-      _adoptedBranches = null;
-      _synchronousSnapshot = null;
-      _paintedCandidate = null;
-      _paintingKey = null;
-      _projected = {};
-      _descriptionKey = null;
-    }
-    viewerController.addListener(_cameraChanged);
-    _applyKnownSizes();
-    _cameraChanged();
+  void _detachController(GraphController<E> controller) {
+    controller
+      ..removeListener(_controllerChanged)
+      ..detachView(this);
+    _geometry.dispose();
+    _transition.dispose();
+    _focusedNodes.clear();
+    _measuredScene = null;
+    _paintBounds = null;
   }
 
-  @override
-  void dispose() {
-    HardwareKeyboard.instance.removeHandler(_cameraShortcut);
-    viewerController.removeListener(_cameraChanged);
-    layoutAnimationController.removeListener(_sceneAnimated);
-    widget.editor?.removeListener(_editorChanged);
-    _routingSession?.cancel();
-    _paintingSession?.cancel();
-    super.dispose();
+  void _controllerChanged() {
+    _transition.update(_geometry.shown?.edges ?? const []);
+    _nodeLayer.currentContext?.findRenderObject()?.markNeedsLayout();
+    setState(() {});
   }
 
-  @override
-  Rect? get sceneViewport {
-    final rect =
-        widget.viewportBounds ?? (widget.virtualize ? _cameraViewport : null);
-    if (rect == null || isExporting) return null;
-    if (!rect.isFinite ||
-        !widget.viewportCacheExtent.isFinite ||
-        widget.viewportCacheExtent < 0) {
-      throw ArgumentError('Invalid viewport bounds');
-    }
-    return rect.inflate(widget.viewportCacheExtent);
+  void _geometryChanged() {
+    if (mounted) _geometryChanges.value++;
   }
 
-  @override
-  List<Object?> get geometryConfiguration => [
-    ...super.geometryConfiguration,
-    widget.relationships,
-    widget.branchRouter,
-    widget.incrementalRouting,
-    widget.backgroundRoutingThreshold,
-    widget.boundaryRouting,
-    widget.ports,
-    ...widget.routingObstacles,
-  ];
-
-  void _refreshNodesAfterLayout() {
-    if (_nodeRefreshPending) return;
-    _nodeRefreshPending = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _nodeRefreshPending = false;
-      if (!mounted) return;
-      if (!listEquals(_nodeGeometry(), _nodeIndexGeometry)) setState(() {});
-    });
+  void _attachEditor() {
+    final editor = widget.editor;
+    if (editor != null && !identical(editor.controller, _controller)) {
+      throw ArgumentError('The editor belongs to another controller.');
+    }
+    editor?.addListener(_editorChanged);
   }
 
-  @override
-  Iterable<Node<E>> get renderedNodes {
-    _cameraChanged();
-    final bounds = sceneViewport;
-    if (bounds == null ||
-        (controller.isLayoutRequested && widget.nodeSizeProvider == null)) {
-      return controller.visibleNodes;
-    }
-    _refreshNodesAfterLayout();
-    final nodes = controller.visibleNodes;
-    Rect extent(Node<E> n) => n.renderBounds.expandToInclude(n.bounds);
-    // While nodes move, their bounds change before an index would be reused.
-    Set<Node<E>>? indexed;
-    final geometry = _nodeGeometry();
-    if (!identical(nodes, _nodeIndexSource) ||
-        !listEquals(geometry, _nodeIndexGeometry)) {
-      _nodeIndexSource = nodes;
-      _nodeIndexGeometry = geometry;
-      _nodeIndex = null;
-    }
-    if (!isGeometryInteractive) {
-      final index = _nodeIndex ??= SceneIndex<Node<E>>({
-        for (final n in nodes) n: extent(n),
-      });
-      indexed = index.query(bounds).toSet();
-    }
-    return [
-      for (final n in nodes)
-        if ((indexed == null
-                ? extent(n).overlaps(bounds)
-                : indexed.contains(n)) ||
-            n.size.isEmpty ||
-            _retained(n.id))
-          n,
-    ];
+  void _editorChanged() => setState(() {});
+
+  // Coordinates
+
+  SceneCoordinates get _coordinates =>
+      SceneCoordinates(_controller.contentBounds, Directionality.of(context));
+
+  /// Where the canvas lies in the coordinates of the camera.
+  Offset get _canvasOrigin =>
+      _coordinates.canvasOrigin - const Offset(_margin, _margin);
+
+  Offset _toDocument(Offset global) {
+    final layer = _nodeLayer.currentContext?.findRenderObject() as RenderBox?;
+    return layer == null
+        ? Offset.zero
+        : _coordinates.toDocument(layer.globalToLocal(global));
   }
 
-  bool _retained(String id) =>
-      controller.selection.contains(id) ||
-      focusedNodeIds.contains(id) ||
-      id == draggedID;
+  // Tools
 
-  List<(String, Offset, Offset, Size)> _nodeGeometry() => [
-    for (final n in controller.visibleNodes)
-      (n.id, n.renderPosition, n.position, n.size),
-  ];
+  List<Node<E>> _dropTargets = const [];
 
-  @override
-  Offset? portPosition(String nodeId, String portId) {
-    final node = controller.nodeById(nodeId);
+  void _attachTools() {
+    _dropTargets = const [];
+    _tools = DiagramToolManager(
+      tools: widget.interaction.tools,
+      context: DiagramToolContext(
+        controller: _controller,
+        hitTestNode: (point) => _controller.visibleNodes.reversed
+            .where((node) => node.renderBounds.contains(point))
+            .firstOrNull
+            ?.id,
+        hitTestPort: _portAt,
+        portPosition: _portPosition,
+        onConnectionRejected: (problem) =>
+            widget.interaction.onConnectionRejected?.call(problem),
+        onDrop: (id) {
+          final target = _controller.nodesUnder(id).firstOrNull;
+          if (target == null) return;
+          widget.onDrop?.call(_controller.nodeById(id)!.data, target.data);
+        },
+      ),
+      onChanged: () {
+        final dragged = _controller.draggedNodeId = _tools.activeNodeId;
+        _dropTargets = dragged == null || widget.onDrop == null
+            ? const []
+            : _controller.nodesUnder(dragged);
+        if (mounted) setState(() {});
+      },
+    );
+  }
+
+  Offset? _portPosition(String nodeId, String portId) {
+    final node = _controller.nodeById(nodeId);
     if (node == null) return null;
-    for (final port in (widget.ports ?? controller.portsFor)(node.data)) {
+    for (final port in _controller.portsOf?.call(node.data) ?? const []) {
       if (port.id == portId) {
         return node.renderPosition + port.position(node.size);
       }
@@ -488,917 +404,550 @@ class _DiagramState<E> extends BaseGraphState<E, Diagram<E>> {
     return null;
   }
 
-  @override
-  (String, String)? portAt(Offset position) {
+  (String, String)? _portAt(Offset position) {
+    final portsOf = _controller.portsOf;
+    if (portsOf == null) return null;
     (String, String)? closest;
     var distance = 14.0;
-    for (final node in controller.visibleNodes) {
-      final id = node.id;
-      for (final port in (widget.ports ?? controller.portsFor)(node.data)) {
-        final d = (portPosition(id, port.id)! - position).distance;
-        if (d < distance) {
-          distance = d;
-          closest = (id, port.id);
+    for (final node in _controller.visibleNodes) {
+      if (!node.renderBounds.inflate(distance).contains(position)) continue;
+      for (final port in portsOf(node.data)) {
+        final point = node.renderPosition + port.position(node.size);
+        if ((point - position).distance < distance) {
+          distance = (point - position).distance;
+          closest = (node.id, port.id);
         }
       }
     }
     return closest;
   }
 
-  @override
-  List<Widget> buildGraphElements(BuildContext context) => [
-    ...super.buildGraphElements(context),
-    if (!isExporting && (widget.showPorts || widget.editableEdgeId != null))
-      Positioned.fill(
-        child: AnimatedBuilder(
-          animation: edgeRepaintListenable,
-          builder: (context, _) => LayoutBuilder(
-            builder: (context, constraints) {
-              final size = constraints.biggest;
-              Offset visual(Offset p) => sceneCoordinates.toCanvas(p);
-              Widget handle(
-                Offset position,
-                String nodeId,
-                DiagramPointerTarget target,
-                String label, {
-                String? portId,
-                String? edgeId,
-                int? waypointIndex,
-              }) {
-                void dispatch(DiagramPointerPhase phase, [Offset? global]) =>
-                    dispatchPointer(
-                      nodeId,
-                      phase,
-                      target: target,
-                      globalPosition: global,
-                      portId: portId,
-                      edgeId: edgeId,
-                      waypointIndex: waypointIndex,
-                    );
-                return Positioned(
-                  left: position.dx - 10,
-                  top: position.dy - 10,
-                  child: Semantics(
-                    label: label,
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.grab,
-                      child: DiagramDragRegion(
-                        touchDragAfterLongPress: widget.touchDragAfterLongPress,
-                        behavior: HitTestBehavior.opaque,
-                        onPanStart: (d) => dispatch(
-                          DiagramPointerPhase.start,
-                          d.globalPosition,
-                        ),
-                        onPanUpdate: (d) => dispatch(
-                          DiagramPointerPhase.update,
-                          d.globalPosition,
-                        ),
-                        onPanEnd: (d) =>
-                            dispatch(DiagramPointerPhase.end, d.globalPosition),
-                        onPanCancel: () => dispatch(DiagramPointerPhase.cancel),
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: Center(
-                            child: Container(
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: const Color(0xff00796b),
-                                  width: 2,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }
+  // Camera
 
-              final handles = <Widget>[];
-              if (widget.showPorts) {
-                for (final node in renderedNodes) {
-                  final id = node.id;
-                  for (final port in (widget.ports ?? controller.portsFor)(
-                    node.data,
-                  )) {
-                    handles.add(
-                      handle(
-                        visual(portPosition(id, port.id)!),
-                        id,
-                        DiagramPointerTarget.port,
-                        'Connect from $id port ${port.id}',
-                        portId: port.id,
-                      ),
-                    );
-                  }
-                }
-              }
-              for (final edge in resolveEdgeGeometry(size)) {
-                if (edge.id != widget.editableEdgeId || edge.points.isEmpty) {
-                  continue;
-                }
-                final source = edge.source.id;
-                handles.add(
-                  handle(
-                    edge.points.first,
-                    source,
-                    DiagramPointerTarget.edgeSourceHandle,
-                    'Reconnect source of ${edge.id}',
-                    edgeId: edge.id,
-                  ),
-                );
-                handles.add(
-                  handle(
-                    edge.points.last,
-                    source,
-                    DiagramPointerTarget.edgeTargetHandle,
-                    'Reconnect target of ${edge.id}',
-                    edgeId: edge.id,
-                  ),
-                );
-                final authored = controller.graph.edges.where(
-                  (e) => e.id == edge.id,
-                );
-                if (authored.isEmpty) continue;
-                final points = authored.first.waypoints;
-                if (points.isEmpty && edge.points.length > 1) {
-                  final i = (edge.points.length - 1) ~/ 2;
-                  handles.add(
-                    handle(
-                      (edge.points[i] + edge.points[i + 1]) / 2,
-                      source,
-                      DiagramPointerTarget.waypoint,
-                      'Add waypoint to ${edge.id}',
-                      edgeId: edge.id,
-                      waypointIndex: 0,
-                    ),
-                  );
-                } else {
-                  for (var i = 0; i < points.length; i++) {
-                    handles.add(
-                      handle(
-                        visual(points[i]),
-                        source,
-                        DiagramPointerTarget.waypoint,
-                        'Move waypoint $i of ${edge.id}',
-                        edgeId: edge.id,
-                        waypointIndex: i,
-                      ),
-                    );
-                  }
-                }
-              }
-              return Stack(clipBehavior: Clip.none, children: handles);
-            },
-          ),
-        ),
-      ),
-    if (!isExporting && _marqueeStart != null && _marqueeEnd != null)
-      Positioned.fromRect(
-        rect: Rect.fromPoints(_marqueeStart!, _marqueeEnd!),
-        child: IgnorePointer(
-          child: DecoratedBox(
-            key: const ValueKey('diagram-marquee'),
-            decoration: BoxDecoration(
-              color: const Color(0x225277bb),
-              border: Border.all(color: const Color(0xff5277bb)),
-            ),
-          ),
-        ),
-      ),
-  ];
+  final _labelsVisible = ValueNotifier<bool>(true);
+  bool _cameraUpdatePending = false;
 
-  @override
-  void cancelGeometry() {
-    _routingSession?.cancel();
-    _paintingSession?.cancel();
+  void _attachCamera() {
+    _camera = widget.camera.controller ?? CustomInteractiveViewerController();
+    _camera.addListener(_cameraMoved);
+    _labelsVisible.value = _labelsShouldBeVisible;
   }
 
-  RoutingSession? _routingSession, _paintingSession;
-  List<Object?>? _paintingConfiguration, _paintingKey;
-  Future<void>? _paintingTask;
-  LayoutResult? _paintedCandidate;
-  Object? _paintingError;
-  IncrementalRouteSnapshot? _settledRouteSnapshot;
-  IncrementalBranchSnapshot? _settledBranchSnapshot;
-  List<Object?>? _settledRouteConfiguration;
-  Object? _settledLayout;
-
-  /// Records accepted geometry as the starting point for the next local edit.
-  void _settle(
-    IncrementalRouteSnapshot? routes,
-    List<Object?> configuration, [
-    IncrementalBranchSnapshot? branches,
-  ]) {
-    _settledRouteSnapshot = routes;
-    _settledBranchSnapshot = branches;
-    _settledRouteConfiguration = configuration;
-    _settledLayout = controller.lastLayout;
+  void _detachCamera(Diagram<E> widget) {
+    _camera.removeListener(_cameraMoved);
+    if (widget.camera.controller == null) _camera.dispose();
   }
 
-  /// Accepted routes describe one arrangement. After another layout, undo or a
-  /// controller change, their detours may surround nodes that are gone.
-  bool get _settledIsCurrent =>
-      _settledRouteSnapshot != null &&
-      identical(_settledLayout, controller.lastLayout);
+  bool get _followsCamera =>
+      widget.virtualization != null && widget.virtualization!.viewport == null;
 
-  @override
-  Future<void> get pendingEdgeGeometry async {
-    await _paintingTask;
-    if (_paintingError != null) throw _paintingError!;
-  }
+  bool get _labelsShouldBeVisible => widget.labels.visibility.visibleAt(
+    _camera.scale,
+    wasVisible: _labelsVisible.value,
+  );
 
-  @override
-  bool deferEdgeGeometry(Size size) {
-    final threshold = widget.backgroundRoutingThreshold;
-    if (threshold != null && threshold < 0) {
-      throw ArgumentError.value(
-        threshold,
-        'backgroundRoutingThreshold',
-        'Must be nonnegative or null',
-      );
+  /// Waits for the frame to end, because the camera can move during layout.
+  void _cameraMoved() {
+    if (_cameraUpdatePending ||
+        !_followsCamera && _labelsShouldBeVisible == _labelsVisible.value) {
+      return;
     }
-    if (threshold == null ||
-        controller.sceneGraph.edges.length < threshold ||
-        controller.draggedNodeId != null ||
-        controller.visibleNodes.any((n) => n.position != n.renderPosition)) {
-      _paintingSession?.cancel();
-      return false;
-    }
-    final key = <Object?>[
-      controller.sceneGraph,
-      ...geometryConfiguration,
-      for (final n in controller.visibleNodes) (n.id, n.renderPosition, n.size),
-      for (final e in measuredLabelSizes.entries) (e.key, e.value),
-    ];
-    if (listEquals(key, _paintingKey)) return true;
-    _paintingSession?.cancel();
-    _paintingKey = key;
-    _paintingError = null;
-    final candidate = LayoutResult(
-      positions: {
-        for (final n in controller.visibleNodes) n.id: n.renderPosition,
-      },
-      sizes: {for (final n in controller.visibleNodes) n.id: n.size},
-      feedbackEdges: controller.lastLayout?.feedbackEdges ?? {},
-    );
-    _paintingTask = _evaluateCandidate(candidate, background: true)
-        .then<void>((_) {
-          if (!mounted || !identical(_paintingKey, key)) return;
-          _paintedCandidate = candidate;
-          invalidateEdgeGeometry();
-        })
-        .catchError((Object error, StackTrace stack) {
-          if (!mounted || !identical(_paintingKey, key)) return;
-          if (error is GeometryCancelled) {
-            _paintingKey = null;
-          } else {
-            _paintingError = error;
-            FlutterError.reportError(
-              FlutterErrorDetails(
-                exception: error,
-                stack: stack,
-                library: 'dgramz',
-                context: ErrorDescription(
-                  'while routing a scene in the background',
-                ),
-              ),
-            );
+    _cameraUpdatePending = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _cameraUpdatePending = false;
+        if (!mounted) return;
+        _labelsVisible.value = _labelsShouldBeVisible;
+        if (_followsCamera) {
+          final area = _cameraArea();
+          if (area != null &&
+              _culling.moveCamera(area, widget.virtualization!.cacheExtent)) {
+            setState(() {});
           }
-          invalidateEdgeGeometry();
-        });
-    return true;
+        }
+      })
+      ..ensureVisualUpdate();
   }
 
-  List<Object?>? _routingConfiguration;
-  final _preparedGeometry =
-      Expando<
-        ({
-          List<Object?> configuration,
-          Object graph,
-          LabelRoutingResult<E> result,
-          SceneCoordinates coordinates,
-          Map<String, Size> labelSizes,
-          Map<String, Size> nodeSizes,
-          IncrementalRouteSnapshot? routes,
-          IncrementalBranchSnapshot? branches,
-          EdgeLabelState<E> labelState,
-        })
-      >();
+  /// The part of the document that the camera shows.
+  Rect? _cameraArea() {
+    final view = context.findRenderObject() as RenderBox?;
+    final layer = _nodeLayer.currentContext?.findRenderObject() as RenderBox?;
+    if (view == null || !view.hasSize || layer == null || !layer.hasSize) {
+      return null;
+    }
+    final size = view.size;
+    return SceneIndex.pathBounds([
+      for (final corner in [
+        Offset.zero,
+        size.topRight(Offset.zero),
+        size.bottomLeft(Offset.zero),
+        size.bottomRight(Offset.zero),
+      ])
+        _toDocument(view.localToGlobal(corner)),
+    ], padding: 0);
+  }
+
+  /// The part of the document to build, or null for all of it.
+  Rect? get _viewport {
+    final virtualization = widget.virtualization;
+    if (virtualization == null || _exporting) return null;
+    // Until the first frame places the camera, only nodes that still have to be
+    // measured are built.
+    final area = virtualization.viewport ?? _culling.camera;
+    return area?.inflate(virtualization.cacheExtent) ?? Rect.zero;
+  }
 
   @override
-  Future<RoutingFeedback> Function(LayoutResult) get evaluateLayout =>
-      _evaluateCandidate;
+  void fit() {
+    final view = context.size, content = _controller.contentBounds.size;
+    if (content.isEmpty || view == null || view.isEmpty) return;
+    final padding = math.min(20.0, view.shortestSide / 4);
+    final region =
+        _canvasOrigin &
+        Size(content.width + 2 * _margin, content.height + 2 * _margin);
+    _camera.zoomToRegion(
+      // A small diagram is centered at its own size rather than blown up.
+      Rect.fromCenter(
+        center: region.center,
+        width: math.max(region.width, view.width - 2 * padding),
+        height: math.max(region.height, view.height - 2 * padding),
+      ),
+      view,
+      padding: padding,
+      animate: _hasFitted && _animation.duration > Duration.zero,
+    );
+    _hasFitted = true;
+  }
 
-  Future<RoutingFeedback> _evaluateCandidate(
-    LayoutResult candidate, {
-    bool background = false,
-  }) async {
-    final owner = controller;
-    final diagram = widget;
-    final configuration = List<Object?>.of(geometryConfiguration);
-    final measured = measuredLabelSizes;
-    final session = RoutingSession();
-    if (background) {
-      _paintingConfiguration = configuration;
-      _paintingSession?.cancel();
-      _paintingSession = session;
-    } else {
-      _routingConfiguration = configuration;
-      _routingSession?.cancel();
-      _routingSession = session;
+  @override
+  Future<void> centerOn(
+    Rect rect, {
+    double? scale,
+    required Duration duration,
+    required Curve curve,
+  }) => _camera.centerOnRect(
+    _coordinates
+        .rectToCanvas(rect)
+        .shift(_canvasOrigin + const Offset(_margin, _margin)),
+    scale: scale,
+    animate: duration > Duration.zero,
+    duration: duration,
+    curve: curve,
+  );
+
+  // Geometry
+
+  EdgeScene<E>? _measuredScene, _labelledScene;
+  Rect? _paintBounds;
+  bool _sceneUpdatePending = false;
+
+  EdgeScene<E> _resolveScene() {
+    final scene = _geometry.resolve();
+    if (!identical(scene, _measuredScene)) {
+      _measuredScene = scene;
+      _edgeAnimator.retain(scene.strokes);
+      _updateAfterFrame();
     }
-    final graph = owner.sceneGraph;
-    final before = {
-      for (final n in owner.visibleNodes) n.id: (n.position, n.size),
-    };
-    void invalidate() {
-      if (!identical(owner.sceneGraph, graph) ||
-          owner.visibleNodes.length != before.length ||
-          !listEquals(configuration, geometryConfiguration) ||
-          owner.visibleNodes.any((n) => before[n.id] != (n.position, n.size))) {
-        session.cancel();
+    return scene;
+  }
+
+  EdgeStrokePlan<E> _visibleStrokes() {
+    final strokes = _resolveScene().strokes, viewport = _viewport;
+    return viewport == null ? strokes : strokes.inViewport(viewport);
+  }
+
+  /// The canvas grows with edges and labels, which are only known after it has
+  /// been laid out.
+  void _updateAfterFrame() {
+    if (_sceneUpdatePending) return;
+    _sceneUpdatePending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _sceneUpdatePending = false;
+      final scene = _measuredScene;
+      if (!mounted || scene == null) return;
+      final bounds = scene.extent(
+        styler: _styler,
+        crossings: widget.crossings,
+        motionOf: widget.edgeMotionOf,
+      );
+      if (bounds != _paintBounds) {
+        setState(() => _paintBounds = bounds);
+      } else if (_labels != null && !identical(scene, _labelledScene)) {
+        _geometryChanged();
       }
-    }
+    });
+  }
 
-    owner.addListener(invalidate);
+  @override
+  Future<RoutingFeedback> evaluateLayout(LayoutResult layout) =>
+      _geometry.evaluate(layout);
+
+  @override
+  void cancelGeometry() => _geometry.cancel();
+
+  // Export
+
+  @override
+  Future<Uint8List> exportImage(double pixelRatio) =>
+      _export((boundary) => captureImage(boundary, pixelRatio));
+
+  @override
+  Future<Uint8List> exportPdf(double pixelRatio) =>
+      _export((boundary) => capturePdf(boundary, pixelRatio));
+
+  Future<Uint8List> _export(
+    Future<Uint8List> Function(RenderRepaintBoundary) capture,
+  ) async {
+    if (_exporting) throw StateError('An export is already in progress.');
+    setState(() => _exporting = _geometry.settled = true);
     try {
-      final nodes = {
-        for (final n in owner.visibleNodes)
-          n.id: Node<E>(
-            id: n.id,
-            data: n.data,
-            size: n.size,
-            renderPosition: candidate.positions[n.id]!,
-            position: candidate.positions[n.id]!,
-          ),
-      };
-      final orientation = owner.orientation;
-      final groups = owner.sceneGraph.groups;
-      final groupBounds = _groupBounds(nodes);
-      final ports = {
-        for (final e in nodes.entries)
-          e.key: List<DiagramPort>.of(
-            (diagram.ports ?? owner.portsFor)(e.value.data),
-          ),
-      };
-      final description = (diagram.relationships ?? GraphRelationships<E>())
-          .describe(
-            RelationshipContext(
-              document: owner.sceneDocument,
-              visibleIds: owner.visibleIds,
-              collapsedIds: owner.collapsedIds,
-              feedbackEdges: candidate.feedbackEdges,
-            ),
-          );
-      final labels = EdgeLabelState<E>();
-      final coordinates = SceneCoordinates(candidate.bounds, TextDirection.ltr);
-      final size = candidate.bounds.size;
-      // Each candidate owns its cache. Label retries keep unaffected routes,
-      // while discarded candidates cannot contaminate another solve.
-      final candidateRouter = diagram.incrementalRouting
-          ? IncrementalRouter(diagram.router)
-          : null;
-      if (background &&
-          candidateRouter != null &&
-          _settledIsCurrent &&
-          listEquals(configuration, _settledRouteConfiguration)) {
-        candidateRouter.restore(_settledRouteSnapshot!);
-        candidateRouter.retain(description.map((e) => e.id).toSet());
-      }
-      // Whole bundles are cached like routes, and handed to the surface so that
-      // the first drag does not have to rebuild every branch at once.
-      final candidateBranches = diagram.incrementalRouting
-          ? IncrementalBranchRouter(
-              diagram.branchRouter ??
-                  BranchRouter(clearance: diagram.router.preferredClearance),
-            )
-          : null;
-      if (background &&
-          candidateBranches != null &&
-          _settledBranchSnapshot != null &&
-          _settledIsCurrent &&
-          listEquals(configuration, _settledRouteConfiguration)) {
-        candidateBranches.restore(_settledBranchSnapshot!);
-      }
-      final branchSnapshots = Expando<IncrementalBranchSnapshot>();
-      final routeSnapshots = Expando<IncrementalRouteSnapshot>();
-      Future<List<EdgeInfo<E>>> route(Map<String, Rect> obstacles) async {
-        candidateBranches?.beginScene();
-        final routed =
-            (await RelationshipLayout(
-                  router: candidateRouter ?? diagram.router,
-                  branchRouter: candidateBranches ?? diagram.branchRouter,
-                ).buildAsync(
-                  session: session,
-                  relationships: description,
-                  nodes: nodes,
-                  orientation: orientation,
-                  canvasSize: size,
-                  ports: (value) => ports[owner.idProvider(value)]!,
-                  routingObstacles: diagram.routingObstacles,
-                  labelObstacles: {
-                    for (final entry in obstacles.entries)
-                      entry.key: coordinates.rectToDocument(entry.value),
-                  },
-                  labelOwners: labels.owners,
-                  groupBounds: groupBounds,
-                  groups: groups,
-                  boundaryRouting: diagram.boundaryRouting,
-                ))
-                .map(
-                  (edge) => transformRelationship(edge, coordinates.toCanvas),
-                )
-                .toList();
-        if (candidateRouter != null) {
-          routeSnapshots[routed] = candidateRouter.snapshot();
-        }
-        if (candidateBranches != null) {
-          candidateBranches.endScene();
-          branchSnapshots[routed] = candidateBranches.snapshot();
-        }
-        return routed;
-      }
-
-      // A measured-label update does not change routing inputs. Prefer the
-      // accepted arrangement over an older painted scene, and reuse geometry
-      // only when every layout/routing dependency matches exactly.
-      final previousCandidate = _paintedCandidate ?? owner.lastLayout;
-      var previous = previousCandidate == null
-          ? null
-          : _preparedGeometry[previousCandidate];
-      var reuseRoutes = false;
-      for (final prior in [
-        owner.lastArrangement?.layout,
-        _paintedCandidate,
-        owner.lastLayout,
-      ]) {
-        final prepared = prior == null ? null : _preparedGeometry[prior];
-        if (prepared == null ||
-            !identical(prepared.graph, graph) ||
-            (!background && !mapEquals(prepared.labelSizes, measured)) ||
-            !listEquals(prepared.configuration, configuration) ||
-            prepared.coordinates.bounds != coordinates.bounds ||
-            !mapEquals(prior!.positions, candidate.positions) ||
-            !setEquals(prior.feedbackEdges, candidate.feedbackEdges) ||
-            !mapEquals(prepared.nodeSizes, {
-              for (final e in nodes.entries) e.key: e.value.size,
-            })) {
-          continue;
-        }
-        previous = prepared;
-        reuseRoutes = true;
-        break;
-      }
-      final initial = reuseRoutes
-          ? previous!.result.edges
-          : await route(const {});
-      if (reuseRoutes && previous!.routes != null) {
-        routeSnapshots[initial] = previous.routes!;
-        candidateRouter?.restore(previous.routes!);
-      }
-      if (reuseRoutes && previous!.branches != null) {
-        branchSnapshots[initial] = previous.branches!;
-        candidateBranches?.restore(previous.branches!);
-      }
-      final nodeBounds = nodes.values
-          .map((n) => coordinates.rectToCanvas(n.renderBounds))
-          .toList();
-      final initialStrokes = EdgeStrokePlan<E>.build(
-        geometry: initial,
-        linePaint: diagram.linePaint,
-        style: diagram.edgeStyleProvider,
-      );
-      final fixed =
-          (background || reuseRoutes) &&
-              previous != null &&
-              identical(previous.graph, graph) &&
-              listEquals(previous.configuration, configuration)
-          ? previous.labelState.preserve(
-              labels: labels.expand(initial, diagram.edgeLabels),
-              routes: initial,
-              settings: configuration,
-              sizes: measured,
-              placements: previous.result.labels,
-              // Extent changes do not move the document's unchanged labels.
-              // Translate their canvas projection before dependency/safety checks.
-              translation:
-                  previous.coordinates.bounds.topLeft -
-                  coordinates.bounds.topLeft,
-              graphSize: size,
-              nodeBounds: nodeBounds,
-              config: diagram.edgeLabelConfig,
-              physicalPaths: initialStrokes.physicalPaths,
-            )
-          : const <String, EdgeLabelPlacement>{};
-      final result = await LabelRoutingOptimizer.solveAsync<E>(
-        checkCancelled: () {
-          if (session.isCancelled) throw const GeometryCancelled();
-        },
-        initial: initial,
-        initialStrokes: initialStrokes,
-        fixedLabels: fixed,
-        reroute: route,
-        labelEdges: (edges) => labels.expand(edges, diagram.edgeLabels),
-        labelSizes: diagram.edgeLabelBuilder == null ? {} : measured,
-        nodeBounds: nodeBounds,
-        graphSize: size,
-        config: diagram.edgeLabelConfig,
-        linePaint: diagram.linePaint,
-        style: diagram.edgeStyleProvider,
-        options: diagram.labelRoutingOptions,
-      );
-      if (!mapEquals(measured, measuredLabelSizes)) {
-        throw const GeometryCancelled();
-      }
-      if (session.isCancelled) throw const GeometryCancelled();
-      labels.commit(
-        labels.expand(result.edges, diagram.edgeLabels),
-        measured,
-        configuration,
-      );
-      if (background) {
-        // Save only the accepted label/routing pass, never a rejected retry.
-        _settle(
-          routeSnapshots[result.edges],
-          configuration,
-          branchSnapshots[result.edges],
-        );
-      }
-      _preparedGeometry[candidate] = (
-        configuration: configuration,
-        graph: graph,
-        result: result,
-        coordinates: coordinates,
-        labelSizes: measured,
-        nodeSizes: {for (final e in nodes.entries) e.key: e.value.size},
-        routes: routeSnapshots[result.edges],
-        branches: branchSnapshots[result.edges],
-        labelState: labels,
-      );
-      // A settled-scene refresh does not negotiate another placement. Avoid
-      // computing a global placement objective whose feedback is discarded.
-      if (background) {
-        return RoutingFeedback(conflicts: result.remainingConflicts, cost: 0);
-      }
-      final quality = RouteQuality.measure([
-        ...result.strokes.terminalPoints.values,
-        ...result.strokes.sharedStrokes.map((stroke) => stroke.$1),
-      ]);
-      final needsRoom =
-          result.remainingConflicts > 0 ||
-          quality.crossings + quality.contacts > 0 ||
-          quality.proximity > 0;
-      return RoutingFeedback(
-        conflicts: result.remainingConflicts,
-        cost:
-            quality.cost() +
-            candidate.bounds.width * candidate.bounds.height * .0001,
-        reservations: {
-          if (needsRoom)
-            for (final id in nodes.keys)
-              id: const RoutingReservation(
-                left: 8,
-                top: 8,
-                right: 8,
-                bottom: 8,
-              ),
-        },
+      await _settle();
+      return await capture(
+        _canvas.currentContext!.findRenderObject()! as RenderRepaintBoundary,
       );
     } finally {
-      owner.removeListener(invalidate);
-      if (identical(_routingSession, session)) _routingSession = null;
-      if (identical(_paintingSession, session)) _paintingSession = null;
+      _geometry.settled = false;
+      _exporting = false;
+      if (mounted) setState(() {});
     }
   }
 
-  Map<String, Rect> get sceneGroupBounds =>
-      _groupBounds({for (final node in controller.visibleNodes) node.id: node});
-
-  Map<String, Rect> _groupBounds(Map<String, Node<E>> nodes) {
-    final result = <String, Rect>{};
-    final groups = {for (final g in controller.sceneGraph.groups) g.id: g};
-    var pending = groups.values.toList();
-    while (pending.isNotEmpty) {
-      final ready = pending
-          .where(
-            (g) => groups.values
-                .where((child) => child.parentId == g.id)
-                .every((child) => result.containsKey(child.id)),
-          )
-          .toList();
-      if (ready.isEmpty) throw StateError('Invalid compound scene');
-      for (final group in ready) {
-        Rect? rect;
-        for (final id in group.members.where(controller.visibleIds.contains)) {
-          final node = nodes[id]!;
-          final next = node.renderBounds;
-          rect = rect?.expandToInclude(next) ?? next;
-        }
-        for (final child in groups.values.where(
-          (child) => child.parentId == group.id,
-        )) {
-          final next = result[child.id]!;
-          rect = rect?.expandToInclude(next) ?? next;
-        }
-        // Empty visible containers have no geometry.
-        result[group.id] = rect?.inflate(32) ?? Rect.zero;
-      }
-      pending.removeWhere((g) => result.containsKey(g.id));
+  /// Waits until measuring, routing and the size of the canvas agree, also for
+  /// edits made just before and labels that virtualization had left out.
+  Future<void> _settle() async {
+    (int, Rect)? previous;
+    for (var frame = 0, stable = 0; stable < 2; frame++) {
+      if (frame == 12) throw StateError('The diagram keeps changing its size.');
+      await WidgetsBinding.instance.endOfFrame;
+      await _geometry.pending;
+      if (!mounted) throw StateError('The diagram was removed meanwhile.');
+      final state = (_geometry.labelRevision, _controller.contentBounds);
+      stable = state == previous && !_sceneUpdatePending ? stable + 1 : 0;
+      previous = state;
     }
-    return result;
   }
+
+  // Building
 
   @override
-  LabelRoutingResult<E>? preparedEdgeGeometry(Size size) {
-    for (final arranged in [
-      controller.lastArrangement?.layout,
-      _paintedCandidate,
-    ]) {
-      final prepared = arranged == null ? null : _preparedGeometry[arranged];
-      if (prepared != null &&
-          identical(prepared.graph, controller.sceneGraph) &&
-          listEquals(prepared.configuration, geometryConfiguration) &&
-          mapEquals(prepared.labelSizes, measuredLabelSizes) &&
-          prepared.nodeSizes.length == controller.visibleNodes.length &&
-          controller.visibleNodes.every(
-            (n) =>
-                n.renderPosition == arranged!.positions[n.id] &&
-                n.size == prepared.nodeSizes[n.id],
-          )) {
-        _settle(prepared.routes, prepared.configuration, prepared.branches);
-        Offset project(Offset point) =>
-            sceneCoordinates.toCanvas(prepared.coordinates.toDocument(point));
-        final result = prepared.result;
-        final edges = result.edges
-            .map(
-              (edge) => transformRelationship(
-                edge.copyWith(
-                  source: controller.nodeById(edge.source.id),
-                  target: controller.nodeById(edge.target.id),
-                ),
-                project,
-              ),
-            )
-            .toList();
-        final labels = {
-          for (final e in result.labels.entries)
-            e.key: EdgeLabelPlacement(
-              project(e.value.position),
-              Directionality.of(context) == TextDirection.rtl
-                  ? -e.value.angle
-                  : e.value.angle,
-              sceneCoordinates.rectToCanvas(
-                prepared.coordinates.rectToDocument(e.value.bounds),
-              ),
+  Widget build(BuildContext context) {
+    // The camera only moves this subtree; it is not rebuilt with every step.
+    final canvas = RepaintBoundary(
+      key: _canvas,
+      child: Padding(
+        padding: const EdgeInsets.all(_margin),
+        child: Stack(clipBehavior: Clip.none, children: _buildLayers()),
+      ),
+    );
+    return Shortcuts(
+      shortcuts: {
+        const SingleActivator(LogicalKeyboardKey.escape):
+            const CancelDiagramToolIntent(),
+        for (final (control, meta) in const [(true, false), (false, true)]) ...{
+          SingleActivator(
+            LogicalKeyboardKey.keyZ,
+            control: control,
+            meta: meta,
+          ): const UndoDiagramIntent(),
+          SingleActivator(
+            LogicalKeyboardKey.keyZ,
+            control: control,
+            meta: meta,
+            shift: true,
+          ): const RedoDiagramIntent(),
+        },
+        ...widget.interaction.shortcuts,
+      },
+      child: Actions(
+        actions: {
+          CancelDiagramToolIntent: CallbackAction<CancelDiagramToolIntent>(
+            onInvoke: (_) => _tools.cancel(),
+          ),
+          UndoDiagramIntent: CallbackAction<UndoDiagramIntent>(
+            onInvoke: (_) =>
+                _tools.isActive ? _tools.cancel() : _controller.undo(),
+          ),
+          RedoDiagramIntent: CallbackAction<RedoDiagramIntent>(
+            onInvoke: (_) => _tools.isActive ? null : _controller.redo(),
+          ),
+          ...widget.interaction.actions,
+        },
+        child: CustomInteractiveViewer.builder(
+          controller: _camera,
+          interactionConfig: widget.camera.interaction,
+          keyboardConfig: widget.camera.keyboard,
+          zoomConfig: widget.camera.zoom,
+          focusNode: _focus,
+          viewportBuilder: (context, viewport) {
+            final scene = SceneViewport(
+              viewport: viewport,
+              sceneOrigin: () => _canvasOrigin,
+              child: canvas,
+            );
+            return widget.interaction.marqueeSelection
+                ? MarqueeSelector(onSelected: _selectArea, child: scene)
+                : scene;
+          },
+        ),
+      ),
+    );
+  }
+
+  void _selectArea(Offset start, Offset end) {
+    final area = Rect.fromPoints(_toDocument(start), _toDocument(end));
+    final add = HardwareKeyboard.instance.isShiftPressed;
+    if (widget.editor case final editor?) {
+      editor.selectWithin(area, add: add);
+    } else {
+      _controller.selectWithin(area, add: add);
+    }
+  }
+
+  List<Widget> _buildLayers() => [
+    Positioned.fill(child: CustomPaint(painter: _backgroundPainter())),
+    if (_transition.hasDepartures && !_exporting)
+      Positioned.fill(child: _buildDepartures()),
+    Positioned.fill(child: _buildEdges()),
+    if (_labels case final labels?)
+      Positioned.fill(
+        child: EdgeLabelLayer<E>(
+          labels: labels,
+          styler: _styler,
+          scene: () => _labelledScene = _resolveScene(),
+          viewport: () => _viewport,
+          coordinates: () => _coordinates,
+          animate: (id, path) => _drawnPath('terminal:$id', path),
+          onMeasured: _geometry.measureLabel,
+          isVisible: () => _exporting || _labelsVisible.value,
+          repaint: Listenable.merge([
+            _repaint,
+            _labelsVisible,
+            if (_animation.routeDuration > Duration.zero) _edgeAnimator.clock,
+          ]),
+        ),
+      ),
+    GraphLayout<E>(
+      key: _nodeLayer,
+      controller: _controller,
+      animationController: _layoutAnimation,
+      curve: _animation.curve,
+      textDirection: Directionality.of(context),
+      paintBounds: _paintBounds,
+      children: _buildNodes(),
+    ),
+    if ((widget.interaction.showPorts ||
+            widget.interaction.editableEdgeId != null) &&
+        !_exporting)
+      Positioned.fill(child: _buildHandles()),
+  ];
+
+  SceneBackgroundPainter _backgroundPainter() {
+    final theme = Theme.of(context), selected = widget.editor?.selectedEdges;
+    return SceneBackgroundPainter(
+      repaint: _repaint,
+      coordinates: () => _coordinates,
+      groups: _controller.sceneGraph.groups,
+      groupBounds: () => groupBounds(_controller.sceneGraph.groups, {
+        for (final node in _controller.visibleNodes) node.id: node.renderBounds,
+      }),
+      highlightedEdges: () => selected == null || selected.isEmpty || _exporting
+          ? const []
+          : _resolveScene().edges.where((e) => selected.contains(e.id)),
+      previews: () => _tools.previewPaths,
+      previewStyle: _styler.base.merge(
+        const EdgeStyle(dash: [4, 4], ending: EdgeEnding.arrow),
+      ),
+      color: theme.colorScheme.primary,
+      labelStyle: (theme.textTheme.labelSmall ?? const TextStyle()).copyWith(
+        color: theme.colorScheme.primary,
+      ),
+    );
+  }
+
+  Widget _buildDepartures() => IgnorePointer(
+    child: ExcludeSemantics(
+      child: FadeTransition(
+        opacity: _transition.opacity,
+        child: CustomPaint(
+          painter: EdgeScenePainter<E>(
+            plan: () => EdgeStrokePlan.build(
+              geometry: _transition.edges,
+              styler: _styler,
             ),
-        };
-        return LabelRoutingResult(
-          edges,
-          EdgeStrokePlan<E>.build(
-            geometry: edges,
-            linePaint: widget.linePaint,
-            style: widget.edgeStyleProvider,
+            prepare: (canvas) => _coordinates.applyTo(canvas),
+            styler: _styler,
+            cornerRadius: widget.cornerRadius,
+            repaint: _transition.animation,
           ),
-          labels,
-          result.remainingConflicts,
-          result.passes,
-          result.routeConflicts,
-          result.placementConflicts,
-        );
-      }
-    }
-    return null;
-  }
-
-  List<Object?>? _descriptionKey;
-  List<DiagramRelationship> _description = const [];
-
-  /// Relationships depend on the document and visibility, never on positions.
-  List<DiagramRelationship> _describeScene() {
-    final feedback = controller.lastLayout?.feedbackEdges ?? const <String>{};
-    final collapsed = controller.collapsedIds;
-    final key = <Object?>[
-      widget.relationships,
-      controller.sceneDocument,
-      controller.visibleIds,
-      feedback,
-    ];
-    if (_descriptionKey == null ||
-        !setEquals(_descriptionCollapsed, collapsed) ||
-        !_identicalElements(_descriptionKey!, key)) {
-      _descriptionKey = key;
-      _descriptionCollapsed = collapsed;
-      _description = List.unmodifiable(
-        (widget.relationships ?? GraphRelationships<E>()).describe(
-          RelationshipContext(
-            document: controller.sceneDocument,
-            visibleIds: controller.visibleIds,
-            collapsedIds: collapsed,
-            feedbackEdges: feedback,
+          child: _transition.buildNodes(
+            builder: widget.nodeBuilder,
+            coordinates: () => _coordinates,
           ),
         ),
-      );
-    }
-    return _description;
-  }
+      ),
+    ),
+  );
 
-  Set<String> _descriptionCollapsed = const {};
-  static bool _identicalElements(List<Object?> a, List<Object?> b) {
-    for (var i = 0; i < a.length; i++) {
-      if (!identical(a[i], b[i])) return false;
-    }
-    return true;
-  }
+  List<Offset> _drawnPath(String id, List<Offset> path) =>
+      _exporting ? path : _edgeAnimator.route(id, path, _geometry.nodeBounds);
 
-  Map<String, (EdgeInfo<E>, EdgeInfo<E>)> _projected = {};
-  SceneCoordinates? _projection;
-
-  /// Projects a document edge onto the canvas. An edge whose route and content
-  /// did not change keeps its identity, so later stages can skip it.
-  EdgeInfo<E> _projectEdge(EdgeInfo<E> edge) {
-    final coordinates = sceneCoordinates, projection = _projection;
-    if (projection == null || !projection.projectsLike(coordinates)) {
-      _projection = coordinates;
-      _projected = {};
-    }
-    final old = _projected[edge.id];
-    if (old != null && _sameEdge(old.$1, edge)) return old.$2;
-    final result = transformRelationship(edge, coordinates.toCanvas);
-    _projected[edge.id] = (edge, result);
-    return result;
-  }
-
-  static bool _sameEdge<E>(EdgeInfo<E> a, EdgeInfo<E> b) {
-    if (!identical(a.source, b.source) ||
-        !identical(a.target, b.target) ||
-        a.type != b.type ||
-        a.orientation != b.orientation ||
-        a.drawArrow != b.drawArrow ||
-        !identical(a.baseStyle, b.baseStyle) ||
-        !identical(a.decoration, b.decoration) ||
-        a.sourceJunction != null ||
-        b.sourceJunction != null ||
-        a.sharedPaths.length != b.sharedPaths.length ||
-        !listEquals(a.points, b.points) ||
-        !listEquals(a.branchPoints, b.branchPoints) ||
-        !mapEquals(a.data, b.data)) {
-      return false;
-    }
-    for (var i = 0; i < a.sharedPaths.length; i++) {
-      final p = a.sharedPaths[i], q = b.sharedPaths[i];
-      if (p.id != q.id ||
-          !identical(p.style, q.style) ||
-          !listEquals(p.points, q.points)) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  @override
-  List<EdgeInfo<E>> buildEdgeGeometry(
-    Size size, {
-    Map<String, Rect> labelObstacles = const {},
-  }) {
-    final description = _describeScene();
-    if (_incrementalRouter == null ||
-        !identical(_incrementalRouter!.delegate, widget.router) ||
-        !identical(_lastRoutedLayout, controller.lastLayout)) {
-      _incrementalRouter = IncrementalRouter(widget.router);
-      _synchronousSnapshot = null;
-      _lastRoutedLayout = controller.lastLayout;
-    }
-    // Continue from the accepted worker/arrangement routes on the first local
-    // edit. Request signatures and obstacle checks still invalidate dirty edges.
-    if (widget.incrementalRouting &&
-        _settledIsCurrent &&
-        !identical(_synchronousSnapshot, _settledRouteSnapshot) &&
-        listEquals(_settledRouteConfiguration, geometryConfiguration)) {
-      _incrementalRouter!.restore(_settledRouteSnapshot!);
-      _synchronousSnapshot = _settledRouteSnapshot;
-    }
-    if (_incrementalBranches == null ||
-        !identical(_previousBranchRouter, widget.branchRouter) ||
-        _previousBranchClearance != widget.router.preferredClearance) {
-      _incrementalBranches = IncrementalBranchRouter(
-        widget.branchRouter ??
-            BranchRouter(clearance: widget.router.preferredClearance),
-      );
-      _previousBranchRouter = widget.branchRouter;
-      _previousBranchClearance = widget.router.preferredClearance;
-    }
-    if (widget.incrementalRouting &&
-        _settledBranchSnapshot != null &&
-        _settledIsCurrent &&
-        !identical(_adoptedBranches, _settledBranchSnapshot) &&
-        listEquals(_settledRouteConfiguration, geometryConfiguration)) {
-      _incrementalBranches!.restore(_settledBranchSnapshot!);
-      _adoptedBranches = _settledBranchSnapshot;
-    }
-    _incrementalBranches!.beginScene();
-    _incrementalRouter!.provisional = isGeometryInteractive;
-    _incrementalRouter!.retain(description.map((e) => e.id).toSet());
-    final geometry =
-        RelationshipLayout(
-              router: widget.incrementalRouting
-                  ? _incrementalRouter!
-                  : widget.router,
-              branchRouter: widget.incrementalRouting
-                  ? _incrementalBranches!
-                  : widget.branchRouter,
+  Widget _buildEdges() {
+    final edges = CustomPaint(
+      painter: EdgeScenePainter<E>(
+        plan: _visibleStrokes,
+        prepare: (canvas) => _coordinates.applyTo(canvas),
+        styler: _styler,
+        cornerRadius: widget.cornerRadius,
+        crossings: widget.crossings,
+        crossingResolver: _crossings,
+        nodeBounds: () => _geometry.nodeBounds,
+        animate: _animation.routeDuration > Duration.zero ? _drawnPath : null,
+        motion: widget.edgeMotionOf,
+        motionRenderer: _edgeAnimator.motion,
+        seconds: () => _edgeAnimator.seconds,
+        onPainted: _edgeAnimator.painted,
+        repaint: Listenable.merge([_repaint, _edgeAnimator.clock]),
+      ),
+    );
+    final editor = widget.editor;
+    if (editor == null || _exporting) return edges;
+    return GestureDetector(
+      supportedDevices: const {
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.stylus,
+      },
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _focus.requestFocus(),
+      onTapUp: (event) => editor.selectEdge(
+        editor
+            .edgesAt(
+              _toDocument(event.globalPosition),
+              _resolveScene().edges,
+              renderedPaths: _crossings.hitPaths,
             )
-            .build(
-              relationships: description,
-              nodes: {for (final n in controller.visibleNodes) n.id: n},
-              orientation: controller.orientation,
-              canvasSize: size,
-              textDirection: TextDirection.ltr,
-              ports: widget.ports ?? controller.portsFor,
-              routingObstacles: widget.routingObstacles,
-              labelOwners: labelOwners,
-              labelObstacles: {
-                for (final e in labelObstacles.entries)
-                  e.key: sceneCoordinates.rectToDocument(e.value),
-              },
-              groupBounds: sceneGroupBounds,
-              groups: controller.sceneGraph.groups,
-              boundaryRouting: widget.boundaryRouting,
-            )
-            .map(_projectEdge)
-            .toList();
-    if (labelObstacles.isEmpty) {
-      _projected = {for (final e in geometry) e.id: _projected[e.id]!};
-    }
-    _routeCandidates[geometry] = _incrementalRouter!.snapshot();
-    _incrementalBranches!.endScene();
-    _branchCandidates[geometry] = _incrementalBranches!.snapshot();
-    return geometry;
+            .firstOrNull,
+        add: HardwareKeyboard.instance.isShiftPressed,
+      ),
+      child: edges,
+    );
   }
 
-  @override
-  void paintBackground(Canvas canvas, Size size) {
-    if (!isExporting && widget.editor != null) {
-      for (final edge in resolveEdgeGeometry(size)) {
-        if (!widget.editor!.selectedEdges.contains(edge.id)) continue;
-        final path = Path();
-        for (final points in [
-          edge.points,
-          ...edge.sharedPaths.map((s) => s.points),
-        ]) {
-          if (points.isEmpty) continue;
-          path.moveTo(points.first.dx, points.first.dy);
-          for (final p in points.skip(1)) {
-            path.lineTo(p.dx, p.dy);
-          }
+  // Nodes
+
+  void _layoutAnimated() {
+    if (widget.virtualization != null) setState(() {});
+  }
+
+  bool _nodeCheckPending = false;
+
+  /// The nodes to build. What the viewport contains is only known after layout,
+  /// so it is checked again once the frame has ended.
+  List<Node<E>> _mountedNodes() {
+    final nodes = _controller.visibleNodes, viewport = _viewport;
+    if (widget.virtualization != null) _cameraMoved();
+    if (viewport == null ||
+        _controller.isLayoutRequested && widget.nodeSizeOf == null) {
+      return nodes;
+    }
+    if (!_nodeCheckPending) {
+      _nodeCheckPending = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _nodeCheckPending = false;
+        if (mounted && _culling.isOutdated(_controller.visibleNodes)) {
+          setState(() {});
         }
-        canvas.drawPath(
-          path,
-          Paint()
-            ..color = const Color(0x775277bb)
-            ..strokeWidth = 7
-            ..style = PaintingStyle.stroke,
-        );
-      }
+      });
     }
-    final bounds = sceneGroupBounds;
-    for (final group in controller.sceneGraph.groups) {
-      var rect = bounds[group.id];
-      if (rect == null ||
-          rect.isEmpty ||
-          (sceneViewport != null && !sceneViewport!.overlaps(rect))) {
-        continue;
-      }
-      rect = sceneCoordinates.rectToCanvas(rect);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(16)),
-        Paint()..color = const Color(0x0c52796f),
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(16)),
-        Paint()
-          ..color = const Color(0x4452796f)
-          ..style = PaintingStyle.stroke,
-      );
-      final label = TextPainter(
-        text: TextSpan(
-          text: group.label,
-          style: const TextStyle(fontSize: 11, color: Color(0xff52796f)),
+    return _culling.nodesIn(
+      viewport,
+      nodes,
+      moving: _geometry.isMoving,
+      keep: (id) =>
+          id == _controller.draggedNodeId ||
+          _controller.selection.contains(id) ||
+          _focusedNodes.contains(id),
+    );
+  }
+
+  List<Widget> _buildNodes() {
+    final document = _controller.sceneDocument;
+    if (!identical(document, _hostedDocument)) {
+      _hosts.clear();
+      _hostedDocument = document;
+    }
+    final nodes = _mountedNodes(), dragged = _controller.draggedNodeId;
+    _hosts.retain({for (final node in nodes) node.id});
+    return [
+      for (final node in nodes)
+        if (node.id != dragged) _buildNode(node),
+      // Last, and therefore on top.
+      for (final node in nodes)
+        if (node.id == dragged) _buildNode(node),
+    ];
+  }
+
+  Widget _buildNode(Node<E> node) {
+    final id = node.id;
+    final details = NodeDetails<E>(
+      id: id,
+      data: node.data,
+      level: _controller.levelOf(id),
+      childCount: _controller.sceneGraph.outgoing[id]!.length,
+      isSelected: _controller.selection.contains(id),
+      isCollapsed: node.isCollapsed,
+      isDragged: id == _controller.draggedNodeId,
+      isDropTarget: _dropTargets.firstOrNull?.id == id,
+      toggleCollapsed: () {
+        if (_controller.nodeById(id) case final node?) {
+          _controller.setCollapsed(id, !node.isCollapsed);
+        }
+      },
+    );
+    return GraphNode<E>(
+      key: ValueKey(id),
+      node: node,
+      isBeingDragged: details.isDragged,
+      child: _hosts.host(
+        node,
+        details,
+        () => NodeHost(
+          details: details,
+          size: node.requestedSize,
+          builder: widget.nodeBuilder,
+          interaction: widget.interaction,
+          pointers: _pointers,
+          onFocusChange: (id, focused) =>
+              focused ? _focusedNodes.add(id) : _focusedNodes.remove(id),
         ),
-        textDirection: Directionality.of(context),
-      )..layout(maxWidth: rect.width);
-      label.paint(canvas, rect.topLeft + const Offset(12, 8));
-      label.dispose();
-    }
+      ),
+    );
+  }
+
+  Widget _buildHandles() {
+    final interaction = widget.interaction, controller = _controller;
+    return ListenableBuilder(
+      listenable: _repaint,
+      builder: (_, _) => LayoutBuilder(
+        builder: (_, _) => EdgeHandles<E>(
+          coordinates: _coordinates,
+          pointers: _pointers,
+          longPressToDrag: interaction.longPressToDrag,
+          nodes: interaction.showPorts ? _mountedNodes() : const [],
+          portsOf: controller.portsOf,
+          edge: interaction.editableEdgeId == null
+              ? null
+              : _resolveScene().edges
+                    .where((edge) => edge.id == interaction.editableEdgeId)
+                    .firstOrNull,
+          connection: controller is DiagramController<E>
+              ? controller.graph.edgeById(interaction.editableEdgeId ?? '')
+              : null,
+        ),
+      ),
+    );
   }
 
   @override
-  void onNodeDrop(Node<E> node, Node<E> target) =>
-      widget.onDrop?.call(node.data, target.data);
+  Object get owner => this;
 }

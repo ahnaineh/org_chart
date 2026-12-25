@@ -324,10 +324,7 @@ class LayerSolver {
 
   double _low = double.negativeInfinity, _high = double.infinity;
 
-  double _gap(int a, int b) =>
-      (extent[a] + extent[b]) / 2 +
-      // Neighbouring edge channels need less room than node bodies.
-      spacing;
+  double _gap(int a, int b) => (extent[a] + extent[b]) / 2 + spacing;
 
   Float64List _packed() {
     final centers = Float64List(layerOf.length);

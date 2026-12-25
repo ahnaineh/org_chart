@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 void main() {
   test('groups reserve bounds and preserve cross-group edges', () {
     final c = DiagramController(
       items: ['a', 'b', 'c'],
-      idProvider: (id) => id,
+      idOf: (id) => id,
       groups: [
         DiagramGroup(id: 'g', label: 'Team', members: ['a', 'b']),
       ],

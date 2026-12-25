@@ -1,0 +1,148 @@
+---
+title: Editing
+sidebar_position: 4
+---
+
+# Editing
+
+Dragging, selecting and undo work without any setup. `DiagramInteraction` turns
+the rest on.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+Widget editorView(
+  DiagramController<String> controller,
+  DiagramEditor<String> editor,
+) => ListenableBuilder(
+  listenable: editor,
+  builder: (context, _) => DiagramEditorShortcuts(
+    editor: editor,
+    clone: (item, id) => id,
+    newId: (id) => '$id copy ${DateTime.now().microsecondsSinceEpoch}',
+    child: Diagram(
+      controller: controller,
+      editor: editor,
+      interaction: DiagramInteraction(
+        resizeNodes: true,
+        showPorts: true,
+        marqueeSelection: true,
+        editableEdgeId: editor.selectedEdges.firstOrNull,
+        onConnectionRejected: (problem) => debugPrint(problem.message),
+      ),
+      nodeBuilder: (context, node) => Card(child: Text(node.data)),
+    ),
+  ),
+);
+```
+
+- A `DiagramEditor` adds selecting edges, grouping, copying and pasting. Create
+  it next to the controller, and dispose it first.
+- `DiagramEditorShortcuts` binds the usual keys: Ctrl+A, C, X and V, Delete, and
+  the arrow keys.
+- `marqueeSelection` selects by dragging over the background. Holding the space
+  bar pans instead.
+- `DiagramInteraction.none()` makes a diagram read-only.
+
+## Ports
+
+Ports are named places on a node where edges attach. The controller checks
+connections against them, whether people draw them or code adds them.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/painting.dart';
+
+final controller = DiagramController<String>(
+  items: ['source', 'sink'],
+  idOf: (item) => item,
+  portsOf: (item) => [
+    item == 'source'
+        ? const DiagramPort(
+            'out',
+            direction: PortDirection.output,
+            alignment: Offset(1, .5),
+          )
+        : const DiagramPort(
+            'in',
+            direction: PortDirection.input,
+            alignment: Offset(0, .5),
+            capacity: 1,
+          ),
+  ],
+  connectionPolicy: const ConnectionPolicy(
+    requirePorts: true,
+    allowCycles: false,
+  ),
+);
+```
+
+## Groups
+
+A group draws a box around its nodes. Groups can contain other groups, and can be
+collapsed into a single node, for which `groupItemOf` supplies the item.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+
+final grouped = DiagramController<String>(
+  items: ['API', 'Database', 'App'],
+  idOf: (item) => item,
+  edges: const [
+    DiagramEdge(id: '1', source: 'App', target: 'API'),
+    DiagramEdge(id: '2', source: 'API', target: 'Database'),
+  ],
+  groups: [
+    DiagramGroup(id: 'Backend', label: 'Backend', members: ['API', 'Database']),
+  ],
+  groupItemOf: (group) => group.label,
+);
+
+void collapse() => grouped.setGroupCollapsed('Backend', true);
+```
+
+## Tools
+
+Every gesture is handled by a `DiagramTool`; the first in the list that accepts
+it wins. Replace `MoveNodeTool` with `AlignmentMoveTool` for guides that snap to
+other nodes, or write your own. All changes made during a gesture become one undo
+step, and Escape takes them back.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+
+final interaction = DiagramInteraction(
+  tools: [const ConnectNodesTool(), AlignmentMoveTool(), const SelectNodeTool()],
+);
+```
+
+## Dropping nodes on nodes
+
+`Diagram.onDrop` is called when a node is dropped on another, for example to
+change who someone reports to. `NodeDetails.isDropTarget` highlights the node
+under the pointer.
+
+## Saving
+
+A `DiagramCodec` turns items, edges, groups, positions, sizes and pins into JSON
+and back. Loading a diagram can be undone too.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+
+final codec = DiagramCodec<String>(
+  idOf: (item) => item,
+  encodeItem: (item) => item,
+  decodeItem: (json) => json as String,
+);
+
+String save(DiagramController<String> controller) =>
+    codec.encode(controller.archive());
+
+void load(DiagramController<String> controller, String json) =>
+    controller.restoreArchive(codec.decode(json));
+```
+
+`exportImage()` and `exportPdf()` on the controller return the whole diagram as
+PNG or PDF bytes.

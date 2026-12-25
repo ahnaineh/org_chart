@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/widgets/base_graph.dart';
+import '../internals.dart';
+import '../scene_testing.dart';
 
 class _CountingRouter extends OrthogonalEdgeRouter {
   int calls = 0;
@@ -13,77 +13,48 @@ class _CountingRouter extends OrthogonalEdgeRouter {
 }
 
 void main() {
-  testWidgets('label-only refresh reuses routes; moved nodes invalidate them', (
-    tester,
-  ) async {
+  test('measuring a label keeps routes; moving a node does not', () async {
     final router = _CountingRouter();
     final c = DiagramController<String>(
       items: ['a', 'b'],
-      idProvider: (s) => s,
-      runSpacing: 200,
+      idOf: (s) => s,
+      levelSpacing: 200,
       edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
     );
     addTearDown(c.dispose);
-    final key = GlobalKey<BaseGraphState<String, Diagram<String>>>();
-    late StateSetter rebuild;
-    var width = 30.0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: StatefulBuilder(
-          builder: (_, update) {
-            rebuild = update;
-            return Diagram<String>(
-              key: key,
-              controller: c,
-              router: router,
-              backgroundRoutingThreshold: 0,
-              incrementalRouting: false,
-              duration: Duration.zero,
-              edgeTransitionDuration: Duration.zero,
-              nodeSizeProvider: (_) => const Size(80, 50),
-              builder: (n) =>
-                  SizedBox(width: 80, height: 50, child: Text(n.item)),
-              edgeLabelBuilder: (_) => SizedBox(
-                width: width,
-                height: 20,
-                child: const Text('Label'),
-              ),
-            );
-          },
-        ),
+    for (final node in c.nodes) {
+      node.size = const Size(80, 50);
+    }
+    c.performLayout();
+    for (final node in c.nodes) {
+      node.renderPosition = node.position;
+    }
+    final geometry = SceneGeometry<String>(
+      c,
+      settings: SceneSettings(
+        routing: RoutingOptions(router: router, backgroundThreshold: 0),
+        labels: EdgeLabels(builder: (_, _) => null),
       ),
+      onChanged: () {},
     );
-    Future<void> settle() async {
-      for (var i = 0; i < 6; i++) {
-        await tester.pump();
-        await tester.runAsync(
-          () async => await key.currentState!.pendingEdgeGeometry,
-        );
-        await tester.pump();
-      }
+    addTearDown(geometry.dispose);
+    Future<EdgeScene<String>> solve() async {
+      geometry.resolve();
+      await geometry.pending;
+      return geometry.resolve();
     }
 
-    await settle();
+    geometry.measureLabel('ab', const Size(30, 20));
+    await solve();
     final before = router.calls;
     expect(before, greaterThan(0));
-    rebuild(() => width = 70);
-    await settle();
-    expect(
-      router.calls,
-      before,
-      reason: 'Measuring a label must not rebuild unchanged routes',
-    );
-    final result = key.currentState!.preparedEdgeGeometry(Size.zero)!;
-    expect(result.labels.values.single.bounds.width, 70);
-    expect(result.routeConflicts, 0);
-    expect(result.placementConflicts, 0);
-    c.moveNode('b', c.nodePosition('b') + const Offset(120, 40));
-    await settle();
-    expect(
-      router.calls,
-      greaterThan(before),
-      reason: 'Changed endpoint geometry must invalidate route reuse',
-    );
-    expect(tester.takeException(), isNull);
+    geometry.measureLabel('ab', const Size(70, 20));
+    final scene = await solve();
+    expect(router.calls, before);
+    expect(scene.labels['ab']!.bounds.width, 70);
+    expect(labelConflicts(scene, [for (final n in c.nodes) n.bounds]), isEmpty);
+    c.moveNode('b', c.nodeById('b')!.position + const Offset(120, 40));
+    await solve();
+    expect(router.calls, greaterThan(before));
   });
 }

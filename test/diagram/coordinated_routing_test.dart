@@ -1,7 +1,6 @@
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/geometry/route_geometry.dart';
+import '../internals.dart';
 
 void main() {
   test(
@@ -24,8 +23,7 @@ void main() {
       expect(reversed['a']!.points, routes['a']!.points);
       expect(reversed['b']!.points, routes['b']!.points);
       final unpenalized = const OrthogonalEdgeRouter(
-        overlapPenalty: 0,
-        crossingPenalty: 0,
+        costs: RoutingCosts(overlap: 0, crossing: 0),
       ).routeAll({'a': request, 'b': request});
       expect(unpenalized['b']!.points, unpenalized['a']!.points);
     },

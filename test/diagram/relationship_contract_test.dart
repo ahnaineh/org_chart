@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 void main() {
   test('flow-relative relationship anchors follow all four directions', () {
@@ -11,31 +11,33 @@ void main() {
           : const Offset(200, 0);
       final target = source.shift(direction.isReversed ? -delta : delta);
       final result = const RelationshipLayout()
-          .build<String>(
-            relationships: const [
-              DiagramRelationship(
-                id: 'edge',
-                source: 'a',
-                target: 'b',
-                sourceAnchor: NodeAttachment(AttachmentSide.flowEnd),
-                targetAnchor: NodeAttachment(AttachmentSide.flowStart),
-              ),
-            ],
-            nodes: {
-              'a': Node(
-                id: 'a',
-                data: 'a',
-                renderPosition: source.topLeft,
-                size: source.size,
-              ),
-              'b': Node(
-                id: 'b',
-                data: 'b',
-                renderPosition: target.topLeft,
-                size: target.size,
-              ),
-            },
-            orientation: direction,
+          .build(
+            RelationshipScene<String>(
+              relationships: const [
+                DiagramRelationship(
+                  id: 'edge',
+                  source: 'a',
+                  target: 'b',
+                  sourceAnchor: NodeAttachment(AttachmentSide.flowEnd),
+                  targetAnchor: NodeAttachment(AttachmentSide.flowStart),
+                ),
+              ],
+              nodes: {
+                'a': Node(
+                  id: 'a',
+                  data: 'a',
+                  renderPosition: source.topLeft,
+                  size: source.size,
+                ),
+                'b': Node(
+                  id: 'b',
+                  data: 'b',
+                  renderPosition: target.topLeft,
+                  size: target.size,
+                ),
+              },
+              orientation: direction,
+            ),
           )
           .single;
       expect(
@@ -72,17 +74,19 @@ void main() {
     };
     List<EdgeInfo<String>> route(Offset offset) =>
         const RelationshipLayout().build(
-          relationships: const [
-            DiagramRelationship(
-              id: 'edge',
-              source: 'source',
-              target: 'target',
-              sourceAnchor: PortAttachment('out'),
-            ),
-          ],
-          nodes: nodes,
-          orientation: GraphOrientation.leftToRight,
-          ports: (_) => [DiagramPort('out', offset: offset)],
+          RelationshipScene(
+            relationships: const [
+              DiagramRelationship(
+                id: 'edge',
+                source: 'source',
+                target: 'target',
+                sourceAnchor: PortAttachment('out'),
+              ),
+            ],
+            nodes: nodes,
+            orientation: GraphOrientation.leftToRight,
+            ports: (_) => [DiagramPort('out', offset: offset)],
+          ),
         );
     expect((origin & size).width, lessThan(size.width));
     expect(
@@ -114,9 +118,11 @@ void main() {
   };
   List<EdgeInfo<String>> build(List<DiagramRelationship> relationships) =>
       const RelationshipLayout().build(
-        relationships: relationships,
-        nodes: nodes,
-        orientation: GraphOrientation.leftToRight,
+        RelationshipScene(
+          relationships: relationships,
+          nodes: nodes,
+          orientation: GraphOrientation.leftToRight,
+        ),
       );
   test('bundle child attachments retain their requested boundary fraction', () {
     final edges = build(const [

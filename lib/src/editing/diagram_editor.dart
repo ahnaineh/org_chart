@@ -14,7 +14,7 @@ class DiagramEditor<E> extends ChangeNotifier {
     controller.addListener(_changed);
   }
   void _changed() {
-    _edges.removeWhere((id) => !controller.connectionIds.contains(id));
+    _edges.removeWhere((id) => controller.graph.edgeById(id) == null);
     notifyListeners();
   }
 
@@ -24,15 +24,15 @@ class DiagramEditor<E> extends ChangeNotifier {
     super.dispose();
   }
 
-  void selectEdge(String? id, {bool additive = false}) {
-    if (id != null && !controller.connectionIds.contains(id)) {
+  void selectEdge(String? id, {bool add = false}) {
+    if (id != null && controller.graph.edgeById(id) == null) {
       throw ArgumentError('Unknown edge $id');
     }
-    if (!additive) {
+    if (!add) {
       _edges.clear();
-      controller.select(null);
+      controller.clearSelection();
     }
-    if (id != null && !_edges.add(id) && additive) _edges.remove(id);
+    if (id != null && !_edges.add(id) && add) _edges.remove(id);
     notifyListeners();
   }
 
@@ -50,7 +50,7 @@ class DiagramEditor<E> extends ChangeNotifier {
     }
     final hits = <String, double>{};
     for (final edge in edges) {
-      if (edge.baseStyle.isHidden) continue;
+      if (!edge.style.isVisible) continue;
       var distance = double.infinity;
       if (renderedPaths != null && !renderedPaths.containsKey(edge.id)) {
         continue;
@@ -101,46 +101,22 @@ class DiagramEditor<E> extends ChangeNotifier {
     });
   }
 
-  void marquee(
-    Rect area, {
-    bool additive = false,
-    bool fullyContained = false,
-  }) {
-    final selected = <String>{if (additive) ...controller.selection};
-    for (final id in controller.visibleIds) {
-      final bounds = controller.nodePosition(id) & controller.nodeSize(id);
-      if (fullyContained
-          ? area.contains(bounds.topLeft) && area.contains(bounds.bottomRight)
-          : area.overlaps(bounds)) {
-        selected.add(id);
-      }
-    }
-    controller.transaction(() {
-      controller.select(null);
-      for (final id in selected) {
-        controller.select(id, additive: true);
-      }
-    });
-    if (!additive) _edges.clear();
+  /// Selects the nodes that [area] touches; see [GraphController.selectWithin].
+  void selectWithin(Rect area, {bool add = false}) {
+    controller.selectWithin(area, add: add);
+    if (!add) _edges.clear();
     notifyListeners();
   }
 
-  void selectAll() {
-    controller.transaction(() {
-      controller.select(null);
-      for (final id in controller.visibleIds) {
-        controller.select(id, additive: true);
-      }
-    });
-  }
+  void selectAll() => controller.select(controller.visibleIds);
 
   void deleteSelection() {
     controller.transaction(() {
-      controller.replaceEdges(
-        controller.graph.edges.where((e) => !_edges.contains(e.id)).toList(),
+      controller.setEdges(
+        controller.graph.edges.where((e) => !_edges.contains(e.id)),
         relayout: false,
       );
-      controller.removeNodes(controller.selection);
+      controller.removeNodes(controller.selection.toSet());
     });
     _edges.clear();
     notifyListeners();
@@ -148,41 +124,25 @@ class DiagramEditor<E> extends ChangeNotifier {
 
   void nudge(Offset delta) => controller.transaction(() {
     for (final id in controller.selection) {
-      controller.moveNode(id, controller.nodePosition(id) + delta);
+      controller.moveNode(id, controller.nodeById(id)!.position + delta);
     }
   });
   void group(String id, {String? parentId, String label = ''}) {
     final selected = controller.selection;
     if (selected.isEmpty) throw StateError('Select nodes to group');
-    final groups = [
+    controller.setGroups([
       for (final g in controller.graph.groups)
-        DiagramGroup(
-          id: g.id,
-          label: g.label,
-          parentId: g.parentId,
-          collapsed: g.collapsed,
-          members: g.members.difference(selected),
-        ),
+        g.copyWith(members: g.members.difference(selected)),
       DiagramGroup(id: id, label: label, parentId: parentId, members: selected),
-    ];
-    controller.replaceGroups(groups);
+    ]);
   }
 
-  void reparentNodes(Set<String> nodes, String? groupId) {
-    if (!nodes.every(controller.graph.nodeIds.contains)) {
-      throw ArgumentError('Unknown node');
-    }
-    if (groupId != null &&
-        !controller.graph.groups.any((g) => g.id == groupId)) {
-      throw ArgumentError('Unknown group');
-    }
-    controller.replaceGroups([
+  /// Moves nodes into a group, or out of every group when [groupId] is null.
+  void moveToGroup(Set<String> nodes, String? groupId) {
+    if (groupId != null) _requireGroup(groupId);
+    controller.setGroups([
       for (final g in controller.graph.groups)
-        DiagramGroup(
-          id: g.id,
-          label: g.label,
-          parentId: g.parentId,
-          collapsed: g.collapsed,
+        g.copyWith(
           members: {
             ...g.members.difference(nodes),
             if (g.id == groupId) ...nodes,
@@ -191,32 +151,22 @@ class DiagramEditor<E> extends ChangeNotifier {
     ]);
   }
 
-  void reparentGroup(String id, String? parentId) {
-    if (!controller.graph.groups.any((g) => g.id == id)) {
-      throw ArgumentError('Unknown group');
-    }
-    controller.replaceGroups([
+  /// Nests a group inside another, or at the top level.
+  void nestGroup(String id, String? parentId) {
+    _requireGroup(id);
+    controller.setGroups([
       for (final g in controller.graph.groups)
-        DiagramGroup(
-          id: g.id,
-          label: g.label,
-          parentId: g.id == id ? parentId : g.parentId,
-          collapsed: g.collapsed,
-          members: g.members,
-        ),
+        g.id == id ? g.inside(parentId) : g,
     ]);
   }
 
+  /// Dissolves a group; its contents move to the group around it.
   void ungroup(String id) {
-    final group = controller.graph.groups.firstWhere((g) => g.id == id);
-    controller.replaceGroups([
+    final group = _requireGroup(id);
+    controller.setGroups([
       for (final g in controller.graph.groups)
         if (g.id != id)
-          DiagramGroup(
-            id: g.id,
-            label: g.label,
-            parentId: g.parentId == id ? group.parentId : g.parentId,
-            collapsed: g.collapsed,
+          (g.parentId == id ? g.inside(group.parentId) : g).copyWith(
             members: {
               ...g.members,
               if (g.id == group.parentId) ...group.members,
@@ -224,6 +174,11 @@ class DiagramEditor<E> extends ChangeNotifier {
           ),
     ]);
   }
+
+  DiagramGroup _requireGroup(String id) => controller.graph.groups.firstWhere(
+    (g) => g.id == id,
+    orElse: () => throw ArgumentError('Unknown group $id'),
+  );
 
   DiagramFragment<E> copy() {
     final ids = <String>{
@@ -241,32 +196,22 @@ class DiagramEditor<E> extends ChangeNotifier {
     return DiagramFragment(
       groups: [
         for (final g in groups)
-          DiagramGroup(
-            id: g.id,
-            label: g.label,
-            parentId: groupIds.contains(g.parentId) ? g.parentId : null,
-            collapsed: g.collapsed,
-            members: g.members,
-          ),
+          g.inside(groupIds.contains(g.parentId) ? g.parentId : null),
       ],
       items: [
         for (final item in controller.items)
-          if (ids.contains(controller.idProvider(item))) item,
+          if (ids.contains(controller.idOf(item))) item,
       ],
       edges: [
         for (final e in controller.graph.edges)
           if (ids.contains(e.source) && ids.contains(e.target)) e,
       ],
-      positions: {for (final id in ids) id: controller.nodePosition(id)},
+      positions: {for (final id in ids) id: controller.nodeById(id)!.position},
       sizes: {
         for (final id in ids)
-          if ((controller.requestedNodeSize(id) ?? controller.nodeSize(id))
-                      .width >
-                  0 &&
-              (controller.requestedNodeSize(id) ?? controller.nodeSize(id))
-                      .height >
-                  0)
-            id: controller.requestedNodeSize(id) ?? controller.nodeSize(id),
+          if (controller.nodeById(id) case final node?
+              when !(node.requestedSize ?? node.size).isEmpty)
+            id: node.requestedSize ?? node.size,
       },
     );
   }
@@ -281,15 +226,15 @@ class DiagramEditor<E> extends ChangeNotifier {
   }) {
     final ids = {
       for (final item in fragment.items)
-        controller.idProvider(item): newId(controller.idProvider(item)),
+        controller.idOf(item): newId(controller.idOf(item)),
     };
     final items = [
       for (final item in fragment.items)
-        clone(item, ids[controller.idProvider(item)]!),
+        clone(item, ids[controller.idOf(item)]!),
     ];
     for (var i = 0; i < items.length; i++) {
-      if (controller.idProvider(items[i]) !=
-          ids[controller.idProvider(fragment.items[i])]) {
+      if (controller.idOf(items[i]) !=
+          ids[controller.idOf(fragment.items[i])]) {
         throw ArgumentError('Clone did not assign requested ID');
       }
     }
@@ -330,7 +275,6 @@ class DiagramEditor<E> extends ChangeNotifier {
         graph,
         relayout: false,
       );
-      controller.select(null);
       for (final e in ids.entries) {
         controller.moveNode(
           e.value,
@@ -339,8 +283,8 @@ class DiagramEditor<E> extends ChangeNotifier {
         if (fragment.sizes[e.key] != null) {
           controller.resizeNode(e.value, fragment.sizes[e.key]);
         }
-        controller.select(e.value, additive: true);
       }
+      controller.select(ids.values);
     });
     return ids.values.toSet();
   }

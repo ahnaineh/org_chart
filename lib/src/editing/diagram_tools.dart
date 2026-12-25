@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
-import 'diagram_commands.dart';
+import '../controller/diagram_controller.dart';
+import '../controller/graph_controller.dart';
 import '../model/graph.dart';
 import 'connection_policy.dart';
 
@@ -39,26 +40,37 @@ class DiagramPointerEvent {
   });
 }
 
+/// What tools can see and change.
 class DiagramToolContext {
-  final DiagramCommands commands;
+  final GraphController<Object?> controller;
+
+  /// Called with a node that was dropped after a drag.
   final void Function(String)? onDrop;
   final String? Function(Offset)? hitTestNode;
-  final Rect Function(String)? nodeBounds;
-  final Iterable<String> Function()? nodeIds;
   final (String, String)? Function(Offset)? hitTestPort;
   final Offset? Function(String, String)? portPosition;
   final void Function(ConnectionProblem)? onConnectionRejected;
   const DiagramToolContext({
-    required this.commands,
+    required this.controller,
     this.onDrop,
     this.hitTestNode,
-    this.nodeBounds,
-    this.nodeIds,
     this.hitTestPort,
     this.portPosition,
     this.onConnectionRejected,
   });
-  DiagramEditTarget get target => commands.target;
+
+  /// The controller when it allows connections to be edited.
+  DiagramController<Object?>? get connections => switch (controller) {
+    final DiagramController<Object?> value => value,
+    _ => null,
+  };
+  Offset nodePosition(String id) => controller.nodeById(id)!.position;
+  Rect nodeBounds(String id) => controller.nodeById(id)!.renderBounds;
+
+  /// Where a connection attached to this port, or to the node itself, begins.
+  Offset attachment(String nodeId, String? portId) =>
+      (portId == null ? null : portPosition?.call(nodeId, portId)) ??
+      nodeBounds(nodeId).center;
 
   /// Use the same port hit region for preview and release.
   Offset connectionPreviewPosition(Offset pointer) {
@@ -67,17 +79,11 @@ class DiagramToolContext {
         ? pointer
         : portPosition?.call(port.$1, port.$2) ?? pointer;
   }
-
-  /// A tool manager already owns the rollback boundary. Avoid copying the
-  /// entire document on every pointer update inside that gesture.
-  void apply(DiagramCommand command) {
-    if (!target.isInteracting) throw StateError('No tool transaction');
-    command.apply(target);
-  }
 }
 
-/// Ordered tool policies replace interaction behavior without subclassing a
-/// widget. The manager owns transaction boundaries, rollback and dispatch.
+/// One way of interacting with a diagram. The first tool of a diagram's list
+/// that accepts a gesture receives all of it. Changes it makes to the
+/// controller become one undo step, and are reverted when it is cancelled.
 abstract class DiagramTool {
   const DiagramTool();
   bool canStart(DiagramToolContext context, DiagramPointerEvent event);
@@ -97,9 +103,10 @@ class SelectNodeTool extends DiagramTool {
   bool canStart(DiagramToolContext context, DiagramPointerEvent event) =>
       event.phase == DiagramPointerPhase.tap;
   @override
-  void start(DiagramToolContext context, DiagramPointerEvent event) => context
-      .commands
-      .execute(SelectNodeCommand(event.nodeId, additive: event.shiftPressed));
+  void start(DiagramToolContext context, DiagramPointerEvent event) =>
+      event.shiftPressed
+      ? context.controller.toggleSelected(event.nodeId)
+      : context.controller.select([event.nodeId]);
 }
 
 class MoveNodeTool extends DiagramTool {
@@ -114,21 +121,19 @@ class MoveNodeTool extends DiagramTool {
     if (!gridSize.isFinite || gridSize < 0) {
       throw ArgumentError.value(gridSize, 'gridSize');
     }
-    final ids = context.target.selection.contains(event.nodeId)
-        ? context.target.selection
-        : {event.nodeId};
-    final delta = event.delta;
-    for (final id in ids) {
-      context.apply(
-        MoveNodeCommand(id, context.target.nodePosition(id) + delta),
-      );
+    final selection = context.controller.selection;
+    for (final id
+        in selection.contains(event.nodeId)
+            ? selection.toList()
+            : [event.nodeId]) {
+      context.controller.moveNode(id, context.nodePosition(id) + event.delta);
     }
   }
 
   @override
   void end(DiagramToolContext context, DiagramPointerEvent event) {
     if (gridSize > 0) {
-      final p = context.target.nodePosition(event.nodeId);
+      final p = context.nodePosition(event.nodeId);
       final delta = Offset(
         (p.dx / gridSize).round() * gridSize - p.dx,
         (p.dy / gridSize).round() * gridSize - p.dy,
@@ -161,16 +166,13 @@ class ResizeNodeTool extends DiagramTool {
         minimumSize.height <= 0) {
       throw ArgumentError.value(minimumSize, 'minimumSize');
     }
-    final size =
-        context.target.requestedNodeSize(event.nodeId) ??
-        context.target.nodeSize(event.nodeId);
-    context.apply(
-      ResizeNodeCommand(
-        event.nodeId,
-        Size(
-          math.max(minimumSize.width, size.width + event.delta.dx),
-          math.max(minimumSize.height, size.height + event.delta.dy),
-        ),
+    final node = context.controller.nodeById(event.nodeId)!;
+    final size = node.requestedSize ?? node.size;
+    context.controller.resizeNode(
+      node.id,
+      Size(
+        math.max(minimumSize.width, size.width + event.delta.dx),
+        math.max(minimumSize.height, size.height + event.delta.dy),
       ),
     );
   }
@@ -188,7 +190,7 @@ class ConnectNodesTool extends DiagramTool {
       (!requireAlt ||
           event.altPressed ||
           event.target == DiagramPointerTarget.port) &&
-      context.target is DiagramConnectionTarget &&
+      context.connections != null &&
       context.hitTestNode != null;
   @override
   void end(DiagramToolContext context, DiagramPointerEvent event) {
@@ -197,10 +199,9 @@ class ConnectNodesTool extends DiagramTool {
     if (targetId == null || (!allowSelfLoops && targetId == event.nodeId)) {
       return;
     }
-    final target = context.target as DiagramConnectionTarget;
+    final controller = context.connections!;
     var index = 0;
-    final ids = target.connectionIds;
-    while (ids.contains('connection:$index')) {
+    while (controller.graph.edgeById('connection:$index') != null) {
       index++;
     }
     final edge = DiagramEdge(
@@ -210,12 +211,12 @@ class ConnectNodesTool extends DiagramTool {
       sourcePort: event.portId,
       targetPort: port?.$2,
     );
-    final problem = target.connectionProblem(edge);
+    final problem = controller.connectionProblem(edge);
     if (problem != null) {
       context.onConnectionRejected?.call(problem);
       return;
     }
-    context.apply(ConnectNodesCommand(edge));
+    controller.connect(edge);
   }
 
   @override
@@ -224,11 +225,7 @@ class ConnectNodesTool extends DiagramTool {
     DiagramPointerEvent event,
   ) => [
     [
-      (event.portId == null
-              ? null
-              : context.portPosition?.call(event.nodeId, event.portId!)) ??
-          context.nodeBounds?.call(event.nodeId).center ??
-          context.target.nodePosition(event.nodeId),
+      context.attachment(event.nodeId, event.portId),
       context.connectionPreviewPosition(event.position),
     ],
   ];
@@ -242,37 +239,34 @@ class ReconnectEdgeTool extends DiagramTool {
       event.edgeId != null &&
       (event.target == DiagramPointerTarget.edgeSourceHandle ||
           event.target == DiagramPointerTarget.edgeTargetHandle) &&
-      context.target is DiagramConnectionTarget;
+      context.connections != null;
   @override
   void end(DiagramToolContext context, DiagramPointerEvent event) {
     final port = context.hitTestPort?.call(event.position);
     final node = port?.$1 ?? context.hitTestNode?.call(event.position);
     if (node == null) return;
-    final edge = (context.target as DiagramConnectionTarget).edgeById(
-      event.edgeId!,
-    );
+    final edge = context.connections!.graph.edgeById(event.edgeId!)!;
     final source = event.target == DiagramPointerTarget.edgeSourceHandle;
-    final candidate = DiagramEdge(
-      id: edge.id,
-      source: source ? node : edge.source,
-      target: source ? edge.target : node,
+    final candidate = edge.between(
+      source ? node : edge.source,
+      source ? edge.target : node,
       sourcePort: source ? port?.$2 : edge.sourcePort,
       targetPort: source ? edge.targetPort : port?.$2,
     );
-    final problem = (context.target as DiagramConnectionTarget)
-        .connectionProblem(candidate, replacingId: edge.id);
+    final problem = context.connections!.connectionProblem(
+      candidate,
+      replacing: edge.id,
+    );
     if (problem != null) {
       context.onConnectionRejected?.call(problem);
       return;
     }
-    context.apply(
-      ReconnectEdgeCommand(
-        edge.id,
-        source: candidate.source,
-        target: candidate.target,
-        sourcePort: candidate.sourcePort,
-        targetPort: candidate.targetPort,
-      ),
+    context.connections!.reconnect(
+      edge.id,
+      source: candidate.source,
+      target: candidate.target,
+      sourcePort: candidate.sourcePort,
+      targetPort: candidate.targetPort,
     );
   }
 
@@ -281,9 +275,7 @@ class ReconnectEdgeTool extends DiagramTool {
     DiagramToolContext context,
     DiagramPointerEvent event,
   ) {
-    final edge = (context.target as DiagramConnectionTarget).edgeById(
-      event.edgeId!,
-    );
+    final edge = context.connections!.graph.edgeById(event.edgeId!)!;
     final fixed = event.target == DiagramPointerTarget.edgeSourceHandle
         ? edge.target
         : edge.source;
@@ -292,11 +284,7 @@ class ReconnectEdgeTool extends DiagramTool {
         : edge.sourcePort;
     return [
       [
-        (fixedPort == null
-                ? null
-                : context.portPosition?.call(fixed, fixedPort)) ??
-            context.nodeBounds?.call(fixed).center ??
-            context.target.nodePosition(fixed),
+        context.attachment(fixed, fixedPort),
         context.connectionPreviewPosition(event.position),
       ],
     ];
@@ -316,12 +304,10 @@ class EdgeWaypointTool extends DiagramTool {
       event.target == DiagramPointerTarget.waypoint &&
       event.edgeId != null &&
       event.waypointIndex != null &&
-      context.target is DiagramConnectionTarget;
+      context.connections != null;
   @override
   void update(DiagramToolContext context, DiagramPointerEvent event) {
-    final edge = (context.target as DiagramConnectionTarget).edgeById(
-      event.edgeId!,
-    );
+    final edge = context.connections!.graph.edgeById(event.edgeId!)!;
     final points = [...edge.waypoints], index = event.waypointIndex!;
     if (index < 0 || index > points.length) {
       throw ArgumentError('Invalid waypoint index');
@@ -331,7 +317,7 @@ class EdgeWaypointTool extends DiagramTool {
     } else {
       points[index] = event.position;
     }
-    context.apply(SetEdgeWaypointsCommand(edge.id, points));
+    context.connections!.setEdgeWaypoints(edge.id, points);
   }
 }
 
@@ -378,7 +364,7 @@ class DiagramToolManager {
           tool.start(context, event);
           return;
         }
-        context.target.beginInteraction();
+        context.controller.beginInteraction();
         _active = tool;
         _nodeId = event.nodeId;
         _target = event.target;
@@ -387,7 +373,7 @@ class DiagramToolManager {
         _active!.update(context, event);
       } else if (event.phase == DiagramPointerPhase.end) {
         _active!.end(context, event);
-        context.target.endInteraction();
+        context.controller.endInteraction();
         _clear();
       }
     } catch (_) {
@@ -411,7 +397,7 @@ class DiagramToolManager {
       tool.cancel(context);
     } finally {
       try {
-        context.target.cancelInteraction();
+        context.controller.cancelInteraction();
       } finally {
         _clear();
         if (!_disposed) onChanged?.call();

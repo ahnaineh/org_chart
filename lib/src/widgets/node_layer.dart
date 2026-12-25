@@ -1,13 +1,13 @@
-import '../geometry/scene_coordinates.dart';
+import '../scene/scene_coordinates.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
-import '../controller/base_controller.dart';
-import '../controller/collision_avoidance.dart';
+import '../controller/graph_controller.dart';
+import '../controller/size_change_policy.dart';
 import '../model/node.dart';
 
 class GraphLayout<E> extends MultiChildRenderObjectWidget {
-  final BaseGraphController<E> controller;
+  final GraphController<E> controller;
   final AnimationController animationController;
   final Curve curve;
   final TextDirection textDirection;
@@ -45,9 +45,6 @@ class GraphLayout<E> extends MultiChildRenderObjectWidget {
       ..curve = curve
       ..textDirection = textDirection
       ..paintBounds = paintBounds;
-    if (controller.isLayoutRequested) {
-      renderObject.markNeedsLayout();
-    }
   }
 }
 
@@ -99,7 +96,7 @@ class RenderGraphLayout<E> extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, GraphLayoutParentData<E>>,
         RenderBoxContainerDefaultsMixin<RenderBox, GraphLayoutParentData<E>> {
-  BaseGraphController<E> _controller;
+  GraphController<E> _controller;
   AnimationController _animationController;
   Curve _curve;
   TextDirection _textDirection;
@@ -115,7 +112,7 @@ class RenderGraphLayout<E> extends RenderBox
   bool _hasLaidOut = false;
 
   RenderGraphLayout({
-    required BaseGraphController<E> controller,
+    required GraphController<E> controller,
     required AnimationController animationController,
     required Curve curve,
     required TextDirection textDirection,
@@ -132,8 +129,8 @@ class RenderGraphLayout<E> extends RenderBox
     markNeedsLayout();
   }
 
-  BaseGraphController<E> get controller => _controller;
-  set controller(BaseGraphController<E> value) {
+  GraphController<E> get controller => _controller;
+  set controller(GraphController<E> value) {
     if (_controller == value) return;
     _controller = value;
     _animationPending = false;
@@ -189,6 +186,7 @@ class RenderGraphLayout<E> extends RenderBox
   @override
   void performLayout() {
     final BoxConstraints childConstraints = constraints.loosen();
+    final policy = controller.sizeChange;
     bool sizeChangeCollisionRequested = false;
     bool significantSizeChange = false;
 
@@ -201,10 +199,9 @@ class RenderGraphLayout<E> extends RenderBox
       if (node != null) {
         final Size previousSize = node.size;
         node.size = child.size;
-        if (_isSizeChangeSignificant(previousSize, child.size)) {
+        if (policy.isSignificant(previousSize, child.size)) {
           significantSizeChange = true;
-          if (controller.sizeChangeAction ==
-              SizeChangeAction.collisionAvoidance) {
+          if (policy.action == SizeChangeAction.avoidCollisions) {
             sizeChangeCollisionRequested = true;
             _sizeChangedIds.add(node.id);
           }
@@ -218,8 +215,7 @@ class RenderGraphLayout<E> extends RenderBox
     final bool hasPendingLayout =
         explicitLayoutRequested ||
         _deferredExplicitLayout ||
-        (significantSizeChange &&
-            controller.sizeChangeAction == SizeChangeAction.relayout);
+        (significantSizeChange && policy.action == SizeChangeAction.relayout);
     final bool hasPendingCollision =
         sizeChangeCollisionRequested || _deferredCollision;
 
@@ -235,9 +231,7 @@ class RenderGraphLayout<E> extends RenderBox
         }
         _deferredExplicitLayout = false;
         controller.performLayout(
-          preservePinned:
-              !explicitLayoutRequested &&
-              controller.preserveManualPositionsOnSizeChange,
+          keepPinned: !explicitLayoutRequested && policy.keepManualPositions,
         );
         layoutPerformed = true;
       }
@@ -246,22 +240,15 @@ class RenderGraphLayout<E> extends RenderBox
     if (hasPendingCollision) {
       if (isDragging) {
         _deferredCollision = true;
-      } else if (controller.sizeChangeAction ==
-          SizeChangeAction.collisionAvoidance) {
-        _deferredCollision = false;
-        final Set<String> pinnedIds =
-            controller.preserveManualPositionsOnSizeChange
-            ? controller.manualPositionIds
-            : <String>{};
-        collisionPerformed = CollisionAvoidance.resolveGlobal(
-          nodes: controller.visibleNodes,
-          pinnedIds: pinnedIds,
-          affectedIds: _sizeChangedIds,
-          settings: controller.collisionSettings,
-        );
-        _sizeChangedIds.clear();
       } else {
         _deferredCollision = false;
+        collisionPerformed = separateNodes(
+          controller.visibleNodes,
+          pinned: policy.keepManualPositions ? controller.pinnedIds : const {},
+          affected: _sizeChangedIds,
+          settings: policy.collisions,
+        );
+        _sizeChangedIds.clear();
       }
     }
 
@@ -273,7 +260,7 @@ class RenderGraphLayout<E> extends RenderBox
       final bool shouldCenter = controller.consumeCenterAfterLayout();
       if (shouldCenter) {
         SchedulerBinding.instance.addPostFrameCallback((_) {
-          controller.centerGraph();
+          controller.fitView();
         });
       }
     }
@@ -307,16 +294,6 @@ class RenderGraphLayout<E> extends RenderBox
     return false;
   }
 
-  bool _isSizeChangeSignificant(Size previous, Size current) {
-    if (previous == current) return false;
-    final double threshold = controller.sizeChangeThreshold < 0
-        ? 0
-        : controller.sizeChangeThreshold;
-    final double widthDelta = (previous.width - current.width).abs();
-    final double heightDelta = (previous.height - current.height).abs();
-    return widthDelta > threshold || heightDelta > threshold;
-  }
-
   Rect _calculateContentBounds() {
     var bounds = _paintBounds?.expandToInclude(Rect.zero) ?? Rect.zero;
     for (final node in controller.visibleNodes) {
@@ -326,12 +303,7 @@ class RenderGraphLayout<E> extends RenderBox
     for (final group in controller.lastLayout?.groupBounds.values ?? <Rect>[]) {
       bounds = bounds.expandToInclude(group);
     }
-    return Rect.fromLTRB(
-      bounds.left,
-      bounds.top,
-      bounds.right + controller.layoutPadding,
-      bounds.bottom + controller.layoutPadding,
-    );
+    return bounds;
   }
 
   Offset _paintOffset(Node<E> node) => SceneCoordinates(
@@ -466,5 +438,3 @@ class RenderGraphLayout<E> extends RenderBox
     return false;
   }
 }
-
-double mathMax(double a, double b) => a > b ? a : b;

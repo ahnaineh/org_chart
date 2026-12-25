@@ -1,6 +1,6 @@
-import '../worker/message_execution.dart';
-import '../worker/message_executor_native.dart'
-    if (dart.library.js_interop) '../worker/message_executor_web.dart';
+import '../worker/background_job.dart';
+import '../worker/background_native.dart'
+    if (dart.library.js_interop) '../worker/background_web.dart';
 
 /// One resumable geometry operation. The owner resolves domain attachments;
 /// built-in numeric operations can execute remotely without application data.
@@ -26,15 +26,11 @@ class RoutingStep<T> {
 
 /// Owns each active worker operation in one relationship/label solve.
 class RoutingSession {
-  final String workerUrl;
-  MessageExecution? _active;
+  BackgroundJob<Map>? _active;
   bool _cancelled = false;
   bool get isCancelled => _cancelled;
   int remoteOperations = 0, synchronousOperations = 0;
   final Stopwatch _slice = Stopwatch();
-  RoutingSession({
-    this.workerUrl = 'assets/packages/dgramz/assets/diagram_worker.js',
-  });
   void cancel() {
     _cancelled = true;
     _active?.cancel();
@@ -69,7 +65,7 @@ class RoutingSession {
       step.run();
       return;
     }
-    final job = startMessage(message, workerUrl: workerUrl);
+    final job = startMessage(message);
     _active = job;
     remoteOperations++;
     try {

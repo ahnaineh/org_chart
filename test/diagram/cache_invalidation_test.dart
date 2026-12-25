@@ -1,8 +1,7 @@
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/edges/edge_stroke_plan.dart';
-import 'package:dgramz/src/geometry/route_geometry.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../internals.dart';
+import '../scene_testing.dart';
 
 class _Item {
   final String id;
@@ -81,18 +80,22 @@ void main() {
       const DiagramRelationship(id: 'e1', source: 'a', target: 'b'),
     ];
     const layout = RelationshipLayout();
-    final out1 = layout.build<String>(
-      relationships: rels,
-      nodes: nodes,
-      orientation: GraphOrientation.topToBottom,
+    final out1 = layout.build(
+      RelationshipScene<String>(
+        relationships: rels,
+        nodes: nodes,
+        orientation: GraphOrientation.topToBottom,
+      ),
     );
     expect(out1.length, 1);
 
     rels.add(const DiagramRelationship(id: 'e2', source: 'a', target: 'c'));
-    final out2 = layout.build<String>(
-      relationships: rels,
-      nodes: nodes,
-      orientation: GraphOrientation.topToBottom,
+    final out2 = layout.build(
+      RelationshipScene<String>(
+        relationships: rels,
+        nodes: nodes,
+        orientation: GraphOrientation.topToBottom,
+      ),
     );
     expect(out2.length, 2);
   });
@@ -112,7 +115,7 @@ void main() {
     ]);
     final controller = DiagramController<_Item>(
       items: [_Item('a'), _Item('b'), _Item('c')],
-      idProvider: (i) => i.id,
+      idOf: (i) => i.id,
       edges: const [DiagramEdge(id: 'e1', source: 'a', target: 'b')],
       layout: layout,
     );
@@ -126,11 +129,11 @@ void main() {
             height: 600,
             child: Diagram<_Item>(
               controller: controller,
-              duration: Duration.zero,
-              backgroundRoutingThreshold: 1000,
-              nodeSizeProvider: (_) => const Size(80, 40),
-              builder: (d) =>
-                  SizedBox(width: 80, height: 40, child: Text(d.item.id)),
+              nodeBuilder: (context, d) =>
+                  SizedBox(width: 80, height: 40, child: Text(d.data.id)),
+              animation: DiagramAnimation(duration: Duration.zero),
+              routing: RoutingOptions(backgroundThreshold: 1000),
+              nodeSizeOf: (_) => const Size(80, 40),
             ),
           ),
         ),
@@ -138,31 +141,97 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final state = tester.state(find.byType(Diagram<_Item>)) as dynamic;
-    final e1 =
-        state.resolveEdgeGeometry(const Size(800, 600))
-            as List<EdgeInfo<_Item>>;
-    expect(e1.single.points.length, greaterThan(2));
+    final e1 = paintedRoutes(tester);
+    expect(e1['e1']!.length, greaterThan(2));
 
     layout.phase = 1;
     controller.requestLayout();
     await tester.pumpAndSettle();
 
-    final e2 =
-        state.resolveEdgeGeometry(const Size(800, 600))
-            as List<EdgeInfo<_Item>>;
+    final e2 = paintedRoutes(tester);
     expect(
-      e2.single.points.length,
+      e2['e1']!.length,
       2,
       reason:
-          'New layout resurrected Layout 1 detour around empty space: ${e2.single.points}',
+          'New layout resurrected Layout 1 detour around empty space: ${e2['e1']}',
     );
+  });
+
+  testWidgets('undo drops detours around nodes that moved away', (
+    tester,
+  ) async {
+    final controller = DiagramController<_Item>(
+      items: [_Item('a'), _Item('b'), _Item('c')],
+      idOf: (i) => i.id,
+      edges: const [DiagramEdge(id: 'e1', source: 'a', target: 'b')],
+      layout: _FlaggedLayout([
+        {
+          'a': const Offset(0, 0),
+          'b': const Offset(0, 200),
+          'c': const Offset(400, 100),
+        },
+      ]),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Diagram<_Item>(
+          controller: controller,
+          nodeBuilder: (context, d) => const SizedBox(width: 80, height: 40),
+          animation: const DiagramAnimation.none(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(paintedRoutes(tester)['e1'], hasLength(2));
+    controller.transaction(
+      () => controller.moveNode('c', const Offset(0, 100)),
+    );
+    await tester.pumpAndSettle();
+    expect(paintedRoutes(tester)['e1']!.length, greaterThan(2));
+    controller.undo();
+    await tester.pumpAndSettle();
+    expect(paintedRoutes(tester)['e1'], hasLength(2));
+  });
+
+  testWidgets('a new layout drops detours of tree branches', (tester) async {
+    const parent = Offset(100, 0), left = Offset(0, 200);
+    const right = Offset(200, 200);
+    final layout = _FlaggedLayout([
+      {'p': parent, 'c1': left, 'c2': right, 'x': const Offset(100, 90)},
+      {'p': parent, 'c1': left, 'c2': right, 'x': const Offset(600, 90)},
+    ]);
+    final controller = DiagramController<_Item>.tree(
+      items: [_Item('p'), _Item('c1', 'p'), _Item('c2', 'p'), _Item('x')],
+      idOf: (i) => i.id,
+      parentIdOf: (i) => i.parentId,
+      layout: layout,
+    );
+    addTearDown(controller.dispose);
+    Widget build(Key key) => MaterialApp(
+      home: Diagram<_Item>(
+        key: key,
+        controller: controller,
+        nodeBuilder: (context, d) => const SizedBox(width: 80, height: 40),
+        animation: const DiagramAnimation.none(),
+      ),
+    );
+    await tester.pumpWidget(build(const ValueKey(1)));
+    await tester.pumpAndSettle();
+    layout.phase = 1;
+    controller.requestLayout();
+    await tester.pumpAndSettle();
+    final updated = paintedRoutes(tester);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(build(const ValueKey(2)));
+    await tester.pumpAndSettle();
+    expect(updated, paintedRoutes(tester));
   });
 
   testWidgets('another controller does not inherit routes', (tester) async {
     final c1 = DiagramController<_Item>(
       items: [_Item('a'), _Item('b'), _Item('c')],
-      idProvider: (i) => i.id,
+      idOf: (i) => i.id,
       edges: const [DiagramEdge(id: 'e1', source: 'a', target: 'b')],
       layout: _FlaggedLayout([
         {
@@ -174,7 +243,7 @@ void main() {
     );
     final c2 = DiagramController<_Item>(
       items: [_Item('a'), _Item('b')],
-      idProvider: (i) => i.id,
+      idOf: (i) => i.id,
       edges: const [DiagramEdge(id: 'e1', source: 'a', target: 'b')],
       layout: _FlaggedLayout([
         {'a': const Offset(0, 0), 'b': const Offset(0, 200)},
@@ -190,11 +259,11 @@ void main() {
           height: 600,
           child: Diagram<_Item>(
             controller: ctrl,
-            duration: Duration.zero,
-            backgroundRoutingThreshold: 1000,
-            nodeSizeProvider: (_) => const Size(80, 40),
-            builder: (d) =>
-                SizedBox(width: 80, height: 40, child: Text(d.item.id)),
+            nodeBuilder: (context, d) =>
+                SizedBox(width: 80, height: 40, child: Text(d.data.id)),
+            animation: DiagramAnimation(duration: Duration.zero),
+            routing: RoutingOptions(backgroundThreshold: 1000),
+            nodeSizeOf: (_) => const Size(80, 40),
           ),
         ),
       ),
@@ -202,22 +271,17 @@ void main() {
 
     await tester.pumpWidget(build(c1));
     await tester.pumpAndSettle();
-    final state = tester.state(find.byType(Diagram<_Item>)) as dynamic;
-    final e1 =
-        state.resolveEdgeGeometry(const Size(800, 600))
-            as List<EdgeInfo<_Item>>;
-    expect(e1.single.points.length, greaterThan(2));
+    final e1 = paintedRoutes(tester);
+    expect(e1['e1']!.length, greaterThan(2));
 
     await tester.pumpWidget(build(c2));
     await tester.pumpAndSettle();
-    final e2 =
-        state.resolveEdgeGeometry(const Size(800, 600))
-            as List<EdgeInfo<_Item>>;
+    final e2 = paintedRoutes(tester);
     expect(
-      e2.single.points.length,
+      e2['e1']!.length,
       2,
       reason:
-          'Controller 2 (without C) inherited Controller 1 detour: ${e2.single.points}',
+          'Controller 2 (without C) inherited Controller 1 detour: ${e2['e1']}',
     );
   });
 
@@ -282,19 +346,16 @@ void main() {
     expect(r3.branches['b1'], equals(fresh.branches['b1']));
   });
 
-  testWidgets('shared strokes follow an edited line paint', (tester) async {
+  testWidgets('shared strokes follow an edited edge style', (tester) async {
     final items = [_Item('r'), _Item('c1', 'r'), _Item('c2', 'r')];
-    final ctrl = DiagramController<_Item>.fromParents(
+    final ctrl = DiagramController<_Item>.tree(
       items: items,
-      idProvider: (i) => i.id,
-      parentIdProvider: (i) => i.parentId,
+      idOf: (i) => i.id,
+      parentIdOf: (i) => i.parentId,
     );
     addTearDown(ctrl.dispose);
 
-    final paint = Paint()
-      ..color = Colors.black
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
+    Color color = Colors.black;
 
     Widget build() => MaterialApp(
       home: Scaffold(
@@ -303,13 +364,12 @@ void main() {
           height: 400,
           child: Diagram<_Item>(
             controller: ctrl,
-            relationships: TreeRelationships<_Item>(),
-            linePaint: paint,
-            duration: Duration.zero,
-            backgroundRoutingThreshold: 1000,
-            nodeSizeProvider: (_) => const Size(80, 40),
-            builder: (d) =>
-                SizedBox(width: 80, height: 40, child: Text(d.item.id)),
+            nodeBuilder: (context, d) =>
+                SizedBox(width: 80, height: 40, child: Text(d.data.id)),
+            animation: DiagramAnimation(duration: Duration.zero),
+            routing: RoutingOptions(backgroundThreshold: 1000),
+            nodeSizeOf: (_) => const Size(80, 40),
+            edgeStyle: EdgeStyle(color: color),
           ),
         ),
       ),
@@ -317,7 +377,7 @@ void main() {
     await tester.pumpWidget(build());
     await tester.pumpAndSettle();
 
-    paint.color = Colors.red;
+    color = Colors.red;
     await tester.pumpWidget(build());
     await tester.pumpAndSettle();
 
@@ -330,14 +390,13 @@ void main() {
                       p != null &&
                       p.runtimeType.toString().contains('EdgeScenePainter'),
                 )
-            as dynamic;
-    final plan =
-        edgePainter.scene(const Size(600, 400)) as EdgeStrokePlan<_Item>;
+            as EdgeScenePainter<_Item>;
+    final plan = edgePainter.plan();
     expect(plan.sharedStrokes, isNotEmpty);
     expect(
-      plan.sharedStrokes.first.$2.color.toARGB32(),
-      Colors.red.toARGB32(),
-      reason: 'Shared tree stem stayed black after linePaint.color = red',
+      plan.sharedStrokes.first.$2.color,
+      Colors.red,
+      reason: 'Shared stems follow a new edge style',
     );
   });
 
@@ -361,7 +420,7 @@ void main() {
       points: [tap, tap + const Offset(0, 10)],
       branchPoints: [tap, tap + const Offset(0, 10)],
       sharedPaths: sp,
-      baseStyle: const EdgeStyle(),
+      style: const EdgeStyle(),
     );
 
     final s0 = SharedEdgePath(
@@ -400,12 +459,8 @@ void main() {
       mk('${pfx}4', nC, nD, Offset(140, y), [sp]),
     ];
 
-    final paint = Paint()
-      ..color = Colors.black
-      ..style = PaintingStyle.stroke;
     final plan1 = EdgeStrokePlan<String>.build(
       geometry: [a1, a2, ...bus('b', 0, s1a), a3, a4, a5, a6, a7, a8],
-      linePaint: paint,
     );
     final frame2 = [
       a1,
@@ -422,13 +477,9 @@ void main() {
     ];
     final plan2Cached = EdgeStrokePlan<String>.build(
       geometry: frame2,
-      linePaint: paint,
       previous: plan1,
     );
-    final plan2Fresh = EdgeStrokePlan<String>.build(
-      geometry: frame2,
-      linePaint: paint,
-    );
+    final plan2Fresh = EdgeStrokePlan<String>.build(geometry: frame2);
     final idsCached = [
       for (final s in plan2Cached.sharedStrokes)
         plan2Cached.sharedOwners[s.$1]!.$1,
@@ -441,11 +492,7 @@ void main() {
   });
 
   test('background routing replaces provisional routes', () async {
-    const delegate = OrthogonalEdgeRouter(
-      clearance: 12,
-      searchLimit: 12000,
-      optimizationPasses: 2,
-    );
+    const delegate = OrthogonalEdgeRouter(clearance: 12, searchLimit: 12000);
     final inc = IncrementalRouter(delegate);
     final reqs = {
       'e1': const EdgeRouteRequest(

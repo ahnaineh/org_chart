@@ -22,16 +22,35 @@ class DiagramArchive<E> {
        pinned = Set.unmodifiable(pinned),
        collapsed = Set.unmodifiable(collapsed),
        selection = Set.unmodifiable(selection);
+
+  /// Throws when geometry is invalid or refers to unknown nodes.
+  void validate() {
+    final known = {
+      ...document.graph.nodeIds,
+      ...document.graph.groups.map((g) => g.id),
+    };
+    if (![
+          ...positions.keys,
+          ...sizes.keys,
+          ...pinned,
+          ...collapsed,
+          ...selection,
+        ].every(known.contains) ||
+        positions.values.any((p) => !p.isFinite) ||
+        sizes.values.any((s) => !s.isFinite || s.isEmpty)) {
+      throw ArgumentError('Invalid archive geometry or node reference');
+    }
+  }
 }
 
 class DiagramCodec<E> {
-  final String Function(E) idProvider;
+  final String Function(E) idOf;
   final Object? Function(E) encodeItem;
   final E Function(Object?) decodeItem;
   final Object? Function(Object?) encodeEdgeData, decodeEdgeData;
   final int maxNodes, maxEdges;
   DiagramCodec({
-    required this.idProvider,
+    required this.idOf,
     required this.encodeItem,
     required this.decodeItem,
     Object? Function(Object?)? encodeEdgeData,
@@ -104,7 +123,7 @@ class DiagramCodec<E> {
       }
 
       final graph = DiagramGraph(
-        nodes: items.map(idProvider),
+        nodes: items.map(idOf),
         edges: [
           for (final raw in rawEdges)
             DiagramEdge(
@@ -128,7 +147,6 @@ class DiagramCodec<E> {
             ),
         ],
       );
-      final known = {...graph.nodeIds, ...graph.groups.map((g) => g.id)};
       Map<String, Offset> points(String key) => {
         for (final e in (json[key] as Map<String, dynamic>? ?? {}).entries)
           e.key: point(e.value),
@@ -136,35 +154,16 @@ class DiagramCodec<E> {
       final positions = points('positions'), sizes = points('sizes');
       Set<String> ids(String key) =>
           (json[key] as List? ?? []).cast<String>().toSet();
-      final pinned = ids('pinned'),
-          collapsed = ids('collapsed'),
-          selection = ids('selection');
-      if (![
-            ...positions.keys,
-            ...sizes.keys,
-            ...pinned,
-            ...collapsed,
-            ...selection,
-          ].every(known.contains) ||
-          sizes.values.any((p) => p.dx <= 0 || p.dy <= 0)) {
-        throw const FormatException(
-          'Invalid editing geometry or node reference',
-        );
-      }
       return DiagramArchive(
-        document: DiagramDocument(
-          items: items,
-          idProvider: idProvider,
-          graph: graph,
-        ),
+        document: DiagramDocument(items: items, idOf: idOf, graph: graph),
         positions: positions,
         sizes: {
           for (final e in sizes.entries) e.key: Size(e.value.dx, e.value.dy),
         },
-        pinned: pinned,
-        collapsed: collapsed,
-        selection: selection,
-      );
+        pinned: ids('pinned'),
+        collapsed: ids('collapsed'),
+        selection: ids('selection'),
+      )..validate();
     } on FormatException {
       rethrow;
     } on Object catch (error) {

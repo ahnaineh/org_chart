@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Draws 228 generated graphs and compares crossings, overlap, bends, length and
-# area with baseline.json (the September 2026 sources). Run from the repo root.
+# Draws 228 generated diagrams and compares crossings, overlaps, bends, length
+# and area with those of September 2026. Fails when one is drawn worse. Run from
+# the repository root; RENDER=dag_3,cyclic_0 also saves pictures of those.
 set -euo pipefail
 out=$(mktemp -d)
-OUT_JSON=$out/families.json flutter test --no-pub tool/quality/graph_families.dart > /dev/null
-OUT_JSON=$out/crowded.json flutter test --no-pub tool/quality/crowded_scenes.dart > /dev/null
-python3 "$(dirname "$0")/compare.py" "$out"
+OUT=$out/results.json flutter test --no-pub tool/quality/measure.dart > "$out/log" ||
+  { cat "$out/log"; exit 1; }
+echo "Results in $out"
+python3 "$(dirname "$0")/compare.py" "$(dirname "$0")/baseline.json" "$out/results.json"

@@ -15,6 +15,8 @@ class ReflectedLayout extends DiagramLayout {
   bool get delegatesDirection => true;
 
   @override
+  bool get arrangesGroups => base.arrangesGroups;
+  @override
   LayoutResult computeLayout(LayoutRequest request) {
     final result = base.layout(request);
     final vertical = request.orientation.isVertical;

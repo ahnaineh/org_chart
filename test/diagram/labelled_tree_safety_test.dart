@@ -1,60 +1,41 @@
-import 'package:flutter/material.dart';
+import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/widgets/base_graph.dart';
+import '../internals.dart';
+import '../scene_testing.dart';
 
 void main() {
-  testWidgets('labelled tree routing safety', (tester) async {
-    final controller = DiagramController<String>(
+  test('every label of a dense tree finds a free place', () async {
+    final c = DiagramController<String>(
       items: [for (var i = 0; i < 100; i++) 'n$i'],
       spacing: 35,
-      runSpacing: 90,
-      idProvider: (s) => s,
+      levelSpacing: 90,
+      idOf: (s) => s,
       edges: [
         for (var i = 1; i < 100; i++)
           DiagramEdge(id: 'e$i', source: 'n${(i - 1) ~/ 3}', target: 'n$i'),
       ],
     );
-    final key = GlobalKey<BaseGraphState<String, Diagram<String>>>();
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Diagram<String>(
-            key: key,
-            controller: controller,
-            backgroundRoutingThreshold: 0,
-            duration: Duration.zero,
-            edgeTransitionDuration: Duration.zero,
-            nodeSizeProvider: (_) => const Size(80, 50),
-            builder: (node) =>
-                SizedBox(width: 80, height: 50, child: Text(node.item)),
-            edgeLabelBuilder: (e) => Text('Relation ${e.id}'),
-          ),
-        ),
-      ),
-    );
-    Future<void> settle() async {
-      for (var i = 0; i < 5; i++) {
-        var done = false;
-        key.currentState!.pendingEdgeGeometry.then((_) => done = true);
-        final deadline = Stopwatch()..start();
-        while (!done && deadline.elapsed < const Duration(seconds: 30)) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-          await tester.pump(const Duration(milliseconds: 1));
-        }
-        expect(done, isTrue, reason: 'Background solve must complete');
-        await tester.pump(const Duration(milliseconds: 1));
-      }
+    addTearDown(c.dispose);
+    for (final node in c.nodes) {
+      node.size = const Size(80, 50);
     }
-
-    await settle();
-    final geometry = key.currentState!.preparedEdgeGeometry(Size.zero)!;
-    expect(geometry.routeConflicts, 0);
-    expect(geometry.placementConflicts, 0);
-    // This dense fixture permits a small explicit residual foreign-route budget.
-    expect(geometry.remainingConflicts, lessThan(10));
+    c.performLayout();
+    for (final node in c.nodes) {
+      node.renderPosition = node.position;
+    }
+    final geometry = SceneGeometry<String>(
+      c,
+      settings: SceneSettings(labels: EdgeLabels(builder: (_, _) => null)),
+      onChanged: () {},
+    );
+    addTearDown(geometry.dispose);
+    for (final edge in c.graph.edges) {
+      geometry.measureLabel(edge.id, const Size(74, 20));
+    }
+    geometry.resolve();
+    await geometry.pending;
+    final scene = geometry.resolve();
+    expect(scene.labels, hasLength(99));
+    expect(labelConflicts(scene, [for (final n in c.nodes) n.bounds]), isEmpty);
   });
 }

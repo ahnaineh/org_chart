@@ -16,21 +16,22 @@ class AlignmentMoveTool extends MoveNodeTool {
     if (!tolerance.isFinite || tolerance < 0) {
       throw ArgumentError.value(tolerance, 'tolerance');
     }
-    final selected = context.target.selection.contains(event.nodeId)
-        ? context.target.selection
+    final selection = context.controller.selection;
+    final selected = selection.contains(event.nodeId)
+        ? selection
         : {event.nodeId};
-    final bounds = context.nodeBounds;
     _stationary.clear();
     _origin = null;
     _pointer = Offset.zero;
     _guides = [];
-    _anchor = context.target.nodePosition(event.nodeId);
-    if (bounds == null) return;
+    _anchor = context.nodePosition(event.nodeId);
     for (final id in selected) {
-      _origin = _origin?.expandToInclude(bounds(id)) ?? bounds(id);
+      _origin =
+          _origin?.expandToInclude(context.nodeBounds(id)) ??
+          context.nodeBounds(id);
     }
-    for (final id in context.nodeIds?.call() ?? const <String>[]) {
-      if (!selected.contains(id)) _stationary.add(bounds(id));
+    for (final id in context.controller.visibleIds) {
+      if (!selected.contains(id)) _stationary.add(context.nodeBounds(id));
     }
   }
 
@@ -86,10 +87,10 @@ class AlignmentMoveTool extends MoveNodeTool {
       DiagramPointerEvent(
         nodeId: event.nodeId,
         phase: event.phase,
-        delta: destination - context.target.nodePosition(event.nodeId),
+        delta: destination - context.nodePosition(event.nodeId),
       ),
     );
-    final actual = context.target.nodePosition(event.nodeId) - _anchor;
+    final actual = context.nodePosition(event.nodeId) - _anchor;
     final placed = origin.shift(actual);
     _guides = [];
     if (xTarget != null &&
@@ -113,7 +114,7 @@ class AlignmentMoveTool extends MoveNodeTool {
   @override
   void end(DiagramToolContext context, DiagramPointerEvent event) {
     if (gridSize > 0) {
-      final p = context.target.nodePosition(event.nodeId);
+      final p = context.nodePosition(event.nodeId);
       // Grid snapping uses the placed position, not accumulated raw pointer
       // travel; routing this through update would apply alignment twice.
       super.update(

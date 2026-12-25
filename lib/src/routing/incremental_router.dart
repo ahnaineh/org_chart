@@ -4,13 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'edge_router.dart';
 import 'lane_list.dart';
 import '../geometry/route_geometry.dart';
+import '../geometry/scene_index.dart';
 import 'routing_program.dart';
 import '../worker/routing_protocol.dart';
-import '../worker/message_execution.dart';
+import '../worker/background_job.dart';
 
-/// Persistent route state. Stable routes become fixed occupied lanes while the
-/// underlying router optimizes dirty routes. Removed obstacles do not pull an
-/// otherwise valid route around; explicit clear() requests a full optimization.
+/// Keeps routes that are still valid, and routes the others around them.
+///
+/// While nodes move, a route stays until something is in its way. Once they
+/// rest, detours around places that became free are routed again too.
 class IncrementalRouter extends EdgeRouter {
   final EdgeRouter delegate;
   final Map<String, _CachedRoute> _cache = {};
@@ -23,13 +25,9 @@ class IncrementalRouter extends EdgeRouter {
   IncrementalRouter(this.delegate);
   @override
   double get preferredClearance => delegate.preferredClearance;
-  void clear() {
-    _generation++;
-    _cache.clear();
-  }
 
   IncrementalRouteSnapshot snapshot() =>
-      IncrementalRouteSnapshot(Map.of(_cache));
+      IncrementalRouteSnapshot._(Map.of(_cache));
   void restore(IncrementalRouteSnapshot snapshot) {
     _generation++;
     _cache
@@ -104,6 +102,7 @@ class IncrementalRouter extends EdgeRouter {
   }) {
     reused = 0;
     recomputed = 0;
+    _gone.clear();
     final stable = <String, EdgeRoute>{}, dirty = <String, EdgeRouteRequest>{};
     // Requests in one scene commonly share an obstacle list. Compare each
     // previous/current snapshot pair once, not once per stable edge.
@@ -111,7 +110,8 @@ class IncrementalRouter extends EdgeRouter {
     for (final entry in requests.entries) {
       final old = _cache[entry.key], r = entry.value;
       if (old != null &&
-          (provisional || !old.provisional) &&
+          (provisional ||
+              !old.provisional && !_isStaleDetour(old, r.obstacles)) &&
           old.route.avoidedObstacles &&
           listEquals(old.signature, _signature(r)) &&
           pathAvoidsRectangles(
@@ -150,6 +150,31 @@ class IncrementalRouter extends EdgeRouter {
     );
   }
 
+  /// Whether a route goes out of its way near an obstacle that is gone.
+  bool _isStaleDetour(_CachedRoute old, List<Rect> obstacles) {
+    final points = old.route.points;
+    var length = 0.0;
+    for (var i = 1; i < points.length; i++) {
+      length += (points[i] - points[i - 1]).distance;
+    }
+    final direct = points.last - points.first;
+    if (points.length < 5 &&
+        length <= direct.dx.abs() + direct.dy.abs() + 1e-6) {
+      return false;
+    }
+    final gone = _gone.putIfAbsent((old.settledAmong, obstacles), () {
+      final present = obstacles.toSet();
+      return [
+        for (final rect in old.settledAmong.rectangles)
+          if (!present.contains(rect)) rect.inflate(preferredClearance),
+      ];
+    });
+    final reach = SceneIndex.pathBounds(points);
+    return gone.any(reach.overlaps);
+  }
+
+  final _gone = <(_ObstacleSnapshot, List<Rect>), List<Rect>>{};
+
   /// Assigns dirty edges to attachment positions that no reused route occupies.
   ///
   /// A router may exchange ports to remove crossings, so a reused route is not
@@ -168,45 +193,58 @@ class IncrementalRouter extends EdgeRouter {
           (atSource
               ? r.sourcePort == null && r.sourceCount > 1
               : r.targetPort == null && r.targetCount > 1);
-      Rect side(EdgeRouteRequest r) => atSource ? r.source : r.target;
-      final waiting = <Rect, List<String>>{};
-      for (final entry in dirty.entries) {
-        if (shares(entry.value)) {
-          waiting.putIfAbsent(side(entry.value), () => []).add(entry.key);
+      // Edges are only comparable when they divide the same side equally.
+      (Rect, bool, int) side(EdgeRouteRequest r) {
+        final rect = atSource ? r.source : r.target;
+        final (start, end) = delegate.resolveEndpoints(r) ?? (null, null);
+        final port = (atSource ? start : end) ?? rect.center;
+        return (
+          rect,
+          r.orientation.isVertical
+              ? port.dy > rect.center.dy
+              : port.dx > rect.center.dx,
+          atSource ? r.sourceCount : r.targetCount,
+        );
+      }
+
+      final waiting = <(Rect, bool, int), List<String>>{};
+      for (final MapEntry(key: id, value: request) in dirty.entries) {
+        if (shares(request)) {
+          waiting.putIfAbsent(side(request), () => []).add(id);
         }
       }
       if (waiting.isEmpty) continue;
-      final taken = <Rect, Set<int>>{};
-      for (final entry in stable.entries) {
-        final r = requests[entry.key]!, rect = side(r);
-        if (!shares(r) || !waiting.containsKey(rect)) continue;
-        final count = atSource ? r.sourceCount : r.targetCount;
-        final p = atSource ? entry.value.points.first : entry.value.points.last;
+      final taken = <(Rect, bool, int), Set<int>>{};
+      for (final MapEntry(key: id, value: route) in stable.entries) {
+        final r = requests[id]!;
+        if (!shares(r)) continue;
+        final key = side(r);
+        if (!waiting.containsKey(key)) continue;
+        final (rect, _, count) = key;
+        final p = atSource ? route.points.first : route.points.last;
         final fraction = r.orientation.isVertical
             ? (p.dx - rect.left) / rect.width
             : (p.dy - rect.top) / rect.height;
         final slot = fraction * (count + 1) - 1;
         if ((slot - slot.roundToDouble()).abs() < 1e-3) {
-          taken.putIfAbsent(rect, () => {}).add(slot.round());
+          taken.putIfAbsent(key, () => {}).add(slot.round());
         }
       }
-      for (final entry in taken.entries) {
-        final ids = waiting[entry.key]!;
+      for (final MapEntry(key: key, value: used) in taken.entries) {
+        final ids = waiting[key]!;
         int index(String id) =>
             atSource ? dirty[id]!.sourceIndex : dirty[id]!.targetIndex;
-        if (!ids.any((id) => entry.value.contains(index(id)))) continue;
+        if (!ids.any((id) => used.contains(index(id)))) continue;
         ids.sort((a, b) => index(a).compareTo(index(b)));
-        final first = dirty[ids.first]!;
-        final count = atSource ? first.sourceCount : first.targetCount;
         final free = [
-          for (var i = 0; i < count; i++)
-            if (!entry.value.contains(i)) i,
+          for (var i = 0; i < key.$3; i++)
+            if (!used.contains(i)) i,
         ];
         if (free.length < ids.length) continue;
-        for (var i = 0; i < ids.length; i++) {
-          result[ids[i]] = atSource
-              ? result[ids[i]]!.withPortIndices(source: free[i])
-              : result[ids[i]]!.withPortIndices(target: free[i]);
+        for (final (i, id) in ids.indexed) {
+          result[id] = atSource
+              ? result[id]!.withPortIndices(source: free[i])
+              : result[id]!.withPortIndices(target: free[i]);
         }
       }
     }
@@ -232,15 +270,15 @@ class IncrementalRouter extends EdgeRouter {
         common.difference(entry.value),
       );
     }
-    for (final e in requests.entries) {
-      _cache[e.key] = _CachedRoute(
-        _signature(e.value),
-        snapshots[e.value.obstacles]!,
-        result[e.key]!,
-        provisional:
-            provisional &&
-            (routed.containsKey(e.key) ||
-                (_cache[e.key]?.provisional ?? false)),
+    for (final MapEntry(key: id, value: request) in requests.entries) {
+      final old = _cache[id], obstacles = snapshots[request.obstacles]!;
+      final isNew = routed.containsKey(id) || old == null;
+      _cache[id] = _CachedRoute(
+        _signature(request),
+        obstacles,
+        result[id]!,
+        settledAmong: this.provisional && !isNew ? old.settledAmong : obstacles,
+        provisional: provisional && (isNew || old.provisional),
       );
     }
     return result;
@@ -249,25 +287,30 @@ class IncrementalRouter extends EdgeRouter {
 
 class _CachedRoute {
   final List<Object?> signature;
-  final _ObstacleSnapshot obstacles;
+
+  /// The obstacles that [route] is known to avoid, and those it was chosen for.
+  final _ObstacleSnapshot obstacles, settledAmong;
   final EdgeRoute route;
   final bool provisional;
   _CachedRoute(
     this.signature,
     this.obstacles,
     this.route, {
+    required this.settledAmong,
     this.provisional = false,
   });
 }
 
-/// Opaque checkpoint used to commit only an accepted joint optimization pass.
+/// The routes at one moment, to return to when a later attempt is discarded.
 class IncrementalRouteSnapshot {
   final Map<String, _CachedRoute> _routes;
-  IncrementalRouteSnapshot(this._routes);
+  IncrementalRouteSnapshot._(this._routes);
 }
 
 class _ObstacleSnapshot {
   final Set<Rect> common, excluded;
   _ObstacleSnapshot(this.common, this.excluded);
+  Iterable<Rect> get rectangles =>
+      common.where((rect) => !excluded.contains(rect));
   bool contains(Rect rect) => common.contains(rect) && !excluded.contains(rect);
 }

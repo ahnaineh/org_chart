@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 void main() {
   for (final withEditor in [false, true]) {
@@ -11,7 +11,7 @@ void main() {
         (tester) async {
           final controller = DiagramController<String>(
             items: ['a'],
-            idProvider: (s) => s,
+            idOf: (s) => s,
           );
           controller.moveNode('a', const Offset(100, 100));
           controller.consumeLayoutRequest();
@@ -23,23 +23,25 @@ void main() {
               home: Scaffold(
                 body: Diagram<String>(
                   controller: controller,
-                  editor: editor,
-                  duration: Duration.zero,
-                  edgeTransitionDuration: Duration.zero,
-                  nodeSizeProvider: (_) => const Size(100, 60),
-                  builder: (_) => const SizedBox(
+                  nodeBuilder: (context, _) => const SizedBox(
                     key: ValueKey('card'),
                     width: 100,
                     height: 60,
                     child: Text('a'),
                   ),
+                  animation: DiagramAnimation(
+                    duration: Duration.zero,
+                    routeDuration: Duration.zero,
+                  ),
+                  nodeSizeOf: (_) => const Size(100, 60),
+                  editor: editor,
                 ),
               ),
             ),
           );
           await tester.pumpAndSettle();
           final node = find.byKey(const ValueKey('card'));
-          final before = controller.nodePosition('a');
+          final before = controller.nodeById('a')!.position;
           final drag = await tester.startGesture(
             tester.getCenter(node),
             kind: kind,
@@ -49,8 +51,8 @@ void main() {
           await drag.moveBy(const Offset(20, 10));
           await drag.up();
           await tester.pumpAndSettle();
-          expect(controller.nodePosition('a'), isNot(before));
-          final documentPosition = controller.nodePosition('a');
+          expect(controller.nodeById('a')!.position, isNot(before));
+          final documentPosition = controller.nodeById('a')!.position;
           final paintPosition = tester.getTopLeft(node);
           final pan = await tester.startGesture(
             const Offset(650, 450),
@@ -61,7 +63,7 @@ void main() {
           await pan.moveBy(const Offset(-40, -30));
           await pan.up();
           await tester.pumpAndSettle();
-          expect(controller.nodePosition('a'), documentPosition);
+          expect(controller.nodeById('a')!.position, documentPosition);
           expect(tester.getTopLeft(node), isNot(paintPosition));
           expect(tester.takeException(), isNull);
         },

@@ -1,7 +1,7 @@
 import 'family_geometry_fixture.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 typedef Person = ({
   String id,
@@ -12,11 +12,10 @@ typedef Person = ({
 });
 GenogramController<Person> family(List<Person> items) => GenogramController(
   items: items,
-  idProvider: (p) => p.id,
-  fatherProvider: (p) => p.father,
-  motherProvider: (p) => p.mother,
-  spousesProvider: (p) => p.spouses,
-  genderProvider: (p) => p.gender,
+  idOf: (p) => p.id,
+  fatherOf: (p) => p.father,
+  motherOf: (p) => p.mother,
+  spousesOf: (p) => p.spouses,
 );
 void main() {
   const a = (
@@ -39,18 +38,15 @@ void main() {
     }
     final painter = FamilyGeometryFixture(controller: controller);
     expect(
-      painter
-          .buildEdges(const Size(500, 500))
-          .where((e) => e.type == EdgeType.genogramMarriage)
-          .length,
+      painter.buildEdges().where((e) => e.type == EdgeType.marriage).length,
       1,
     );
-    final childEdge = painter
-        .buildEdges(const Size(500, 500))
-        .singleWhere((edge) => edge.type == EdgeType.genogramParentChild);
+    final childEdge = painter.buildEdges().singleWhere(
+      (edge) => edge.type == EdgeType.parentChild,
+    );
     expect(childEdge.sourceJunction!.members.toSet(), {'a', 'b'});
     expect(childEdge.points.first, childEdge.sourceJunction!.position);
-    expect(controller.getLevel(controller.nodes.last), 2);
+    expect(controller.levelOf(controller.nodes.last.id), 2);
     expect(controller.nodes[0].position.dy, controller.nodes[1].position.dy);
     expect(
       controller.nodes[2].position.dy,
@@ -70,10 +66,10 @@ void main() {
   });
   test('query indexes refresh immediately after edits', () {
     final controller = family([a, b, c]);
-    expect(controller.getParents(controller.nodes.last).length, 2);
-    controller.replaceAll([a, c], recalculatePosition: false);
-    expect(controller.getParents(controller.nodes.last).length, 1);
-    expect(controller.getSpouseList(a), isEmpty);
+    expect(controller.parentsOf(controller.nodes.last.id).length, 2);
+    controller.setItems([a, c], relayout: false);
+    expect(controller.parentsOf(controller.nodes.last.id).length, 1);
+    expect(controller.marriedTo('a'), isEmpty);
   });
   test('multiple unions never position a person twice or overlap spouses', () {
     final controller = family([
@@ -106,13 +102,13 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: Genogram<Person>(
+            body: Diagram<Person>(
               controller: controller,
-              duration: Duration.zero,
-              builder: (d) => SizedBox(
+              animation: const DiagramAnimation.none(),
+              nodeBuilder: (_, d) => SizedBox(
                 width: 100,
                 height: 50,
-                child: Text('${d.item.id}:${d.level}'),
+                child: Text('${d.data.id}:${d.level}'),
               ),
             ),
           ),

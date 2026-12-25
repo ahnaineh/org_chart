@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 class CountingRouter extends OrthogonalEdgeRouter {
   int calls = 0;
@@ -18,7 +18,7 @@ void main() {
       final router = CountingRouter();
       final controller = DiagramController<String>(
         items: ['a', 'b'],
-        idProvider: (s) => s,
+        idOf: (s) => s,
         edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
       );
       addTearDown(controller.dispose);
@@ -31,15 +31,16 @@ void main() {
               rebuild = setState;
               return Diagram<String>(
                 controller: controller,
-                router: router,
-                incrementalRouting: false,
-                duration: Duration.zero,
-                edgeTransitionDuration: Duration.zero,
-                nodeSizeProvider: (_) => const Size(80, 50),
-                builder: (node) =>
-                    SizedBox(width: 80, height: 50, child: Text(node.item)),
-                edgeLabelBuilder: (_) =>
+                nodeBuilder: (context, node) =>
+                    SizedBox(width: 80, height: 50, child: Text(node.data)),
+                animation: DiagramAnimation(
+                  duration: Duration.zero,
+                  routeDuration: Duration.zero,
+                ),
+                edgeLabelBuilder: (context, _) =>
                     SizedBox(width: width, height: 20, child: Text(label)),
+                routing: RoutingOptions(router: router),
+                nodeSizeOf: (_) => const Size(80, 50),
               );
             },
           ),

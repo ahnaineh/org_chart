@@ -1,8 +1,7 @@
 import 'dart:math';
 import 'dart:ui';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/routing/lane_list.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../internals.dart';
 
 /// Work limits behind smooth dragging, expressed as behaviour, not timings.
 void main() {
@@ -25,10 +24,7 @@ void main() {
       final contribution = RouteContribution(
         scene.map(ScoredPath.new).toList(),
         separation: 12,
-        bendPenalty: 24,
-        crossingPenalty: 80,
-        overlapPenalty: 8,
-        contactPenalty: 120,
+        costs: const RoutingCosts(),
       );
       final before = RouteQuality.measure(scene).cost();
       final after = RouteQuality.measure([...scene]..[slot] = candidate).cost();

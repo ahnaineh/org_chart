@@ -2,829 +2,462 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import '../edges/edge_models.dart';
-import 'edge_label_geometry.dart';
 import '../geometry/path_collision.dart';
 import '../geometry/scene_index.dart';
+import 'edge_label_geometry.dart';
+import 'edge_labels.dart';
+import 'label_search.dart';
 
-/// Measured placement shared by routing, painting, hit testing and virtualization.
-class EdgeLabelPlacement {
+/// Where a label is shown.
+class PlacedLabel {
+  /// The center of the label.
   final Offset position;
   final double angle;
-  final Rect bounds;
-  const EdgeLabelPlacement(this.position, this.angle, this.bounds);
-}
 
-class EdgeLabelLayout {
-  /// Move a solved label with the displayed route without running placement or
-  /// routing again. Preserve its arc-length anchor and collision-avoidance offset.
-  static EdgeLabelPlacement followPath(
-    EdgeLabelPlacement placement,
-    List<Offset> target,
+  /// The area it covers, rotation included.
+  final Rect bounds;
+  const PlacedLabel(this.position, this.angle, this.bounds);
+
+  /// Where the label belongs while its edge, which it was placed on along
+  /// [path], is [displayed] elsewhere for an animation. It keeps its place along
+  /// the edge and its distance from it.
+  PlacedLabel following(
+    List<Offset> path,
     List<Offset> displayed, {
     bool rotate = false,
   }) {
-    if (target.length < 2 ||
+    if (path.length < 2 ||
         displayed.length < 2 ||
-        listEquals(target, displayed)) {
-      return placement;
+        listEquals(path, displayed)) {
+      return this;
     }
-    var total = 0.0;
-    for (var i = 1; i < target.length; i++) {
-      total += (target[i] - target[i - 1]).distance;
+    final total = _length(path);
+    if (total == 0) return this;
+    final (along, nearest, direction) = _project(path, position);
+    final (point, tangent) = _pointAt(displayed, along / total);
+    final moved = point + position - nearest;
+    final turned = rotate
+        ? angle + tangent.direction - direction.direction
+        : angle;
+    if (turned == angle) {
+      return PlacedLabel(moved, angle, bounds.shift(moved - position));
     }
-    if (total == 0) return placement;
-    var best = double.infinity, traversed = 0.0, anchor = 0.0;
-    var projection = target.first, direction = const Offset(1, 0);
-    for (var i = 1; i < target.length; i++) {
-      final d = target[i] - target[i - 1], length = d.distance;
-      if (length == 0) continue;
-      final delta = placement.position - target[i - 1];
-      final t = ((delta.dx * d.dx + delta.dy * d.dy) / (length * length)).clamp(
-        0.0,
-        1.0,
-      );
-      final p = target[i - 1] + d * t;
-      final distance = (placement.position - p).distanceSquared;
-      if (distance < best) {
-        best = distance;
-        projection = p;
-        direction = d / length;
-        anchor = (traversed + length * t) / total;
-      }
-      traversed += length;
+    return PlacedLabel(
+      moved,
+      turned,
+      // Covers every rotation until the edge arrives.
+      Rect.fromCircle(
+        center: moved,
+        radius: bounds.size.longestSide / math.sqrt2,
+      ),
+    );
+  }
+}
+
+double _length(List<Offset> path) {
+  var length = 0.0;
+  for (var i = 1; i < path.length; i++) {
+    length += (path[i] - path[i - 1]).distance;
+  }
+  return length;
+}
+
+/// How far along [path] its point nearest to [position] is, that point, and the
+/// direction there.
+(double, Offset, Offset) _project(List<Offset> path, Offset position) {
+  var best = double.infinity, traversed = 0.0, along = 0.0;
+  var nearest = path.first, direction = const Offset(1, 0);
+  for (var i = 1; i < path.length; i++) {
+    final d = path[i] - path[i - 1], length = d.distance;
+    if (length == 0) continue;
+    final offset = position - path[i - 1];
+    final t = ((offset.dx * d.dx + offset.dy * d.dy) / (length * length)).clamp(
+      0.0,
+      1.0,
+    );
+    final point = path[i - 1] + d * t;
+    final distance = (position - point).distanceSquared;
+    if (distance < best) {
+      best = distance;
+      nearest = point;
+      direction = d;
+      along = traversed + length * t;
     }
-    var displayLength = 0.0;
-    for (var i = 1; i < displayed.length; i++) {
-      displayLength += (displayed[i] - displayed[i - 1]).distance;
+    traversed += length;
+  }
+  return (along, nearest, direction);
+}
+
+/// The point at [fraction] of the length of [path], and the direction there.
+(Offset, Offset) _pointAt(List<Offset> path, double fraction) {
+  if (path.isEmpty) return (Offset.zero, const Offset(1, 0));
+  var remaining = _length(path) * fraction;
+  var direction = const Offset(1, 0);
+  for (var i = 1; i < path.length; i++) {
+    final d = path[i] - path[i - 1], length = d.distance;
+    if (length == 0) continue;
+    direction = d / length;
+    if (remaining <= length) {
+      return (path[i - 1] + direction * remaining, direction);
     }
-    var remaining = anchor * displayLength;
-    var position = displayed.last, tangent = direction;
-    for (var i = 1; i < displayed.length; i++) {
-      final d = displayed[i] - displayed[i - 1], length = d.distance;
-      if (length == 0) continue;
-      tangent = d / length;
-      if (remaining <= length) {
-        position = displayed[i - 1] + tangent * remaining;
-        break;
-      }
-      remaining -= length;
-    }
-    position += placement.position - projection;
-    final angle = rotate
-        ? placement.angle +
-              math.atan2(tangent.dy, tangent.dx) -
-              math.atan2(direction.dy, direction.dx)
-        : placement.angle;
-    // Translation preserves the placement solver's measured bounds. Rotation
-    // uses their conservative enclosing circle until the final route is reached.
-    final bounds = rotate && angle != placement.angle
-        ? Rect.fromCircle(
-            center: position,
-            radius: placement.bounds.size.longestSide / math.sqrt2,
-          )
-        : placement.bounds.shift(position - placement.position);
-    return EdgeLabelPlacement(position, angle, bounds);
+    remaining -= length;
+  }
+  return (path.last, direction);
+}
+
+/// Places labels along their edges, one after the other, each as close to its
+/// anchor as nodes, other edges and earlier labels allow.
+class LabelPlacer<E> {
+  /// One entry per label.
+  final List<EdgeInfo<E>> edges;
+
+  /// The measured sizes. A label without one is placed as a point.
+  final Map<String, Size> sizes;
+
+  /// The labels to place, or null for all of them.
+  final Set<String>? only;
+
+  /// Labels that stay where they are.
+  final Map<String, PlacedLabel> fixed;
+  final LabelPlacement placement;
+  final List<Rect> nodeBounds;
+
+  /// The part of each edge that is drawn for it alone, by edge ID.
+  final Map<String, List<Offset>>? paths;
+  final List<PhysicalPath> physicalPaths;
+  final EdgeStyler<E> styler;
+
+  LabelPlacer({
+    required this.edges,
+    required this.sizes,
+    this.only,
+    this.fixed = const {},
+    required this.placement,
+    this.nodeBounds = const [],
+    this.paths,
+    this.physicalPaths = const [],
+    EdgeStyler<E>? styler,
+  }) : styler = styler ?? EdgeStyler<E>();
+
+  late final Map<String, PlacedLabel> _result = {...fixed};
+  late final List<Rect> _placed = [
+    for (final label in fixed.values) label.bounds.inflate(placement.padding),
+  ];
+  late final _nodes = SceneIndex<int>({
+    for (final (i, rect) in nodeBounds.indexed) i: rect,
+  });
+  late final _routes = SceneIndex<int>({
+    for (final (i, path) in physicalPaths.indexed)
+      i: SceneIndex.pathBounds(path.points),
+  });
+
+  /// The visible edges, for telling where they run side by side.
+  late final _drawn = {
+    for (final edge in edges)
+      if (styler.of(edge).isVisible) edge.id: _pathOf(edge),
+  };
+  late final _drawnIndex = SceneIndex<String>({
+    for (final MapEntry(key: id, value: path) in _drawn.entries)
+      id: SceneIndex.pathBounds(path),
+  });
+
+  List<Offset> _pathOf(EdgeInfo<E> edge) =>
+      paths?[edge.id] ?? edge.branchPoints ?? edge.points;
+
+  Map<String, PlacedLabel> place() {
+    for (final _ in _steps()) {}
+    return _result;
   }
 
-  static Map<String, EdgeLabelPlacement> place<E>({
-    required List<EdgeInfo<E>> edges,
-    required Map<String, Size> sizes,
-    required EdgeLabelConfig config,
-    required Size graphSize,
-    List<Rect> nodeBounds = const [],
-    Map<String, List<Offset>>? paths,
-    List<({List<Offset> points, Set<String> owners})> physicalPaths = const [],
-    EdgeStyle Function(EdgeInfo<E>)? edgeStyleProvider,
-    Set<String>? labelIds,
-    Map<String, EdgeLabelPlacement> fixedPlacements = const {},
-  }) {
-    late Map<String, EdgeLabelPlacement> result;
-    for (final _ in _placeSteps<E>(
-      edges: edges,
-      sizes: sizes,
-      config: config,
-      graphSize: graphSize,
-      nodeBounds: nodeBounds,
-      paths: paths,
-      physicalPaths: physicalPaths,
-      edgeStyleProvider: edgeStyleProvider,
-      labelIds: labelIds,
-      fixedPlacements: fixedPlacements,
-      complete: (value) => result = value,
-    )) {}
-    return result;
-  }
-
-  static Future<Map<String, EdgeLabelPlacement>> placeAsync<E>({
-    required List<EdgeInfo<E>> edges,
-    required Map<String, Size> sizes,
-    required EdgeLabelConfig config,
-    required Size graphSize,
-    List<Rect> nodeBounds = const [],
-    Map<String, List<Offset>>? paths,
-    List<({List<Offset> points, Set<String> owners})> physicalPaths = const [],
-    EdgeStyle Function(EdgeInfo<E>)? edgeStyleProvider,
-    Set<String>? labelIds,
-    Map<String, EdgeLabelPlacement> fixedPlacements = const {},
+  /// Counterpart of [place] that lets other work go on in between.
+  Future<Map<String, PlacedLabel>> placeAsync({
     void Function()? checkCancelled,
   }) async {
-    checkCancelled?.call();
-    late Map<String, EdgeLabelPlacement> result;
-    final budget = Stopwatch()..start();
-    for (final _ in _placeSteps<E>(
-      edges: edges,
-      sizes: sizes,
-      config: config,
-      graphSize: graphSize,
-      nodeBounds: nodeBounds,
-      paths: paths,
-      physicalPaths: physicalPaths,
-      edgeStyleProvider: edgeStyleProvider,
-      labelIds: labelIds,
-      fixedPlacements: fixedPlacements,
-      complete: (value) => result = value,
-    )) {
+    final elapsed = Stopwatch()..start();
+    for (final _ in _steps()) {
       checkCancelled?.call();
-      if (budget.elapsedMicroseconds >= 4000) {
+      if (elapsed.elapsedMicroseconds >= 4000) {
         await Future<void>.delayed(Duration.zero);
         checkCancelled?.call();
-        budget.reset();
+        elapsed.reset();
       }
     }
-    return result;
+    return _result;
   }
 
-  static Iterable<void> _placeSteps<E>({
-    required List<EdgeInfo<E>> edges,
-    required Map<String, Size> sizes,
-    required EdgeLabelConfig config,
-    required Size graphSize,
-    List<Rect> nodeBounds = const [],
-    Map<String, List<Offset>>? paths,
-    List<({List<Offset> points, Set<String> owners})> physicalPaths = const [],
-    EdgeStyle Function(EdgeInfo<E>)? edgeStyleProvider,
-    Set<String>? labelIds,
-    Map<String, EdgeLabelPlacement> fixedPlacements = const {},
-    required void Function(Map<String, EdgeLabelPlacement>) complete,
-  }) sync* {
-    if (labelIds != null && labelIds.every(fixedPlacements.containsKey)) {
-      complete({...fixedPlacements});
-      return;
-    }
-    final defaultConfig = config;
-    final placedRects = <Rect>[
-      for (final p in fixedPlacements.values)
-        p.bounds.inflate(config.overlapPadding),
-    ];
-    final result = <String, EdgeLabelPlacement>{...fixedPlacements};
-    final nodeIndex = SceneIndex<int>({
-      for (var i = 0; i < nodeBounds.length; i++) i: nodeBounds[i],
-    });
-    final routeIndex = SceneIndex<int>({
-      for (var i = 0; i < physicalPaths.length; i++)
-        i: SceneIndex.pathBounds(physicalPaths[i].points),
-    });
+  Iterable<void> _steps() sync* {
     for (final edge in edges) {
-      if (fixedPlacements.containsKey(edge.id)) continue;
-      final config = edge.label?.config ?? defaultConfig;
-      if (labelIds != null && !labelIds.contains(edge.id)) continue;
-      if (edge.baseStyle.merge(edgeStyleProvider?.call(edge)).isHidden) {
+      final key = edge.labelKey;
+      if (fixed.containsKey(key) ||
+          !(only?.contains(key) ?? true) ||
+          !styler.of(edge).isVisible) {
         continue;
       }
-      final Size size = sizes[edge.id] ?? Size.zero;
-      final path =
-          paths?[edge.relationshipId] ?? edge.branchPoints ?? edge.points;
-      final labelPath = config.anchor == EdgeLabelAnchor.longestSegment
-          ? exclusiveLabelPath(path, [
-              for (final other in edges)
-                if (other.relationshipId != edge.relationshipId &&
-                    !other.baseStyle
-                        .merge(edgeStyleProvider?.call(other))
-                        .isHidden)
-                  paths?[other.relationshipId] ??
-                      other.branchPoints ??
-                      other.points,
-            ])
-          : path;
-      final _PathProbe probe = _EdgeLabelLayout.probe(labelPath, config.anchor);
-      Offset position = probe.point + config.offset;
-      if (config.avoidOverlaps && size != Size.zero) {
-        position = _EdgeLabelLayout.resolveOverlap(
-          position: position,
-          size: size,
-          normal: probe.normal,
-          placedRects: placedRects,
-          config: config,
-        );
-      }
-
-      if (config.clampToBounds && size != Size.zero) {
-        position = _EdgeLabelLayout.clampToBounds(
-          position: position,
-          size: size,
-          bounds: graphSize,
-        );
-      }
-
-      // Start/end anchors identify an attachment, not a license to cover its node.
-      // Use measured (and rotated) label bounds to find the nearest clear position.
-      final rotation = config.rotation == EdgeLabelRotation.followEdge
-          ? probe.angle
+      final placement = edge.label?.placement ?? this.placement;
+      final (anchor, direction) = _anchor(edge, placement.anchor);
+      final angle = placement.rotation == LabelRotation.followEdge
+          ? direction.direction
           : 0.0;
+      final target = anchor + placement.offset;
+      final size = sizes[key] ?? Size.zero;
+      if (size == Size.zero) {
+        _result[key] = PlacedLabel(target, angle, target & Size.zero);
+        continue;
+      }
+      final cos = math.cos(angle).abs(), sin = math.sin(angle).abs();
       final extent = Size(
-        size.width * math.cos(rotation).abs() +
-            size.height * math.sin(rotation).abs(),
-        size.width * math.sin(rotation).abs() +
-            size.height * math.cos(rotation).abs(),
+        size.width * cos + size.height * sin,
+        size.width * sin + size.height * cos,
       );
-      if (size != Size.zero) {
-        final padding = config.overlapPadding;
-        Rect labelRect(Offset p) => Rect.fromCenter(
-          center: p,
-          width: extent.width + 2 * padding,
-          height: extent.height + 2 * padding,
-        );
-        // Stop once a candidate cannot beat the incumbent. Scores below the
-        // limit remain exact; rejected candidates need no further collisions.
-        int hardConflicts(Offset p, [int? limit]) {
-          final rect = labelRect(p);
-          var count = 0;
-          for (final _ in nodeIndex.query(rect)) {
-            if (++count == limit) return count;
-          }
-          if (config.avoidOverlaps) {
-            for (final placed in placedRects) {
-              if (rect.overlaps(placed) && ++count == limit) return count;
-            }
-          }
-          return count;
-        }
-
-        int routeConflicts(Offset p, [int? limit]) {
-          if (!config.avoidOverlaps) return 0;
-          final rect = labelRect(p);
-          var count = 0;
-          for (final i in routeIndex.query(rect)) {
-            if (!physicalPaths[i].owners.contains(edge.relationshipId) &&
-                pathIntersectsRect(physicalPaths[i].points, rect) &&
-                ++count == limit) {
-              return count;
-            }
-          }
-          return count;
-        }
-
-        var bestHard = hardConflicts(position);
-        var bestRoutes = routeConflicts(position);
-        if (bestHard != 0 || bestRoutes != 0) {
-          // The nearest point outside a union of axis-aligned forbidden
-          // rectangles lies on an obstacle boundary or a projection of the
-          // desired point. Include intersections, not just single-axis nudges:
-          // a crowded corner can require movement on both axes.
-          var bestPosition = position;
-          final radius = math.max(32.0, extent.longestSide * 2 + padding);
-          for (final region in <Rect?>[
-            Rect.fromCircle(center: position, radius: radius),
-            Rect.fromCircle(center: position, radius: radius * 4),
-            null,
-          ]) {
-            final obstacles = <Rect>[
-              if (region == null)
-                ...nodeBounds
-              else
-                ...nodeIndex.query(region).map((i) => nodeBounds[i]),
-              if (config.avoidOverlaps)
-                ...placedRects.where(
-                  (r) => region == null || r.overlaps(region),
-                ),
-            ];
-            final foreignPaths = <List<Offset>>[
-              if (config.avoidOverlaps)
-                for (final i
-                    in region == null
-                        ? Iterable<int>.generate(physicalPaths.length)
-                        : routeIndex.query(region))
-                  if (!physicalPaths[i].owners.contains(edge.relationshipId))
-                    physicalPaths[i].points,
-            ];
-            final xs = <double>{position.dx};
-            final ys = <double>{position.dy};
-            for (final rect in obstacles) {
-              xs.addAll([
-                rect.left - extent.width / 2 - padding,
-                rect.right + extent.width / 2 + padding,
-              ]);
-              ys.addAll([
-                rect.top - extent.height / 2 - padding,
-                rect.bottom + extent.height / 2 + padding,
-              ]);
-            }
-            final nodeXs = Set<double>.of(xs), nodeYs = Set<double>.of(ys);
-            for (final path in foreignPaths) {
-              for (final p in path) {
-                xs.addAll([
-                  p.dx - extent.width / 2 - padding - .001,
-                  p.dx + extent.width / 2 + padding + .001,
-                ]);
-                ys.addAll([
-                  p.dy - extent.height / 2 - padding - .001,
-                  p.dy + extent.height / 2 + padding + .001,
-                ]);
-              }
-            }
-            List<double> nearest(Set<double> values, double origin) {
-              // Near-identical boundaries must not exhaust the search budget.
-              final unique = <int, double>{};
-              for (final v in values) {
-                unique.putIfAbsent((v * 100).round(), () => v);
-              }
-              return unique.values.toList()..sort(
-                (a, b) => (a - origin).abs().compareTo((b - origin).abs()),
-              );
-            }
-
-            final orderedX = nearest(xs, position.dx),
-                orderedY = nearest(ys, position.dy);
-            final candidates = _NearestCandidates([
-              (orderedX.take(32).toList(), orderedY.take(32).toList()),
-              (
-                nearest(nodeXs, position.dx).take(32).toList(),
-                nearest(nodeYs, position.dy).take(32).toList(),
-              ),
-            ], position);
-            var candidateIndex = 0;
-            final scene = _CandidateScene(
-              candidates.bounds(extent, padding, graphSize, config),
-              nodeBounds: nodeBounds,
-              nodeIndex: nodeIndex,
-              placedRects: config.avoidOverlaps ? placedRects : const [],
-              paths: physicalPaths,
-              routeIndex: config.avoidOverlaps ? routeIndex : null,
-              owner: edge.relationshipId,
-            );
-            final halfWidth = (extent.width + 2 * padding) / 2;
-            final halfHeight = (extent.height + 2 * padding) / 2;
-            while (candidates.moveNext()) {
-              var candidate = candidates.current;
-              // The async driver can yield within a difficult label, not just
-              // between labels. The synchronous driver consumes the same search.
-              if (candidateIndex++ % 16 == 0) yield null;
-              if (config.clampToBounds) {
-                candidate = _EdgeLabelLayout.clampToBounds(
-                  position: candidate,
-                  size: extent,
-                  bounds: graphSize,
-                );
-              }
-              final left = candidate.dx - halfWidth;
-              final right = candidate.dx + halfWidth;
-              final top = candidate.dy - halfHeight;
-              final bottom = candidate.dy + halfHeight;
-              final hard = scene.bodies(left, top, right, bottom, bestHard + 1);
-              if (hard > bestHard) continue;
-              if (hard == bestHard && bestRoutes == 0) continue;
-              final routes = scene.routes(
-                left,
-                top,
-                right,
-                bottom,
-                hard == bestHard ? bestRoutes + 1 : null,
-              );
-              if (hard < bestHard ||
-                  (hard == bestHard && routes < bestRoutes)) {
-                bestHard = hard;
-                bestRoutes = routes;
-                bestPosition = candidate;
-              }
-              if (hard == 0 && routes == 0) {
-                bestPosition = candidate;
-                break;
-              }
-            }
-            if (bestHard == 0 && bestRoutes == 0) break;
-          }
-          position = bestPosition;
-        }
-      }
-      if (size != Size.zero) {
-        placedRects.add(
-          _EdgeLabelLayout.rectFor(
-            position,
-            extent,
-            padding: config.overlapPadding,
-          ),
-        );
-      }
-
-      final double angle = config.rotation == EdgeLabelRotation.followEdge
-          ? probe.angle
-          : 0.0;
-
-      result[edge.id] = EdgeLabelPlacement(
-        position,
-        angle,
-        _EdgeLabelLayout.rectFor(position, extent),
+      final search = _LabelSearch(
+        this,
+        edge.id,
+        _pathOf(edge),
+        placement,
+        extent,
       );
+      yield* search.run(anchor, direction);
+      final bounds = Rect.fromCenter(
+        center: search.position,
+        width: extent.width,
+        height: extent.height,
+      );
+      _placed.add(bounds.inflate(placement.padding));
+      _result[key] = PlacedLabel(search.position, angle, bounds);
       yield null;
     }
-    complete(result);
+  }
+
+  (Offset, Offset) _anchor(EdgeInfo<E> edge, LabelAnchor anchor) {
+    final path = _pathOf(edge);
+    if (anchor != LabelAnchor.longestSegment || path.length < 2) {
+      return _pointAt(path, switch (anchor) {
+        LabelAnchor.start => 0,
+        LabelAnchor.end => 1,
+        _ => .5,
+      });
+    }
+    final own = exclusiveLabelPath(path, [
+      for (final id in _drawnIndex.query(SceneIndex.pathBounds(path)))
+        if (id != edge.id) _drawn[id]!,
+    ]);
+    var longest = 1;
+    for (var i = 2; i < own.length; i++) {
+      if ((own[i] - own[i - 1]).distance >
+          (own[longest] - own[longest - 1]).distance) {
+        longest = i;
+      }
+    }
+    return _pointAt([own[longest - 1], own[longest]], .5);
   }
 }
 
-/// Cartesian products of distance-ordered axes are monotone. Enumerate their
-/// nearest points lazily instead of constructing and sorting thousands of pairs
-/// before testing the first candidate. Equal distances pop most recent first.
-class _NearestCandidates {
-  final List<(List<double>, List<double>)> _grids;
-  final Offset _origin;
-  final List<Uint8List> _visited;
-  // Heap entries: squared distance, insertion order, and packed grid cell.
-  final List<double> _distances = [];
-  final List<int> _orders = [], _cells = [];
-  int _sequence = 0;
-  late Offset current;
+/// Finds a place for one label.
+class _LabelSearch {
+  final LabelPlacer<Object?> _placer;
+  final String _edge;
+  final List<Offset> _path;
+  final LabelPlacement _placement;
+  final Size _extent;
+  late Offset position;
 
-  _NearestCandidates(this._grids, this._origin)
-    : _visited = [
-        for (final grid in _grids) Uint8List(grid.$1.length * grid.$2.length),
-      ] {
-    for (var i = 0; i < _grids.length; i++) {
-      _add(i, 0, 0);
+  /// What the label covers at [position]. Nodes and other labels count first.
+  late int _bodies, _lines;
+  _LabelSearch(
+    this._placer,
+    this._edge,
+    this._path,
+    this._placement,
+    this._extent,
+  );
+
+  /// The space to keep, and the least that will do on the edge itself.
+  late double _padding = _placement.padding;
+  static const _leastPadding = 2.0;
+
+  bool get _isClear => _bodies == 0 && _lines == 0;
+
+  Rect _rectAt(Offset center) => Rect.fromCenter(
+    center: center,
+    width: _extent.width + 2 * _padding,
+    height: _extent.height + 2 * _padding,
+  );
+
+  Iterable<void> run(Offset anchor, Offset direction) sync* {
+    final target = anchor + _placement.offset;
+    _moveTo(target);
+    if (_isClear && !_coversBend) return;
+    if (_placement.avoidOverlaps && _slide(anchor, direction)) return;
+    _moveTo(_besideLabels(target, Offset(-direction.dy, direction.dx)));
+    if (_isClear) return;
+    final origin = position;
+    final radius = math.max(32.0, _extent.longestSide * 2 + _padding);
+    for (final region in [
+      Rect.fromCircle(center: origin, radius: radius),
+      Rect.fromCircle(center: origin, radius: radius * 4),
+      null,
+    ]) {
+      yield* _searchIn(region, origin);
+      if (_isClear) return;
     }
   }
 
-  /// Area any candidate rectangle can cover, after optional clamping.
-  Rect bounds(Size extent, double padding, Size graph, EdgeLabelConfig config) {
-    var left = double.infinity, top = double.infinity;
-    var right = double.negativeInfinity, bottom = double.negativeInfinity;
-    for (final (xs, ys) in _grids) {
-      for (final x in xs) {
-        left = math.min(left, x);
-        right = math.max(right, x);
-      }
-      for (final y in ys) {
-        top = math.min(top, y);
-        bottom = math.max(bottom, y);
-      }
-    }
-    if (config.clampToBounds) {
-      for (final corner in [Offset(left, top), Offset(right, bottom)]) {
-        final p = _EdgeLabelLayout.clampToBounds(
-          position: corner,
-          size: extent,
-          bounds: graph,
-        );
-        left = math.min(left, p.dx);
-        right = math.max(right, p.dx);
-        top = math.min(top, p.dy);
-        bottom = math.max(bottom, p.dy);
-      }
-    }
-    final dx = extent.width / 2 + padding + 1;
-    final dy = extent.height / 2 + padding + 1;
-    return Rect.fromLTRB(left - dx, top - dy, right + dx, bottom + dy);
+  void _moveTo(Offset center) {
+    position = center;
+    final rect = _rectAt(center);
+    _bodies = _placer._nodes.query(rect).length;
+    _lines = 0;
+    if (!_placement.avoidOverlaps) return;
+    _bodies += _placer._placed.where(rect.overlaps).length;
+    _lines = _placer._routes.query(rect).where((i) {
+      final path = _placer.physicalPaths[i];
+      return !path.owners.contains(_edge) &&
+          pathIntersectsRect(path.points, rect);
+    }).length;
   }
 
-  bool _before(int a, int b) =>
-      _distances[a] < _distances[b] ||
-      (_distances[a] == _distances[b] && _orders[a] > _orders[b]);
-
-  void _swap(int a, int b) {
-    final distance = _distances[a], order = _orders[a], cell = _cells[a];
-    _distances[a] = _distances[b];
-    _orders[a] = _orders[b];
-    _cells[a] = _cells[b];
-    _distances[b] = distance;
-    _orders[b] = order;
-    _cells[b] = cell;
-  }
-
-  void _add(int grid, int x, int y) {
-    final (xs, ys) = _grids[grid];
-    if (x >= xs.length || y >= ys.length) return;
-    final cell = y * xs.length + x;
-    if (_visited[grid][cell] != 0) return;
-    _visited[grid][cell] = 1;
-    _distances.add((Offset(xs[x], ys[y]) - _origin).distanceSquared);
-    _orders.add(_sequence++);
-    _cells.add(cell * _grids.length + grid);
-    var i = _cells.length - 1;
-    while (i > 0) {
-      final parent = (i - 1) >> 1;
-      if (!_before(i, parent)) break;
-      _swap(i, parent);
-      i = parent;
-    }
-  }
-
-  bool moveNext() {
-    if (_cells.isEmpty) return false;
-    final packed = _cells.first;
-    _swap(0, _cells.length - 1);
-    _distances.removeLast();
-    _orders.removeLast();
-    _cells.removeLast();
-    for (var i = 0; ;) {
-      var child = i * 2 + 1;
-      if (child >= _cells.length) break;
-      if (child + 1 < _cells.length && _before(child + 1, child)) child++;
-      if (!_before(child, i)) break;
-      _swap(i, child);
-      i = child;
-    }
-    final grid = packed % _grids.length, cell = packed ~/ _grids.length;
-    final (xs, ys) = _grids[grid];
-    final x = cell % xs.length, y = cell ~/ xs.length;
-    current = Offset(xs[x], ys[y]);
-    _add(grid, x + 1, y);
-    _add(grid, x, y + 1);
-    return true;
-  }
-}
-
-/// Flat snapshot of everything one label's candidates can collide with. Each
-/// candidate is a short numeric scan instead of several tree queries.
-class _CandidateScene {
-  final List<double> _bodies = [];
-
-  /// Path bounds with their segment ranges, and segment coordinates.
-  final List<double> _pathBounds = [], _segments = [];
-  final List<int> _ends = [];
-
-  _CandidateScene(
-    Rect area, {
-    required List<Rect> nodeBounds,
-    required SceneIndex<int> nodeIndex,
-    required List<Rect> placedRects,
-    required List<({List<Offset> points, Set<String> owners})> paths,
-    required SceneIndex<int>? routeIndex,
-    required String owner,
-  }) {
-    void body(Rect rect) => _bodies
-      ..add(rect.left)
-      ..add(rect.top)
-      ..add(rect.right)
-      ..add(rect.bottom);
-    for (final i in nodeIndex.query(area)) {
-      body(nodeBounds[i]);
-    }
-    for (final rect in placedRects) {
-      if (rect.overlaps(area)) body(rect);
-    }
-    if (routeIndex == null) return;
-    for (final i in routeIndex.query(area)) {
-      final path = paths[i];
-      if (path.owners.contains(owner)) continue;
-      final bounds = SceneIndex.pathBounds(path.points);
-      _pathBounds
-        ..add(bounds.left)
-        ..add(bounds.top)
-        ..add(bounds.right)
-        ..add(bounds.bottom);
-      for (var p = 1; p < path.points.length; p++) {
-        final a = path.points[p - 1], b = path.points[p];
-        _segments
-          ..add(a.dx)
-          ..add(a.dy)
-          ..add(b.dx)
-          ..add(b.dy);
-      }
-      _ends.add(_segments.length);
-    }
-  }
-
-  static bool _overlaps(
-    List<double> rects,
-    int at,
-    double left,
-    double top,
-    double right,
-    double bottom,
-  ) =>
-      rects[at] < right &&
-      rects[at + 2] > left &&
-      rects[at + 1] < bottom &&
-      rects[at + 3] > top;
-
-  int bodies(double left, double top, double right, double bottom, int limit) {
-    var count = 0;
-    for (var i = 0; i < _bodies.length; i += 4) {
-      if (_overlaps(_bodies, i, left, top, right, bottom) && ++count == limit) {
-        return count;
-      }
-    }
-    return count;
-  }
-
-  int routes(double left, double top, double right, double bottom, int? limit) {
-    var count = 0, from = 0;
-    for (var i = 0; i < _ends.length; i++) {
-      final end = _ends[i];
-      if (_overlaps(_pathBounds, i * 4, left, top, right, bottom)) {
-        for (var at = from; at < end; at += 4) {
-          if (_segmentIntersects(at, left, top, right, bottom)) {
-            if (++count == limit) return count;
-            break;
-          }
-        }
-      }
-      from = end;
-    }
-    return count;
-  }
-
-  bool _segmentIntersects(
-    int at,
-    double left,
-    double top,
-    double right,
-    double bottom,
-  ) {
-    final ax = _segments[at], ay = _segments[at + 1];
-    final bx = _segments[at + 2], by = _segments[at + 3];
-    if ((ax < left && bx < left) ||
-        (ax > right && bx > right) ||
-        (ay < top && by < top) ||
-        (ay > bottom && by > bottom)) {
-      return false;
-    }
-    // Axis-aligned segments within the rectangle's span always intersect it.
-    if (ax == bx || ay == by) return true;
-    return pathIntersectsRect([
-      Offset(ax, ay),
-      Offset(bx, by),
-    ], Rect.fromLTRB(left, top, right, bottom));
-  }
-}
-
-class _PathProbe {
-  final Offset point;
-  final Offset direction;
-
-  const _PathProbe(this.point, this.direction);
-
-  double get angle => math.atan2(direction.dy, direction.dx);
-
-  Offset get normal {
-    if (direction.distance == 0) return const Offset(0, 1);
-    return Offset(-direction.dy, direction.dx);
-  }
-}
-
-class _EdgeLabelLayout {
-  static _PathProbe probe(List<Offset> points, EdgeLabelAnchor anchor) {
-    if (points.length < 2) {
-      return _PathProbe(
-        points.isEmpty ? Offset.zero : points.first,
-        const Offset(1, 0),
-      );
-    }
-
-    if (anchor == EdgeLabelAnchor.longestSegment) {
-      var index = 0;
-      for (var i = 1; i < points.length - 1; i++) {
-        if ((points[i + 1] - points[i]).distance >
-            (points[index + 1] - points[index]).distance) {
-          index = i;
-        }
-      }
-      return _PathProbe(
-        (points[index] + points[index + 1]) / 2,
-        points[index + 1] - points[index],
-      );
-    }
-    final double fraction;
-    switch (anchor) {
-      case EdgeLabelAnchor.start:
-        fraction = 0.0;
-        break;
-      case EdgeLabelAnchor.end:
-        fraction = 1.0;
-        break;
-      case EdgeLabelAnchor.longestSegment:
-      case EdgeLabelAnchor.center:
-        fraction = 0.5;
-        break;
-    }
-
-    return _pointAtFraction(points, fraction);
-  }
-
-  static _PathProbe _pointAtFraction(List<Offset> points, double fraction) {
-    if (points.length < 2) {
-      return _PathProbe(
-        points.isEmpty ? Offset.zero : points.first,
-        const Offset(1, 0),
-      );
-    }
-
-    double totalLength = 0;
-    for (int i = 0; i < points.length - 1; i++) {
-      totalLength += (points[i + 1] - points[i]).distance;
-    }
-    if (totalLength == 0) {
-      return _PathProbe(points.first, const Offset(1, 0));
-    }
-
-    double target = totalLength * fraction;
-    for (int i = 0; i < points.length - 1; i++) {
-      final Offset start = points[i];
-      final Offset end = points[i + 1];
-      final double segmentLength = (end - start).distance;
-      if (segmentLength <= 0) continue;
-
-      if (target <= segmentLength) {
-        final double t = target / segmentLength;
-        final Offset point = Offset(
-          start.dx + (end.dx - start.dx) * t,
-          start.dy + (end.dy - start.dy) * t,
-        );
-        final Offset direction = Offset(
-          (end.dx - start.dx) / segmentLength,
-          (end.dy - start.dy) / segmentLength,
-        );
-        return _PathProbe(point, direction);
-      }
-
-      target -= segmentLength;
-    }
-
-    final Offset fallbackDirection = points.length >= 2
-        ? (points.last - points[points.length - 2])
-        : const Offset(1, 0);
-    final double distance = fallbackDirection.distance;
-    final Offset normalized = distance == 0
-        ? const Offset(1, 0)
-        : Offset(
-            fallbackDirection.dx / distance,
-            fallbackDirection.dy / distance,
-          );
-    return _PathProbe(points.last, normalized);
-  }
-
-  static Rect rectFor(Offset center, Size size, {double padding = 0}) {
-    return Rect.fromLTWH(
-      center.dx - size.width / 2 - padding,
-      center.dy - size.height / 2 - padding,
-      size.width + padding * 2,
-      size.height + padding * 2,
-    );
-  }
-
-  static Offset resolveOverlap({
-    required Offset position,
-    required Size size,
-    required Offset normal,
-    required List<Rect> placedRects,
-    required EdgeLabelConfig config,
-  }) {
-    if (placedRects.isEmpty) return position;
-
-    Rect rect = rectFor(position, size, padding: config.overlapPadding);
-    if (!_intersectsAny(rect, placedRects)) return position;
-
-    final Offset unitNormal = normal.distance == 0
-        ? const Offset(0, 1)
-        : normal / normal.distance;
-    for (int step = 1; step <= config.maxShiftSteps; step++) {
-      final double shift = config.shiftStep * step;
-      for (final double direction in const [1, -1]) {
-        final Offset candidate = position + unitNormal * shift * direction;
-        final Rect candidateRect = rectFor(
-          candidate,
-          size,
-          padding: config.overlapPadding,
-        );
-        if (!_intersectsAny(candidateRect, placedRects)) {
-          return candidate;
-        }
-      }
-    }
-
-    return position;
-  }
-
-  static Offset clampToBounds({
-    required Offset position,
-    required Size size,
-    required Size bounds,
-  }) {
-    if (bounds == Size.zero) return position;
-    final double minX = size.width / 2;
-    final double maxX = math.max(minX, bounds.width - size.width / 2);
-    final double minY = size.height / 2;
-    final double maxY = math.max(minY, bounds.height - size.height / 2);
-
-    return Offset(
-      position.dx.clamp(minX, maxX).toDouble(),
-      position.dy.clamp(minY, maxY).toDouble(),
-    );
-  }
-
-  static bool _intersectsAny(Rect rect, List<Rect> others) {
-    for (final other in others) {
-      if (rect.overlaps(other)) return true;
+  /// Whether the label hides a turn of its edge, which makes the edge hard to
+  /// follow.
+  bool get _coversBend {
+    // Turns are drawn rounded.
+    final rect = _rectAt(position).inflate(8);
+    for (var i = 1; i < _path.length - 1; i++) {
+      if (rect.contains(_path[i])) return true;
     }
     return false;
+  }
+
+  /// Moves along the edge to the nearest free place, on a straight part if there
+  /// is one.
+  bool _slide(Offset anchor, Offset direction) {
+    if (_path.length < 2) return false;
+    final total = _length(_path);
+    if (total == 0) return false;
+    final (start, _, _) = _project(_path, anchor);
+    final step = math.max(4.0, total / 128);
+    final padding = _padding;
+    Offset? onBend;
+    for (final space in {padding, math.min(padding, _leastPadding)}) {
+      _padding = space;
+      for (var distance = 0.0; distance <= total; distance += step) {
+        for (final along in {start + distance, start - distance}) {
+          if (along < 0 || along > total) continue;
+          final (point, tangent) = _pointAt(_path, along / total);
+          // A label that follows its edge keeps its angle.
+          if (_placement.rotation == LabelRotation.followEdge &&
+              (tangent - direction).distanceSquared > 1e-6) {
+            continue;
+          }
+          _moveTo(point + _placement.offset);
+          if (!_isClear) continue;
+          if (!_coversBend) return true;
+          onBend ??= position;
+        }
+      }
+    }
+    _padding = padding;
+    if (onBend == null) return false;
+    position = onBend;
+    return true;
+  }
+
+  /// Steps aside for earlier labels, at a right angle to the edge.
+  Offset _besideLabels(Offset target, Offset normal) {
+    if (!_placement.avoidOverlaps) return target;
+    for (final distance in const <double>[
+      0,
+      12,
+      -12,
+      24,
+      -24,
+      36,
+      -36,
+      48,
+      -48,
+    ]) {
+      final candidate = target + normal * distance;
+      if (!_placer._placed.any(_rectAt(candidate).overlaps)) return candidate;
+    }
+    return target;
+  }
+
+  /// The nearest free point lies on the boundary of what is in the way, or
+  /// where two boundaries meet: a crowded corner takes a step on both axes.
+  Iterable<void> _searchIn(Rect? region, Offset origin) sync* {
+    final dx = _extent.width / 2 + _padding, dy = _extent.height / 2 + _padding;
+    final xs = {origin.dx}, ys = {origin.dy};
+    for (final rect in [
+      if (region == null)
+        ..._placer.nodeBounds
+      else
+        for (final i in _placer._nodes.query(region)) _placer.nodeBounds[i],
+      if (_placement.avoidOverlaps)
+        for (final rect in _placer._placed)
+          if (region == null || rect.overlaps(region)) rect,
+    ]) {
+      xs.addAll([rect.left - dx, rect.right + dx]);
+      ys.addAll([rect.top - dy, rect.bottom + dy]);
+    }
+    final besideBodies = (_nearest(xs, origin.dx), _nearest(ys, origin.dy));
+    if (_placement.avoidOverlaps) {
+      for (final i
+          in region == null
+              ? Iterable<int>.generate(_placer.physicalPaths.length)
+              : _placer._routes.query(region)) {
+        final path = _placer.physicalPaths[i];
+        if (path.owners.contains(_edge)) continue;
+        for (final point in path.points) {
+          xs.addAll([point.dx - dx - .001, point.dx + dx + .001]);
+          ys.addAll([point.dy - dy - .001, point.dy + dy + .001]);
+        }
+      }
+    }
+    final candidates = NearestCandidates([
+      (_nearest(xs, origin.dx), _nearest(ys, origin.dy)),
+      besideBodies,
+    ], origin);
+    final scene = CandidateScene(
+      candidates.bounds(_extent, _padding),
+      nodeBounds: _placer.nodeBounds,
+      nodeIndex: _placer._nodes,
+      placedRects: _placement.avoidOverlaps ? _placer._placed : const [],
+      paths: _placer.physicalPaths,
+      routeIndex: _placement.avoidOverlaps ? _placer._routes : null,
+      owner: _edge,
+    );
+    var tried = 0;
+    while (!_isClear && candidates.moveNext()) {
+      // A single label in a crowd can take longer than a frame.
+      if (tried++ % 16 == 0) yield null;
+      final Offset(dx: x, dy: y) = candidates.current;
+      final left = x - dx, top = y - dy, right = x + dx, bottom = y + dy;
+      // Counting stops once a candidate cannot win.
+      final bodies = scene.bodies(left, top, right, bottom, _bodies + 1);
+      if (bodies > _bodies || bodies == _bodies && _lines == 0) continue;
+      final lines = scene.routes(
+        left,
+        top,
+        right,
+        bottom,
+        bodies == _bodies ? _lines + 1 : null,
+      );
+      if (bodies < _bodies || lines < _lines) {
+        _bodies = bodies;
+        _lines = lines;
+        position = candidates.current;
+      }
+    }
+  }
+
+  /// The [values] closest to [origin]. Almost equal ones count as one.
+  static List<double> _nearest(Set<double> values, double origin) {
+    final distinct = <double, double>{};
+    for (final value in values) {
+      distinct.putIfAbsent((value * 100).roundToDouble(), () => value);
+    }
+    return (distinct.values.toList()
+          ..sort((a, b) => (a - origin).abs().compareTo((b - origin).abs())))
+        .take(32)
+        .toList();
   }
 }

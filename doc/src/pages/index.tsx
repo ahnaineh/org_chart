@@ -1,13 +1,14 @@
 import type {ReactNode} from 'react';
 import Link from '@docusaurus/Link';
+import useBaseUrl from '@docusaurus/useBaseUrl';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import styles from './index.module.css';
 
 const guides = [
-  {number: '01', title: 'A document you control', text: 'Model nodes, ports, and relationships. Keep application data and behavior in your own hands.', to: '/docs/2.0.0-getting-started/02-basic-usage'},
-  {number: '02', title: 'Geometry that fits', text: 'Choose layouts and routing strategies for the connections your interface needs to explain.', to: '/docs/guides/layout'},
-  {number: '03', title: 'An interactive surface', text: 'Compose selection, editing, commands, and navigation around the same diagram document.', to: '/docs/guides/editing'},
+  {number: '01', title: 'Start with a few lines', text: 'Turn a list of items into an org chart, a process or a family tree. Your own widgets are the nodes.', to: '/docs/getting-started'},
+  {number: '02', title: 'Lines that stay readable', text: 'Edges go around nodes, labels and each other, also while people move things.', to: '/docs/nodes-and-edges'},
+  {number: '03', title: 'Let people edit', text: 'Selection, ports, connections, groups, copy and paste, and undo for every change.', to: '/docs/editing'},
 ];
 
 function DiagramPreview() {
@@ -30,30 +31,26 @@ function DiagramPreview() {
 }
 
 export default function Home(): ReactNode {
-  return <Layout title="Dgramz — Flutter diagrams" description="Build connected interfaces in Flutter with composable documents, layouts, routing, and editing.">
+  return <Layout title="dgramz — Flutter diagrams" description="Org charts, process diagrams, family trees and node editors for Flutter.">
     <main>
       <section className={`container ${styles.hero}`}>
         <div className={styles.heroCopy}>
           <p className={styles.eyebrow}><span /> FLUTTER DIAGRAM TOOLKIT</p>
           <Heading as="h1">Give your ideas<br /><em>connections.</em></Heading>
-          <p className={styles.intro}>From an organization chart to an interactive node editor. Build connected interfaces with a shared, extensible diagram engine.</p>
+          <p className={styles.intro}>Org charts, process diagrams, family trees and node editors for Flutter, from one package.</p>
           <div className={styles.buttons}>
-            <Link className="button button--primary button--lg" to="/docs/2.0.0-getting-started/01-installation">Start building <span aria-hidden="true">↗</span></Link>
-            <Link className={styles.secondaryLink} to="/docs/6.0.0-examples/01-live-playground">Explore the gallery <span aria-hidden="true">→</span></Link>
+            <Link className="button button--primary button--lg" to="/docs/getting-started">Start building <span aria-hidden="true">↗</span></Link>
+            <Link className={styles.secondaryLink} to={`pathname://${useBaseUrl('/gallery/')}`}>Explore the gallery <span aria-hidden="true">→</span></Link>
           </div>
-          <p className={styles.releaseNote}>Dgramz alpha · In preparation · Built for Flutter</p>
+          <p className={styles.releaseNote}>Alpha · Built for Flutter</p>
         </div>
         <DiagramPreview />
       </section>
       <section className={styles.guideSection}>
         <div className="container">
-          <div className={styles.sectionHeading}><p className={styles.eyebrow}>COMPOSE YOUR DIAGRAM</p><Heading as="h2">One core. Room to make it yours.</Heading><p>Chart conventions belong in adapters. Documents, geometry, and interaction belong in the shared engine.</p></div>
+          <div className={styles.sectionHeading}><p className={styles.eyebrow}>GUIDES</p><Heading as="h2">Simple to start, room to grow.</Heading></div>
           <div className={styles.guides}>{guides.map(guide => <Link className={styles.guide} to={guide.to} key={guide.title}><span className={styles.guideNumber}>{guide.number}</span><Heading as="h3">{guide.title}</Heading><p>{guide.text}</p><span className={styles.guideLink}>Read the guide <span aria-hidden="true">↗</span></span></Link>)}</div>
         </div>
-      </section>
-      <section className={`container ${styles.releaseSection}`}>
-        <div><p className={styles.eyebrow}>BEFORE YOU BUILD</p><Heading as="h2">Clear contracts. Honest limits.</Heading><p>Explore what the current alpha supports, understand the extension boundaries, and migrate from the earlier org_chart API.</p></div>
-        <div className={styles.releaseLinks}><Link to="/docs/1.0.0-introduction/02-features">Capabilities and limits <span>↗</span></Link><Link to="/docs/diagram-architecture">Inside the architecture <span>↗</span></Link><Link to="/docs/2.0.0-getting-started/04-migration-guide">Migration guide <span>↗</span></Link></div>
       </section>
     </main>
   </Layout>;

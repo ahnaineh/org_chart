@@ -1,7 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/edges/edge_stroke_plan.dart';
+import '../internals.dart';
 
 void main() {
   test('unrelated crossing is not a shared junction', () {
@@ -12,13 +10,13 @@ void main() {
       List<Offset> terminal,
     ) => EdgeInfo(
       id: id,
-      type: EdgeType.diagram,
+      type: EdgeType.connection,
       source: Node(id: 'source$id', data: 'source$id'),
       target: Node(id: id, data: id),
       orientation: GraphOrientation.leftToRight,
       points: [...shared, ...terminal.skip(1)],
       branchPoints: terminal,
-      baseStyle: style,
+      style: style,
       sharedPaths: [
         SharedEdgePath(id: 'path$id', points: shared, style: style),
       ],
@@ -37,10 +35,7 @@ void main() {
       [a, b],
       [b, a],
     ]) {
-      final plan = EdgeStrokePlan.build(
-        geometry: geometry,
-        linePaint: Paint()..style = PaintingStyle.stroke,
-      );
+      final plan = EdgeStrokePlan.build(geometry: geometry);
       expect(plan.terminalPoints['a'], [
         Offset.zero,
         const Offset(100, 0),
@@ -50,9 +45,9 @@ void main() {
     }
   });
   for (final type in [
-    EdgeType.diagram,
+    EdgeType.connection,
     EdgeType.parentChild,
-    EdgeType.genogramParentChild,
+    EdgeType.parentChild,
   ]) {
     for (final vertical in [false, true]) {
       for (final reverse in [false, true]) {
@@ -82,13 +77,12 @@ void main() {
                   : GraphOrientation.leftToRight,
               points: [p(20, 80), p(100, 80), p(100, y), p(160, y)],
               branchPoints: [p(100, y), p(160, y)],
-              baseStyle: style,
+              style: style,
               sharedPaths: reverse ? [bus, stem] : [stem, bus],
             );
             final edges = [edge('upper', 20), edge('lower', 140)];
             final plan = EdgeStrokePlan.build(
               geometry: reverse ? edges.reversed.toList() : edges,
-              linePaint: Paint()..style = PaintingStyle.stroke,
             );
             expect(plan.terminalPoints['upper'], [
               p(100, 80),

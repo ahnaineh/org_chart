@@ -1,33 +1,26 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/geometry/scene_coordinates.dart';
+import '../internals.dart';
 
 void main() {
   test('signed positions survive archive restore and history', () {
-    final controller = DiagramController<String>(
-      items: ['a'],
-      idProvider: (s) => s,
-    );
-    final target = DiagramController<String>(
-      items: ['old'],
-      idProvider: (s) => s,
-    );
+    final controller = DiagramController<String>(items: ['a'], idOf: (s) => s);
+    final target = DiagramController<String>(items: ['old'], idOf: (s) => s);
     addTearDown(controller.dispose);
     addTearDown(target.dispose);
     controller.moveNode('a', const Offset(-450, -250));
     final codec = DiagramCodec<String>(
-      idProvider: (s) => s,
+      idOf: (s) => s,
       encodeItem: (s) => s,
       decodeItem: (v) => v as String,
     );
     target.restoreArchive(codec.decode(codec.encode(controller.archive())));
-    expect(target.nodePosition('a'), const Offset(-450, -250));
+    expect(target.nodeById('a')!.position, const Offset(-450, -250));
     target.undo();
     expect(target.graph.nodeIds, ['old']);
     target.redo();
-    expect(target.nodePosition('a'), const Offset(-450, -250));
+    expect(target.nodeById('a')!.position, const Offset(-450, -250));
   });
 
   testWidgets('paint and export bounds include signed authored routes', (
@@ -35,7 +28,7 @@ void main() {
   ) async {
     final controller = DiagramController<String>(
       items: ['a', 'b'],
-      idProvider: (s) => s,
+      idOf: (s) => s,
       edges: const [
         DiagramEdge(
           id: 'ab',
@@ -53,10 +46,13 @@ void main() {
       MaterialApp(
         home: Diagram<String>(
           controller: controller,
-          duration: Duration.zero,
-          edgeTransitionDuration: Duration.zero,
-          nodeSizeProvider: (_) => const Size(100, 60),
-          builder: (d) => SizedBox(width: 100, height: 60, child: Text(d.item)),
+          nodeBuilder: (context, d) =>
+              SizedBox(width: 100, height: 60, child: Text(d.data)),
+          animation: DiagramAnimation(
+            duration: Duration.zero,
+            routeDuration: Duration.zero,
+          ),
+          nodeSizeOf: (_) => const Size(100, 60),
         ),
       ),
     );
@@ -65,10 +61,10 @@ void main() {
     expect(controller.contentBounds.top, lessThanOrEqualTo(-300));
     final bounds = controller.contentBounds;
     await tester.runAsync(() async {
-      final pending = controller.exportAsImage();
+      final pending = controller.exportImage();
       await tester.pumpAndSettle();
       final bytes = await pending;
-      final codec = await ui.instantiateImageCodec(bytes!);
+      final codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();
       expect(frame.image.width, greaterThanOrEqualTo(bounds.width.ceil()));
       expect(frame.image.height, greaterThanOrEqualTo(bounds.height.ceil()));
@@ -79,10 +75,7 @@ void main() {
   });
 
   testWidgets('marquee starts beyond the content canvas', (tester) async {
-    final controller = DiagramController<String>(
-      items: ['a'],
-      idProvider: (s) => s,
-    );
+    final controller = DiagramController<String>(items: ['a'], idOf: (s) => s);
     final editor = DiagramEditor(controller);
     addTearDown(editor.dispose);
     addTearDown(controller.dispose);
@@ -92,11 +85,12 @@ void main() {
       MaterialApp(
         home: Diagram<String>(
           controller: controller,
+          nodeBuilder: (context, d) =>
+              SizedBox(width: 100, height: 60, child: Text(d.data)),
+          animation: DiagramAnimation(duration: Duration.zero),
+          interaction: DiagramInteraction(marqueeSelection: true),
+          nodeSizeOf: (_) => const Size(100, 60),
           editor: editor,
-          marqueeSelection: true,
-          duration: Duration.zero,
-          nodeSizeProvider: (_) => const Size(100, 60),
-          builder: (d) => SizedBox(width: 100, height: 60, child: Text(d.item)),
         ),
       ),
     );
@@ -143,9 +137,9 @@ void main() {
       (tester) async {
         final controller = DiagramController<String>(
           items: ['a', 'b'],
-          idProvider: (id) => id,
+          idOf: (id) => id,
           edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
-          axis: GraphAxis.horizontal,
+          orientation: GraphOrientation.leftToRight,
         );
         final viewer = CustomInteractiveViewerController();
         addTearDown(controller.dispose);
@@ -159,17 +153,19 @@ void main() {
               textDirection: direction,
               child: Diagram<String>(
                 controller: controller,
-                viewerController: viewer,
-                duration: Duration.zero,
-                edgeTransitionDuration: Duration.zero,
-                nodeSizeProvider: (_) => const Size(100, 60),
-                builder: (details) => SizedBox(
-                  key: ValueKey('card:${details.item}'),
+                nodeBuilder: (context, details) => SizedBox(
+                  key: ValueKey('card:${details.data}'),
                   width: 100,
                   height: 60,
-                  child: Text(details.item),
+                  child: Text(details.data),
                 ),
-                edgeLabelBuilder: (_) => const Text('connection'),
+                animation: DiagramAnimation(
+                  duration: Duration.zero,
+                  routeDuration: Duration.zero,
+                ),
+                edgeLabelBuilder: (context, _) => const Text('connection'),
+                camera: DiagramCamera(controller: viewer),
+                nodeSizeOf: (_) => const Size(100, 60),
               ),
             ),
           ),
@@ -178,11 +174,11 @@ void main() {
         final before = tester.getTopLeft(find.byKey(const ValueKey('card:b')));
         controller.moveNode('a', const Offset(-220, -120));
         await tester.pumpAndSettle();
-        expect(controller.nodePosition('a'), const Offset(-220, -120));
+        expect(controller.nodeById('a')!.position, const Offset(-220, -120));
         expect(tester.getTopLeft(find.byKey(const ValueKey('card:b'))), before);
         expect(find.text('connection'), findsOneWidget);
         expect(tester.takeException(), isNull);
-        controller.centerGraph();
+        controller.fitView();
         await tester.pumpAndSettle();
         final target = find.byKey(const ValueKey('card:a'));
         await tester.tap(target);

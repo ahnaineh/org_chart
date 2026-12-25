@@ -1,4 +1,5 @@
 import '../../geometry/geometry.dart';
+import '../group_bounds.dart';
 import '../layout.dart';
 
 /// Positions use scene top-left coordinates. Alignment groups align top-left
@@ -35,6 +36,8 @@ class ConstrainedLayout extends DiagramLayout {
   @override
   bool get delegatesDirection => true;
 
+  @override
+  bool get arrangesGroups => true;
   @override
   LayoutResult computeLayout(LayoutRequest request) {
     final original = base.layout(request);
@@ -148,32 +151,17 @@ class ConstrainedLayout extends DiagramLayout {
             : Offset(p.dx, value);
       }
     }
-    // Preserve each container's original insets while recomputing its bounds
-    // from moved descendants. Stale bounds would break compound routing.
-    final bounds = <String, Rect>{};
-    for (final entry in original.groupBounds.entries) {
-      Rect? before, after;
-      for (final id in request.graph.groupMembers(entry.key)) {
-        final oldRect = original.positions[id]! & request.sizes[id]!;
-        final newRect = positions[id]! & request.sizes[id]!;
-        before = before?.expandToInclude(oldRect) ?? oldRect;
-        after = after?.expandToInclude(newRect) ?? newRect;
-      }
-      if (before != null && after != null) {
-        bounds[entry.key] = Rect.fromLTRB(
-          after.left - (before.left - entry.value.left),
-          after.top - (before.top - entry.value.top),
-          after.right + (entry.value.right - before.right),
-          after.bottom + (entry.value.bottom - before.bottom),
-        );
-      }
-    }
     return LayoutResult(
       positions: positions,
       sizes: request.sizes,
       feedbackEdges: original.feedbackEdges,
       diagnostics: original.diagnostics,
-      groupBounds: bounds,
+      groupBounds: moveGroupBounds(
+        original.groupBounds,
+        request,
+        before: original.positions,
+        after: positions,
+      ),
     );
   }
 }

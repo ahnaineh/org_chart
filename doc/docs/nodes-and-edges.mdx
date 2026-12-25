@@ -1,0 +1,115 @@
+---
+title: Nodes, edges and labels
+sidebar_position: 2
+---
+
+# Nodes, edges and labels
+
+## Nodes
+
+`nodeBuilder` returns any widget, which decides its own size. The
+`NodeDetails` it receives tell what to show.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+Widget chart(DiagramController<String> controller) => Diagram(
+  controller: controller,
+  nodeBuilder: (context, node) => Card(
+    color: node.isSelected ? Colors.teal.shade50 : null,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(node.data),
+        if (node.childCount > 0)
+          TextButton(
+            onPressed: node.toggleCollapsed,
+            child: Text(node.isCollapsed ? 'Show' : 'Hide'),
+          ),
+      ],
+    ),
+  ),
+);
+```
+
+When a node grows or shrinks later, only nodes that would overlap move aside.
+Give the controller another `sizeChange` policy to lay everything out again, or
+to leave all nodes in place.
+
+## Edges
+
+`edgeStyle` sets the look of all edges, and `edgeStyleOf` changes single ones.
+Whatever you leave out comes from the theme.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+Widget process(DiagramController<String> controller) => Diagram(
+  controller: controller,
+  edgeStyle: const EdgeStyle(width: 2, ending: EdgeEnding.arrow),
+  edgeStyleOf: (edge) => edge.data == 'rejected'
+      ? const EdgeStyle(color: Colors.red, dash: [6, 4])
+      : null,
+  crossings: const EdgeCrossings(style: EdgeCrossingStyle.bridge),
+  cornerRadius: 12,
+  nodeBuilder: (context, node) => Card(child: Text(node.data)),
+);
+```
+
+`edge.data` is what you passed to `DiagramEdge.data`. `edgeMotionOf` animates
+edges, for example with dots that travel along them.
+
+Hidden edges (`EdgeStyle(hidden: true)`) are not drawn, but still influence the
+layout.
+
+## Labels
+
+`edgeLabelBuilder` returns a widget for every edge that has a label. Labels keep
+away from nodes, from edges and from each other, and edges are routed around
+them.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+Widget labelled(DiagramController<String> controller) => Diagram(
+  controller: controller,
+  edgeLabelBuilder: (context, edge) => switch (edge.data) {
+    final String text => ColoredBox(
+      color: Theme.of(context).colorScheme.surface,
+      child: Text(text),
+    ),
+    _ => null,
+  },
+  labels: const LabelOptions(
+    placement: LabelPlacement(anchor: LabelAnchor.center),
+    visibility: LabelVisibility(hideBelow: .4),
+  ),
+  nodeBuilder: (context, node) => Card(child: Text(node.data)),
+);
+```
+
+For several labels on one edge, also return their list from `edgeLabelsOf`.
+The builder then finds the one to build in `edge.label`.
+
+## Routing
+
+Edges are drawn with horizontal and vertical lines by default. They attach next
+to each other, avoid nodes, and share no lines with unrelated edges where there
+is room.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+
+const spacious = RoutingOptions(
+  router: OrthogonalEdgeRouter(clearance: 24, edgeSeparation: 16),
+);
+const straight = RoutingOptions(router: StraightEdgeRouter());
+```
+
+Clearance is a preference: a narrow gap is still used when it is the only way.
+`PolylineEdgeRouter` takes shortcuts at an angle. In a tree, the children of a
+node share one line; to draw them separately, set
+`controller.relationships = TreeRelationships(bundleChildren: false)`.

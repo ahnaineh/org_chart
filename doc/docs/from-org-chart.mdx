@@ -1,0 +1,35 @@
+---
+title: Coming from org_chart
+sidebar_position: 7
+---
+
+# Coming from org_chart
+
+dgramz succeeds [org_chart](https://pub.dev/packages/org_chart) by the same
+author. It is a separate package, so existing apps keep working, and you can
+switch whenever you like.
+
+| org_chart | dgramz |
+| --- | --- |
+| `OrgChartController(idProvider, toProvider)` | `DiagramController.tree(idOf, parentIdOf)` |
+| `toSetter` | Not needed. Replace the item with `upsertItem` |
+| `OrgChart(builder)`, `details.item` | `Diagram(nodeBuilder)`, `node.data` |
+| `details.hideNodes(...)`, `details.nodesHidden` | `node.toggleCollapsed()`, `node.isCollapsed` |
+| `GenogramController(fatherProvider, motherProvider, spousesProvider)` | `GenogramController(fatherOf, motherOf, spousesOf)` |
+| `Genogram(...)` | `Diagram(...)` |
+| `addItem`, `items = ...` | `upsertItem`, `setItems` |
+| `removeItem(id, action)` | `removeNodes({id}, policy: NodeRemovalPolicy...)` |
+| `calculatePosition()` | `requestLayout()` |
+| `switchOrientation()` | `orientation = GraphOrientation...` |
+| `centerGraph()` | `fitView()` |
+| `boxSize` | Nodes size themselves, or `nodeSizeOf` |
+| `spacing`, `runSpacing` | `spacing`, `levelSpacing` |
+| `isDraggable: false` | `interaction: DiagramInteraction(dragNodes: false)` |
+| `linePaint`, `arrowStyle`, `lineEndingType` | `edgeStyle: EdgeStyle(...)` |
+
+Two differences in behavior are worth knowing:
+
+- Items are never changed for you. `onDrop` tells what was dropped where, and you
+  decide what that means.
+- `NodeRemovalPolicy` has `detach` (children become roots), `descendants` (remove
+  them too) and `reconnect` (attach them to the removed node's parents).

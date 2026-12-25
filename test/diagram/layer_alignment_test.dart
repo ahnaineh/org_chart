@@ -1,6 +1,6 @@
 import 'dart:ui';
-import 'package:dgramz/dgramz.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../internals.dart';
 
 void main() {
   LayoutResult place(int count, List<(int, int)> links) {
@@ -60,7 +60,7 @@ void main() {
         size: const Size(80, 40),
       ),
     ];
-    CollisionAvoidance.resolveGlobal(nodes: nodes);
+    separateNodes(nodes);
     final a = nodes[0].position & nodes[0].size;
     final b = nodes[1].position & nodes[1].size;
     expect(a.overlaps(b), isFalse);

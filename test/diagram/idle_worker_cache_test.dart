@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/src/worker/idle_worker_cache.dart';
+import '../internals.dart';
 
 void main() {
   testWidgets(
@@ -11,22 +11,20 @@ void main() {
         timeout: const Duration(seconds: 1),
       );
       final first = Object(), second = Object(), third = Object();
-      cache.release('a', first);
-      expect(cache.take('b'), isNull);
-      expect(cache.take('a'), same(first));
-      expect(cache.take('a'), isNull);
+      expect(cache.take(), isNull);
+      cache.release(first);
+      expect(cache.take(), same(first));
+      expect(cache.take(), isNull);
       await tester.pump(const Duration(seconds: 2));
       expect(destroyed, isEmpty);
-      cache.release('a', first);
-      cache.release('b', second);
-      cache.release('c', third);
+      cache.release(first);
+      cache.release(second);
+      cache.release(third);
       expect(destroyed, [first]);
-      expect(cache.take('a'), isNull);
-      expect(cache.take('c'), same(third));
+      expect(cache.take(), same(third));
       await tester.pump(const Duration(seconds: 2));
       expect(destroyed, [first, second]);
-      cache.release('c', third);
-      cache.clear();
+      cache.release(third);
       await tester.pump(const Duration(seconds: 2));
       expect(destroyed, [first, second, third]);
     },

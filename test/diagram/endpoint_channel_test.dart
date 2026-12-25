@@ -1,7 +1,6 @@
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/geometry/route_geometry.dart';
+import '../internals.dart';
 
 void main() {
   test('straight and orthogonal routers use the same split attachments', () {

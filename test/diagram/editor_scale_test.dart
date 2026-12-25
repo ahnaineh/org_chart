@@ -1,19 +1,20 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 DiagramController<String> document() => DiagramController(
   items: ['a', 'b', 'c'],
-  idProvider: (s) => s,
+  idOf: (s) => s,
   edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
+  portsOf: (_) => const [DiagramPort('out')],
 );
 
 void main() {
   test('connection previews snap to the release port hit region', () {
     final c = document();
     final context = DiagramToolContext(
-      commands: c.commands,
+      controller: c,
       hitTestPort: (p) => p.dx > 90 ? ('b', 'in') : null,
       portPosition: (node, port) =>
           node == 'b' ? const Offset(100, 20) : const Offset(20, 20),
@@ -34,51 +35,48 @@ void main() {
     );
     c.dispose();
   });
-  test(
-    'scheduler bounds pending work and discards superseded results',
-    () async {
-      final work = <Completer<LayoutResult>>[];
-      final scheduler = LayoutScheduler(
-        executor: (_, _) {
-          final completer = Completer<LayoutResult>();
-          work.add(completer);
-          return completer.future;
-        },
-      );
-      final request = LayoutRequest(
-        graph: DiagramGraph(nodes: ['a']),
-        sizes: {'a': const Size(20, 20)},
-      );
-      final first = scheduler.schedule(const LayeredLayout(), request);
-      final second = scheduler.schedule(const LayeredLayout(), request);
-      final third = scheduler.schedule(const LayeredLayout(), request);
-      expect(await second, isNull);
-      expect(work.length, 1);
-      work.first.complete(const LayeredLayout().layout(request));
-      expect(await first, isNull);
-      expect(work.length, 2);
-      work.last.complete(const LayeredLayout().layout(request));
-      expect((await third)!.positions.keys, ['a']);
-      scheduler.dispose();
-    },
-  );
+  test('a newer layout request cancels the one before it', () async {
+    final work = <Completer<LayoutResult>>[];
+    final scheduler = LayoutScheduler(
+      start: (_, _) {
+        final completer = Completer<LayoutResult>();
+        work.add(completer);
+        return BackgroundJob(
+          completer.future,
+          () => completer.completeError(const GeometryCancelled()),
+        );
+      },
+    );
+    final request = LayoutRequest(
+      graph: DiagramGraph(nodes: ['a']),
+      sizes: {'a': const Size(20, 20)},
+    );
+    final first = scheduler.schedule(const LayeredLayout(), request);
+    final second = scheduler.schedule(const LayeredLayout(), request);
+    final third = scheduler.schedule(const LayeredLayout(), request);
+    expect(await first, isNull);
+    expect(await second, isNull);
+    expect(work.length, 3);
+    work.last.complete(const LayeredLayout().layout(request));
+    expect((await third)!.positions.keys, ['a']);
+  });
 
   test('async layout cannot overwrite a move made while it runs', () async {
     final c = document();
     final pending = Completer<LayoutResult>();
     LayoutRequest? captured;
     final scheduler = LayoutScheduler(
-      executor: (_, request) {
+      start: (_, request) {
         captured = request;
-        return pending.future;
+        return BackgroundJob(pending.future, () {});
       },
     );
-    final job = c.arrange(scheduler: scheduler);
+    c.layoutScheduler = scheduler;
+    final job = c.arrange();
     c.moveNode('a', const Offset(430, 210));
     pending.complete(const LayeredLayout().layout(captured!));
     expect(await job, isFalse);
-    expect(c.nodePosition('a'), const Offset(430, 210));
-    scheduler.dispose();
+    expect(c.nodeById('a')!.position, const Offset(430, 210));
     c.dispose();
   });
 
@@ -93,11 +91,11 @@ void main() {
     final c = document();
     c.moveNode('a', const Offset(23, 40));
     c.moveNode('b', const Offset(113, 95));
-    c.select('a');
-    c.select('b', additive: true);
+    c.select(['a']);
+    c.select(['b'], add: true);
     final tools = DiagramToolManager(
       tools: const [MoveNodeTool(gridSize: 20)],
-      context: DiagramToolContext(commands: c.commands),
+      context: DiagramToolContext(controller: c),
     );
     tools.dispatch(
       const DiagramPointerEvent(nodeId: 'a', phase: DiagramPointerPhase.start),
@@ -112,11 +110,14 @@ void main() {
     tools.dispatch(
       const DiagramPointerEvent(nodeId: 'a', phase: DiagramPointerPhase.end),
     );
-    expect(c.nodePosition('a'), const Offset(40, 40));
-    expect(c.nodePosition('b') - c.nodePosition('a'), const Offset(90, 55));
+    expect(c.nodeById('a')!.position, const Offset(40, 40));
+    expect(
+      c.nodeById('b')!.position - c.nodeById('a')!.position,
+      const Offset(90, 55),
+    );
     c.undo();
-    expect(c.nodePosition('a'), const Offset(23, 40));
-    expect(c.nodePosition('b'), const Offset(113, 95));
+    expect(c.nodeById('a')!.position, const Offset(23, 40));
+    expect(c.nodeById('b')!.position, const Offset(113, 95));
     tools.dispose();
     c.dispose();
   });
@@ -125,10 +126,7 @@ void main() {
     final c = document();
     final tools = DiagramToolManager(
       tools: const [ReconnectEdgeTool(), EdgeWaypointTool()],
-      context: DiagramToolContext(
-        commands: c.commands,
-        hitTestNode: (_) => 'c',
-      ),
+      context: DiagramToolContext(controller: c, hitTestNode: (_) => 'c'),
     );
     for (final phase in [DiagramPointerPhase.start, DiagramPointerPhase.end]) {
       tools.dispatch(
@@ -140,9 +138,9 @@ void main() {
         ),
       );
     }
-    expect(c.edgeById('ab').target, 'c');
+    expect(c.graph.edgeById('ab')!.target, 'c');
     c.undo();
-    expect(c.edgeById('ab').target, 'b');
+    expect(c.graph.edgeById('ab')!.target, 'b');
     for (final phase in [
       DiagramPointerPhase.start,
       DiagramPointerPhase.update,
@@ -159,43 +157,45 @@ void main() {
         ),
       );
     }
-    expect(c.edgeById('ab').waypoints, isEmpty);
+    expect(c.graph.edgeById('ab')!.waypoints, isEmpty);
     tools.dispose();
     c.dispose();
   });
 
   test('expanded group ports route from their container boundary', () {
     final edge = const RelationshipLayout()
-        .build<String>(
-          relationships: const [
-            DiagramRelationship(
-              id: 'ab',
-              source: 'a',
-              target: 'b',
-              sourceAnchor: GroupAttachment('group'),
-            ),
-          ],
-          nodes: {
-            'a': Node(
-              id: 'a',
-              data: 'a',
-              renderPosition: const Offset(30, 40),
-              size: const Size(80, 60),
-            ),
-            'b': Node(
-              id: 'b',
-              data: 'b',
-              renderPosition: const Offset(300, 40),
-              size: const Size(80, 60),
-            ),
-          },
-          groupBounds: {'group': const Rect.fromLTWH(0, 0, 160, 140)},
-          orientation: GraphOrientation.leftToRight,
+        .build(
+          RelationshipScene<String>(
+            relationships: const [
+              DiagramRelationship(
+                id: 'ab',
+                source: 'a',
+                target: 'b',
+                sourceAnchor: GroupAttachment('group'),
+              ),
+            ],
+            nodes: {
+              'a': Node(
+                id: 'a',
+                data: 'a',
+                renderPosition: const Offset(30, 40),
+                size: const Size(80, 60),
+              ),
+              'b': Node(
+                id: 'b',
+                data: 'b',
+                renderPosition: const Offset(300, 40),
+                size: const Size(80, 60),
+              ),
+            },
+            groupBounds: {'group': const Rect.fromLTWH(0, 0, 160, 140)},
+            orientation: GraphOrientation.leftToRight,
+          ),
         )
         .single;
     expect(edge.points.first, const Offset(160, 70));
     expect(edge.points.last.dx, 300);
-    expect(edge.data['avoidedObstacles'], isTrue);
+    expect(edge.avoidedObstacles, isTrue);
   });
 
   testWidgets('viewport culls widgets without deleting scene nodes', (
@@ -206,10 +206,10 @@ void main() {
       home: Scaffold(
         body: Diagram<String>(
           controller: c,
-          viewportBounds: viewport,
-          viewportCacheExtent: 0,
-          duration: Duration.zero,
-          builder: (d) => SizedBox(width: 90, height: 60, child: Text(d.item)),
+          nodeBuilder: (context, d) =>
+              SizedBox(width: 90, height: 60, child: Text(d.data)),
+          animation: DiagramAnimation(duration: Duration.zero),
+          virtualization: Virtualization(cacheExtent: 0, viewport: viewport),
         ),
       ),
     );
@@ -225,19 +225,19 @@ void main() {
     expect(find.text('b'), findsNothing);
     expect(c.visibleNodes.length, 3);
     expect(c.graph.nodeIds.length, 3);
-    expect(c.contentSize.width, greaterThanOrEqualTo(790));
-    expect(c.contentSize.height, greaterThanOrEqualTo(760));
+    expect(c.contentBounds.size.width, greaterThanOrEqualTo(790));
+    expect(c.contentBounds.size.height, greaterThanOrEqualTo(760));
     await tester.runAsync(() async {
-      final exported = c.exportAsImage();
+      final exported = c.exportImage();
       await tester.pumpAndSettle();
       expect(find.text('b'), findsOneWidget);
       final png = await exported;
       expect(png, isNotNull);
-      expect(png!.take(4), [137, 80, 78, 71]);
+      expect(png.take(4), [137, 80, 78, 71]);
     });
     await tester.pumpAndSettle();
     expect(find.text('b'), findsNothing);
-    c.select('b');
+    c.select(['b']);
     await tester.pumpAndSettle();
     expect(find.text('b'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -253,12 +253,13 @@ void main() {
         home: Scaffold(
           body: Diagram<String>(
             controller: c,
-            duration: Duration.zero,
-            showPorts: true,
-            editableEdgeId: 'ab',
-            ports: (_) => const [DiagramPort('out')],
-            builder: (d) =>
-                SizedBox(width: 90, height: 60, child: Text(d.item)),
+            nodeBuilder: (context, d) =>
+                SizedBox(width: 90, height: 60, child: Text(d.data)),
+            animation: DiagramAnimation(duration: Duration.zero),
+            interaction: DiagramInteraction(
+              showPorts: true,
+              editableEdgeId: 'ab',
+            ),
           ),
         ),
       ),
@@ -272,18 +273,18 @@ void main() {
       const Offset(35, 30),
     );
     await tester.pumpAndSettle();
-    expect(c.edgeById('ab').waypoints, hasLength(1));
+    expect(c.graph.edgeById('ab')!.waypoints, hasLength(1));
     c.undo();
     await tester.pumpAndSettle();
-    expect(c.edgeById('ab').waypoints, isEmpty);
+    expect(c.graph.edgeById('ab')!.waypoints, isEmpty);
     final targetPort = tester.getCenter(
       find.bySemanticsLabel('Connect from c port out'),
     );
     final reconnect = find.bySemanticsLabel('Reconnect target of ab');
     await tester.drag(reconnect, targetPort - tester.getCenter(reconnect));
     await tester.pumpAndSettle();
-    expect(c.edgeById('ab').target, 'c');
-    expect(c.edgeById('ab').targetPort, 'out');
+    expect(c.graph.edgeById('ab')!.target, 'c');
+    expect(c.graph.edgeById('ab')!.targetPort, 'out');
     c.undo();
     await tester.pumpAndSettle();
     final sourcePort = find.bySemanticsLabel('Connect from a port out');

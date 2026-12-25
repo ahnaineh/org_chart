@@ -52,27 +52,26 @@ class DiagramRelationship {
   final RelationshipAnchor? sourceAnchor, targetAnchor;
   final RelationshipJunction? sourceJunction;
   final String? bundleId;
-  final bool direct, feedback, drawArrow, orderOnCrossAxis;
+  final bool direct, feedback, orderOnCrossAxis;
   final EdgeStyle style;
   final EdgeDecoration? decoration;
-  final Map<String, Object?> data;
+  final Object? data;
   final List<Offset> waypoints;
   const DiagramRelationship({
     required this.id,
     required this.source,
     required this.target,
-    this.type = EdgeType.diagram,
+    this.type = EdgeType.connection,
     this.sourceAnchor,
     this.targetAnchor,
     this.sourceJunction,
     this.bundleId,
     this.direct = false,
     this.feedback = false,
-    this.drawArrow = true,
     this.orderOnCrossAxis = false,
     this.style = const EdgeStyle(),
     this.decoration,
-    this.data = const {},
+    this.data,
     this.waypoints = const [],
   });
 }
@@ -114,7 +113,7 @@ class GraphRelationships<E> extends DiagramRelationships<E> {
               ? null
               : PortAttachment(edge.targetPort!),
           feedback: context.feedbackEdges.contains(edge.id),
-          data: {'edge': edge},
+          data: edge.data,
           waypoints: edge.waypoints,
         ),
   ];
@@ -128,35 +127,31 @@ class TreeRelationships<E> extends DiagramRelationships<E> {
   @override
   List<DiagramRelationship> describe(RelationshipContext<E> context) => [
     for (final edge in GraphRelationships<E>().describe(context))
-      DiagramRelationship(
-        id: edge.id,
-        source: edge.source,
-        target: edge.target,
-        type: EdgeType.parentChild,
-        bundleId:
-            bundleChildren &&
-                edge.waypoints.isEmpty &&
-                !edge.feedback &&
-                edge.source != edge.target
-            ? 'parent:${edge.source}'
-            : null,
-        feedback: edge.feedback,
-        data: edge.data,
-        waypoints: edge.waypoints,
-        sourceAnchor:
-            bundleChildren &&
-                edge.waypoints.isEmpty &&
-                !edge.feedback &&
-                edge.source != edge.target
-            ? const NodeAttachment(AttachmentSide.flowEnd)
-            : edge.sourceAnchor,
-        targetAnchor:
-            bundleChildren &&
-                edge.waypoints.isEmpty &&
-                !edge.feedback &&
-                edge.source != edge.target
-            ? const NodeAttachment(AttachmentSide.flowStart)
-            : edge.targetAnchor,
-      ),
+      if (bundleChildren &&
+          edge.waypoints.isEmpty &&
+          !edge.feedback &&
+          edge.source != edge.target)
+        DiagramRelationship(
+          id: edge.id,
+          source: edge.source,
+          target: edge.target,
+          type: EdgeType.parentChild,
+          bundleId: 'parent:${edge.source}',
+          sourceAnchor: const NodeAttachment(AttachmentSide.flowEnd),
+          targetAnchor: const NodeAttachment(AttachmentSide.flowStart),
+          data: edge.data,
+        )
+      else
+        DiagramRelationship(
+          id: edge.id,
+          source: edge.source,
+          target: edge.target,
+          type: EdgeType.parentChild,
+          sourceAnchor: edge.sourceAnchor,
+          targetAnchor: edge.targetAnchor,
+          feedback: edge.feedback,
+          data: edge.data,
+          waypoints: edge.waypoints,
+        ),
   ];
 }

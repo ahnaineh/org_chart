@@ -1,5 +1,4 @@
 import 'dart:collection';
-import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
@@ -121,7 +120,7 @@ class IncrementalBranchRouter extends BranchRouter {
     List<List<Offset>> occupiedRoutes = const [],
   }) {
     final ids = targets.keys.toList()..sort();
-    final key = jsonEncode(ids);
+    final key = ids.join('\u0000');
     _seen.add(key);
     final signature = <Object?>[
       origin,
@@ -148,12 +147,13 @@ class IncrementalBranchRouter extends BranchRouter {
               ],
       );
       final nearby = added.where(old.region.overlaps).toList();
-      if (nearby.isEmpty ||
-          [
-            old.route.stem,
-            old.route.bus,
-            ...old.route.branches.values,
-          ].every((path) => pathAvoidsRectangles(path, nearby))) {
+      if (!_isStaleDetour(old, current) &&
+          (nearby.isEmpty ||
+              [
+                old.route.stem,
+                old.route.bus,
+                ...old.route.branches.values,
+              ].every((path) => pathAvoidsRectangles(path, nearby)))) {
         reused++;
         old.validate(occupiedRoutes);
         return old.route;
@@ -191,6 +191,20 @@ class IncrementalBranchRouter extends BranchRouter {
       route,
     )..validate(occupiedRoutes);
     return route;
+  }
+
+  /// Whether a unit goes out of its way near an obstacle that is gone.
+  bool _isStaleDetour(_Entry old, Set<Rect> current) {
+    if (identical(old.obstacles, current)) return false;
+    final BranchRoute(:stem, :branches) = old.route;
+    if (stem.length < 3 &&
+        (stem.last - stem.first).distance <= delegate.clearance + 1e-6 &&
+        branches.values.every((path) => path.length < 3)) {
+      return false;
+    }
+    return old.obstacles.any(
+      (rect) => !current.contains(rect) && rect.overlaps(old.region),
+    );
   }
 
   static bool _sameLanes(List<List<Offset>> a, List<List<Offset>> b) {
@@ -255,6 +269,7 @@ class _Entry {
   _Entry(this.signature, this.obstacles, this.region, this.lanes, this.route);
 }
 
+/// The units at one moment, to return to when a later attempt is discarded.
 class IncrementalBranchSnapshot {
   final Map<String, _Entry> _entries;
   final List<List<Offset>>? _lanes;

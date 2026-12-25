@@ -1,165 +1,156 @@
-import '../labels/edge_label_layout.dart';
-
 import 'package:flutter/widgets.dart';
 import '../edges/edge_models.dart';
+import '../labels/edge_label_layout.dart';
+import '../labels/edge_labels.dart';
+import '../scene/edge_scene.dart';
+import '../scene/scene_coordinates.dart';
 import 'measure_size.dart';
 
+/// Shows and measures the labels of a scene.
 class EdgeLabelLayer<E> extends StatefulWidget {
-  final List<EdgeInfo<E>> edges;
-  final Set<String> excludedIds;
-  final Widget? Function(EdgeInfo<E> edge) labelBuilder;
-  final EdgeLabelConfig config;
-  final Size graphSize;
-  final List<Rect> nodeBounds;
-  final Map<String, EdgeLabelPlacement>? placements;
-  final Map<String, Size>? measuredSizes;
-  final void Function(String, Size)? onMeasured;
-  final Map<String, List<Offset>>? paths;
-  final EdgeStyle Function(EdgeInfo<E> edge)? edgeStyleProvider;
+  final EdgeLabels<E> labels;
+  final EdgeStyler<E> styler;
+
+  /// The scene and the part of it to show, asked for again on every [repaint].
+  final EdgeScene<E> Function() scene;
+  final Rect? Function() viewport;
+  final SceneCoordinates Function() coordinates;
+
+  /// The path an edge is drawn along now, while it changes its route.
+  final List<Offset> Function(String edgeId, List<Offset> path) animate;
+  final void Function(String key, Size size) onMeasured;
+  final bool Function() isVisible;
+  final Listenable repaint;
 
   const EdgeLabelLayer({
     super.key,
-    required this.edges,
-    this.excludedIds = const {},
-    required this.labelBuilder,
-    required this.config,
-    required this.graphSize,
-    this.nodeBounds = const [],
-    this.placements,
-    this.measuredSizes,
-    this.onMeasured,
-    this.paths,
-    this.edgeStyleProvider,
+    required this.labels,
+    required this.styler,
+    required this.scene,
+    required this.viewport,
+    required this.coordinates,
+    required this.animate,
+    required this.onMeasured,
+    required this.isVisible,
+    required this.repaint,
   });
 
   @override
-  EdgeLabelLayerState<E> createState() => EdgeLabelLayerState<E>();
+  State<EdgeLabelLayer<E>> createState() => _EdgeLabelLayerState<E>();
 }
 
-class EdgeLabelLayerState<E> extends State<EdgeLabelLayer<E>> {
-  final _measurementKeys = <String, GlobalKey>{};
-
-  /// Natural, unrotated dimensions from the most recently completed layout.
-  Map<String, Size> get mountedLabelSizes => {
-    for (final entry in _measurementKeys.entries)
-      if (entry.value.currentContext?.findRenderObject() case RenderBox box)
-        if (box.attached && box.hasSize) entry.key: box.size,
-  };
-  final Map<String, Size> _sizes = {};
+class _EdgeLabelLayerState<E> extends State<EdgeLabelLayer<E>> {
+  /// Labels stay the same widgets until their edge or the application changes.
+  final Map<String, (EdgeInfo<E>, Widget?)> _built = {};
 
   @override
-  Widget build(BuildContext context) {
-    final solved =
-        widget.placements ??
-        EdgeLabelLayout.place(
-          edges: widget.edges,
-          sizes: widget.measuredSizes ?? _sizes,
-          config: widget.config,
-          graphSize: widget.graphSize,
-          nodeBounds: widget.nodeBounds,
-          paths: widget.paths,
-          edgeStyleProvider: widget.edgeStyleProvider,
-        );
-    final List<_LabelPlacement> placements = [];
+  void didUpdateWidget(EdgeLabelLayer<E> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.labels, widget.labels)) _built.clear();
+  }
 
-    for (final edge in widget.edges) {
-      if (widget.excludedIds.contains(edge.id)) continue;
-      final EdgeStyle style = edge.baseStyle.merge(
-        widget.edgeStyleProvider?.call(edge),
-      );
-      if (style.isHidden) continue;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _built.clear();
+  }
 
-      final Widget? label = widget.labelBuilder(edge);
-      if (label == null) {
-        if ((widget.measuredSizes ?? _sizes).containsKey(edge.id)) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) {
-              _sizes.remove(edge.id);
-              widget.onMeasured?.call(edge.id, Size.zero);
-            }
-          });
-        }
-        continue;
-      }
-
-      final double labelOpacity = (style.opacity ?? 1.0).clamp(0.0, 1.0);
-      if (labelOpacity <= 0) continue;
-
-      final placement = solved[edge.id];
-      if (placement == null) continue;
-      final position = placement.position, angle = placement.angle;
-
-      Widget child = label;
-      if (labelOpacity < 1.0) {
-        child = Opacity(opacity: labelOpacity, child: child);
-      }
-
-      placements.add(
-        _LabelPlacement(
-          id: edge.id,
-          position: position,
-          angle: angle,
-          child: child,
-        ),
-      );
-    }
-
-    final mountedIds = placements.map((placement) => placement.id).toSet();
-    _measurementKeys.removeWhere((id, _) => !mountedIds.contains(id));
-    if (placements.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return IgnorePointer(
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: placements.map((placement) {
-          Widget child = MeasureSize(
-            key: _measurementKeys.putIfAbsent(placement.id, GlobalKey.new),
-            onChange: (size) => _updateSize(placement.id, size),
-            child: placement.child,
-          );
-
-          if (placement.angle != 0.0) {
-            child = Transform.rotate(angle: placement.angle, child: child);
-          }
-
-          child = FractionalTranslation(
-            translation: const Offset(-0.5, -0.5),
-            child: child,
-          );
-
-          return Positioned(
-            key: ValueKey('edge-label:${placement.id}'),
-            left: placement.position.dx,
-            top: placement.position.dy,
-            child: child,
-          );
-        }).toList(),
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: ListenableBuilder(
+      listenable: widget.repaint,
+      // Nodes are laid out first, and labels depend on where they end up.
+      builder: (_, _) => LayoutBuilder(
+        builder: (_, _) => widget.isVisible()
+            ? _buildLabels(widget.scene())
+            : const SizedBox.shrink(),
       ),
+    ),
+  );
+
+  Widget _buildLabels(EdgeScene<E> scene) {
+    final edges = scene.labelsIn(widget.viewport());
+    final coordinates = widget.coordinates();
+    final paths = scene.strokes.terminalPoints;
+    // A label that was never measured is mounted at its anchor first.
+    final unplaced = {
+      for (final edge in edges)
+        if (!scene.labels.containsKey(edge.labelKey)) edge.labelKey,
+    };
+    final anchors = unplaced.isEmpty
+        ? const <String, PlacedLabel>{}
+        : LabelPlacer<E>(
+            edges: edges,
+            only: unplaced,
+            sizes: const {},
+            placement: widget.labels.placement,
+            paths: paths,
+          ).place();
+    _built.removeWhere((key, _) => !scene.labelKeys.contains(key));
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        for (final edge in edges)
+          if (scene.labels[edge.labelKey] ?? anchors[edge.labelKey]
+              case final placed?)
+            if (_label(edge) case final label?)
+              _positioned(edge, label, placed, paths[edge.id], coordinates),
+      ],
     );
   }
 
-  void _updateSize(String id, Size size) {
-    if (!mounted) return;
-    if ((widget.measuredSizes ?? _sizes)[id] == size) return;
-    widget.onMeasured?.call(id, size);
-    setState(() {
-      _sizes[id] = size;
-    });
+  Widget? _label(EdgeInfo<E> edge) {
+    final cached = _built[edge.labelKey];
+    if (cached case (final built, final label)
+        when identical(built, edge) ||
+            built.label == edge.label && built.sameGeometry(edge)) {
+      return label;
+    }
+    var label = widget.labels.builder(context, edge);
+    if (label == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onMeasured(edge.labelKey, Size.zero);
+      });
+    } else {
+      final opacity = (widget.styler.of(edge).opacity ?? 1).clamp(0.0, 1.0);
+      if (opacity < 1) label = Opacity(opacity: opacity, child: label);
+    }
+    _built[edge.labelKey] = (edge, label);
+    return label;
   }
-}
 
-class _LabelPlacement {
-  final String id;
-  final Offset position;
-  final double angle;
-  final Widget child;
-
-  const _LabelPlacement({
-    required this.id,
-    required this.position,
-    required this.angle,
-    required this.child,
-  });
+  Widget _positioned(
+    EdgeInfo<E> edge,
+    Widget label,
+    PlacedLabel placed,
+    List<Offset>? path,
+    SceneCoordinates coordinates,
+  ) {
+    if (path != null) {
+      final placement = edge.label?.placement ?? widget.labels.placement;
+      placed = placed.following(
+        path,
+        widget.animate(edge.id, path),
+        rotate: placement.rotation == LabelRotation.followEdge,
+      );
+    }
+    final center = coordinates.toCanvas(placed.position);
+    final angle = coordinates.direction == TextDirection.rtl
+        ? -placed.angle
+        : placed.angle;
+    Widget child = MeasureSize(
+      onChange: (size) => widget.onMeasured(edge.labelKey, size),
+      child: label,
+    );
+    if (angle != 0) child = Transform.rotate(angle: angle, child: child);
+    return Positioned(
+      key: ValueKey('edge-label:${edge.labelKey}'),
+      left: center.dx,
+      top: center.dy,
+      child: FractionalTranslation(
+        translation: const Offset(-.5, -.5),
+        child: child,
+      ),
+    );
+  }
 }

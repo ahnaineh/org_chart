@@ -14,6 +14,15 @@ class GroupRouteConstraints {
 class GroupBoundaryRouting {
   final double wallThickness, portalWidth;
   const GroupBoundaryRouting({this.wallThickness = 1, this.portalWidth = 24});
+
+  @override
+  bool operator ==(Object other) =>
+      other is GroupBoundaryRouting &&
+      other.wallThickness == wallThickness &&
+      other.portalWidth == portalWidth;
+  @override
+  int get hashCode => Object.hash(wallThickness, portalWidth);
+
   GroupRouteConstraints plan({
     required List<DiagramGroup> groups,
     required Map<String, Rect> bounds,

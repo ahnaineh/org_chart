@@ -1,140 +1,92 @@
 import 'dart:convert';
-import '../geometry/scene_index.dart';
+import 'dart:ui';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
 import '../edges/edge_models.dart';
+import '../geometry/path_collision.dart';
+import '../geometry/scene_index.dart';
 import 'edge_label_layout.dart';
-import 'label_routing_optimizer.dart';
+import 'edge_labels.dart';
 
-/// Label identity and incremental placement history, independent of the widget
-/// lifecycle. A cached placement survives only while its dependencies remain
-/// unchanged and its bounds are clear of the current scene.
-class EdgeLabelState<E> {
-  final Map<String, String> owners = {};
-  Map<String, Size> _sizes = {};
-  Map<String, EdgeLabelConfig?> _configs = {};
-  List<Object?> _settings = [];
-  Map<String, List<Offset>> _paths = {};
+/// One entry per label for edges that carry several.
+List<EdgeInfo<E>> expandLabels<E>(
+  List<EdgeInfo<E>> edges,
+  EdgeLabels<E>? labels,
+) {
+  final labelsOf = labels?.labelsOf;
+  if (labelsOf == null) return edges;
+  return [
+    for (final edge in edges)
+      for (final label in _unique(labelsOf(edge)))
+        edge.copyWith(label: label, labelKey: jsonEncode([edge.id, label.id])),
+  ];
+}
 
-  /// Reproject cached paths when the canvas origin changes; document geometry
-  /// remains unchanged. Placement rectangles are projected by the scene owner.
-  void translatePaths(Offset delta) {
-    if (delta == Offset.zero) return;
-    _paths = {
-      for (final e in _paths.entries)
-        e.key: [for (final p in e.value) p + delta],
-    };
-  }
-
-  List<EdgeInfo<E>> expand(
-    List<EdgeInfo<E>> geometry,
-    List<EdgeLabelSpec> Function(EdgeInfo<E>)? provider,
-  ) {
-    if (provider == null) return geometry;
-    final result = <EdgeInfo<E>>[], ids = <String>{};
-    for (final edge in geometry) {
-      for (final label in provider(edge)) {
-        final id = jsonEncode([edge.id, label.id]);
-        if (label.id.isEmpty || !ids.add(id)) {
-          throw ArgumentError('Label IDs must be nonempty and unique per edge');
-        }
-        owners[id] = edge.id;
-        result.add(edge.copyWith(id: id, label: label, ownerId: edge.id));
-      }
+List<EdgeLabel> _unique(List<EdgeLabel> labels) {
+  final ids = <String>{};
+  for (final label in labels) {
+    if (label.id.isEmpty || !ids.add(label.id)) {
+      throw ArgumentError('Label IDs must be nonempty and unique per edge');
     }
-    return result;
   }
+  return labels;
+}
 
-  Map<String, EdgeLabelPlacement> preserve({
+/// Remembers what the last label placement depended on, so that labels whose
+/// surroundings did not change stay where they are.
+class EdgeLabelState<E> {
+  Object? _settings;
+  Map<String, Size> _sizes = {};
+  Map<String, (LabelPlacement?, List<Offset>)> _anchors = {};
+
+  /// The labels among [placed] that are still valid for the current scene.
+  Map<String, PlacedLabel> preserve({
     required List<EdgeInfo<E>> labels,
-    required List<EdgeInfo<E>> routes,
-    required List<Object?> settings,
+    required Object settings,
     required Map<String, Size> sizes,
-    required Map<String, EdgeLabelPlacement> placements,
+    required Map<String, PlacedLabel> placed,
     required List<Rect> nodeBounds,
-    required EdgeLabelConfig config,
-    List<({List<Offset> points, Set<String> owners})>? physicalPaths,
-    Offset translation = Offset.zero,
-    Size? graphSize,
+    required LabelPlacement placement,
+    required List<PhysicalPath> paths,
     bool interactive = false,
   }) {
-    final fixed = <String, EdgeLabelPlacement>{};
-    if (labels.isEmpty ||
-        placements.isEmpty ||
-        !listEquals(settings, _settings)) {
-      return fixed;
-    }
-    bool samePath(List<Offset>? old, List<Offset> current) {
-      if (translation == Offset.zero) return listEquals(old, current);
-      if (old == null || old.length != current.length) return false;
-      for (var i = 0; i < old.length; i++) {
-        if (old[i] + translation != current[i]) return false;
-      }
-      return true;
-    }
-
+    final fixed = <String, PlacedLabel>{};
+    if (labels.isEmpty || placed.isEmpty || settings != _settings) return fixed;
     final nodeIndex = SceneIndex<int>({
       for (var i = 0; i < nodeBounds.length; i++) i: nodeBounds[i],
     });
-    final paths =
-        physicalPaths ??
-        [
-          for (final route in routes)
-            (points: route.points, owners: {route.id}),
-        ];
     final pathIndex = SceneIndex<int>({
       for (var i = 0; i < paths.length; i++)
         i: SceneIndex.pathBounds(paths[i].points),
     });
     final labelIndex = SceneIndex<String>({
-      for (final e in placements.entries)
-        e.key: e.value.bounds.shift(translation),
+      for (final e in placed.entries) e.key: e.value.bounds,
     });
     for (final edge in labels) {
-      var old = placements[edge.id];
+      final key = edge.labelKey, old = placed[key], anchor = _anchors[key];
       if (old == null ||
-          _sizes[edge.id] != sizes[edge.id] ||
-          _configs[edge.id] != edge.label?.config ||
-          !samePath(_paths[edge.id], edge.branchPoints ?? edge.points)) {
-        continue;
-      }
-      if (translation != Offset.zero) {
-        old = EdgeLabelPlacement(
-          old.position + translation,
-          old.angle,
-          old.bounds.shift(translation),
-        );
-      }
-      final effectiveConfig = edge.label?.config ?? config;
-      if (effectiveConfig.clampToBounds &&
-          graphSize != null &&
-          (old.bounds.left < 0 ||
-              old.bounds.top < 0 ||
-              old.bounds.right > graphSize.width ||
-              old.bounds.bottom > graphSize.height)) {
+          anchor == null ||
+          _sizes[key] != sizes[key] ||
+          anchor.$1 != edge.label?.placement ||
+          !listEquals(anchor.$2, edge.branchPoints ?? edge.points)) {
         continue;
       }
       final rect = old.bounds.inflate(
-        (edge.label?.config ?? config).overlapPadding,
+        (edge.label?.placement ?? placement).padding,
       );
       // While nodes move, labels of unmoved routes stay put unless a node covers
       // them. Lane and label conflicts are negotiated again after movement.
       if (nodeIndex.query(rect).isNotEmpty) continue;
-      if (interactive) {
-        fixed[edge.id] = old;
-        continue;
+      if (interactive ||
+          !labelIndex.query(rect).any(fixed.containsKey) &&
+              !pathIndex
+                  .query(rect)
+                  .any(
+                    (i) =>
+                        !paths[i].owners.contains(edge.id) &&
+                        pathIntersectsRect(paths[i].points, rect),
+                  )) {
+        fixed[key] = old;
       }
-      if (labelIndex.query(rect).any(fixed.containsKey) ||
-          pathIndex
-              .query(rect)
-              .any(
-                (i) =>
-                    !paths[i].owners.contains(edge.relationshipId) &&
-                    LabelRoutingOptimizer.intersects(paths[i].points, rect),
-              )) {
-        continue;
-      }
-      fixed[edge.id] = old;
     }
     return fixed;
   }
@@ -142,14 +94,16 @@ class EdgeLabelState<E> {
   void commit(
     List<EdgeInfo<E>> labels,
     Map<String, Size> sizes,
-    List<Object?> settings,
+    Object settings,
   ) {
-    _settings = List.of(settings);
+    _settings = settings;
     _sizes = Map.of(sizes);
-    _configs = {for (final edge in labels) edge.id: edge.label?.config};
-    _paths = {
+    _anchors = {
       for (final edge in labels)
-        edge.id: List.of(edge.branchPoints ?? edge.points),
+        edge.labelKey: (
+          edge.label?.placement,
+          edge.branchPoints ?? edge.points,
+        ),
     };
   }
 }

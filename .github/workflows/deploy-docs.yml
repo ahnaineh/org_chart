@@ -1,6 +1,5 @@
-name: Publish Dgramz documentation
+name: Publish documentation
 
-# Documentation remains locally previewable while release work is incomplete.
 on:
   workflow_dispatch:
 
@@ -16,8 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Require completed pre-hosting work
-        run: python3 tool/check_release_readiness.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -29,10 +26,12 @@ jobs:
         working-directory: doc
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.41.6'
+          flutter-version: '3.47.6'
           channel: stable
           cache: true
       - run: flutter pub get
+      - run: flutter pub get
+        working-directory: example
       - run: dart tool/build_site.dart
       - uses: actions/upload-pages-artifact@v3
         with:

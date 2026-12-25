@@ -1,9 +1,7 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/edges/edge_path_renderer.dart';
-import 'package:dgramz/src/edges/edge_scene_painter.dart';
+import '../internals.dart';
 
 void main() {
   testWidgets('shared family stroke applies the configured corner radius', (
@@ -19,7 +17,7 @@ void main() {
       const appearance = EdgeStyle();
       final edge = EdgeInfo<String>(
         id: 'child',
-        type: EdgeType.genogramParentChild,
+        type: EdgeType.parentChild,
         source: Node(id: 'a', data: 'a'),
         target: Node(id: 'b', data: 'b'),
         orientation: GraphOrientation.leftToRight,
@@ -30,7 +28,7 @@ void main() {
           Offset(150, 100),
         ],
         branchPoints: [Offset(100, tapY), Offset(150, tapY)],
-        baseStyle: appearance,
+        style: appearance,
         sharedPaths: [
           SharedEdgePath(
             id: 'stem',
@@ -44,17 +42,13 @@ void main() {
           ),
         ],
       );
+      final styler = EdgeStyler<String>(
+        EdgeStyle(width: 4, ending: EdgeEnding.none),
+      );
       EdgeScenePainter<String>(
-        geometry: (_) => [edge],
-        utils: EdgePathRenderer(
-          linePaint: Paint()
-            ..color = Colors.black
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 4,
-          cornerRadius: radius,
-          arrowStyle: const SolidGraphArrow(),
-          lineEndingType: LineEndingType.none,
-        ),
+        plan: () => EdgeStrokePlan.build(geometry: [edge], styler: styler),
+        styler: styler,
+        cornerRadius: radius,
       ).paint(canvas, const Size(160, 120));
       final picture = recorder.endRecording();
       final image = await picture.toImage(160, 120);

@@ -1,5 +1,7 @@
+import '../geometry/path_collision.dart';
 import 'dart:collection';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'edge_models.dart';
 import '../geometry/scene_index.dart';
 
@@ -7,30 +9,27 @@ import '../geometry/scene_index.dart';
 /// Domain adapters supply relationships; this stage resolves shared junctions.
 class EdgeStrokePlan<E> {
   final List<EdgeInfo<E>> edges;
-  final List<(List<Offset>, Paint)> sharedStrokes;
+  final List<(List<Offset>, EdgeStyle)> sharedStrokes;
   final Map<String, List<Offset>> terminalPoints;
   final Map<List<Offset>, (String, List<EdgeInfo<E>>)> sharedOwners;
   final Map<EdgeInfo<E>, _StrokeFamily<E>> _families;
-  final Object? _paintKey;
+  final EdgeStyle? _base;
   EdgeStrokePlan._(
     this.edges,
     this.sharedStrokes,
     this.terminalPoints,
     this.sharedOwners, [
     this._families = const {},
-    this._paintKey,
+    this._base,
   ]);
 
   /// Visible physical paths and the relationships that own them. Shared stems
   /// occur once; hidden logical portions are not geometry for collision scoring.
-  late final List<({List<Offset> points, Set<String> owners})> physicalPaths = [
+  late final List<PhysicalPath> physicalPaths = [
     for (final edge in edges)
-      (points: terminalPoints[edge.id]!, owners: {edge.relationshipId}),
+      (points: terminalPoints[edge.id]!, owners: {edge.id}),
     for (final entry in sharedOwners.entries)
-      (
-        points: entry.key,
-        owners: {for (final edge in entry.value.$2) edge.relationshipId},
-      ),
+      (points: entry.key, owners: {for (final edge in entry.value.$2) edge.id}),
   ];
 
   late final _edgeIndex = SceneIndex<int>({
@@ -69,18 +68,14 @@ class EdgeStrokePlan<E> {
 
   factory EdgeStrokePlan.build({
     required List<EdgeInfo<E>> geometry,
-    required Paint linePaint,
-    EdgeStyle Function(EdgeInfo<E>)? style,
+    EdgeStyler<E>? styler,
     EdgeStrokePlan<E>? previous,
   }) {
+    final styles = styler ?? EdgeStyler<E>();
     final edges = geometry
-        .where(
-          (edge) =>
-              edge.points.length >= 2 &&
-              !edge.baseStyle.merge(style?.call(edge)).isHidden,
-        )
+        .where((edge) => edge.points.length >= 2 && styles.of(edge).isVisible)
         .toList();
-    final paintedShared = <(List<Offset>, Paint)>[];
+    final paintedShared = <(List<Offset>, EdgeStyle)>[];
     final physicalOwners = <List<Offset>, (String, List<EdgeInfo<E>>)>{};
     final shared = <String, SharedEdgePath>{};
     final owners = <String, Set<String>>{};
@@ -97,10 +92,10 @@ class EdgeStrokePlan<E> {
     };
     // Strokes only interact through edges they share. Resolve each connected
     // family separately instead of comparing every stroke with the whole scene.
-    final physical = <(int, List<Offset>, Paint, String, List<EdgeInfo<E>>)>[];
-    final paintKey = _appearance(linePaint);
+    final physical =
+        <(int, List<Offset>, EdgeStyle, String, List<EdgeInfo<E>>)>[];
     final families = HashMap<EdgeInfo<E>, _StrokeFamily<E>>.identity();
-    final reusable = style == null && previous?._paintKey == paintKey
+    final reusable = styles.styleOf == null && previous?._base == styles.base
         ? previous!._families
         : <EdgeInfo<E>, _StrokeFamily<E>>{};
     for (final component in _components(edges, shared.values, owners)) {
@@ -108,8 +103,8 @@ class EdgeStrokePlan<E> {
       // An unchanged family (the same edge objects) has unchanged strokes.
       final old = reusable[component.$2.first];
       if (old != null && _sameEdges(old.edges, component.$2)) {
-        for (final (slot, points, paint, id, members) in old.strokes) {
-          physical.add((component.$1[slot].$1, points, paint, id, members));
+        for (final (slot, points, style, id, members) in old.strokes) {
+          physical.add((component.$1[slot].$1, points, style, id, members));
         }
         terminalPoints.addAll(old.terminals);
         families[component.$2.first] = old;
@@ -124,15 +119,14 @@ class EdgeStrokePlan<E> {
         owners: owners,
         related: related,
         terminalPoints: terminalPoints,
-        linePaint: linePaint,
-        style: style,
+        styler: styles,
         output: physical,
       );
       families[component.$2.first] = _StrokeFamily(
         component.$2,
         [
-          for (final (order, points, paint, id, members) in physical.skip(from))
-            (slots[order]!, points, paint, id, members),
+          for (final (order, points, style, id, members) in physical.skip(from))
+            (slots[order]!, points, style, id, members),
         ],
         {
           for (final edge in component.$2)
@@ -143,8 +137,8 @@ class EdgeStrokePlan<E> {
       );
     }
     physical.sort((a, b) => a.$1.compareTo(b.$1));
-    for (final (_, points, paint, id, members) in physical) {
-      paintedShared.add((points, paint));
+    for (final (_, points, style, id, members) in physical) {
+      paintedShared.add((points, style));
       physicalOwners[points] = (id, members);
     }
     return EdgeStrokePlan._(
@@ -153,21 +147,16 @@ class EdgeStrokePlan<E> {
       Map.unmodifiable(terminalPoints),
       Map.unmodifiable(physicalOwners),
       families,
-      paintKey,
+      styles.base,
     );
   }
 
-  /// Paint is mutable and compares by identity; strokes copy its values.
-  static Object _appearance(Paint p) => (
-    p.color,
-    p.strokeWidth,
-    p.style,
-    p.strokeCap,
-    p.strokeJoin,
-    p.strokeMiterLimit,
-    p.blendMode,
-    p.isAntiAlias,
-  );
+  static bool _sameStroke(EdgeStyle a, EdgeStyle b) =>
+      a.color == b.color &&
+      a.width == b.width &&
+      a.opacity == b.opacity &&
+      a.cap == b.cap &&
+      listEquals(a.dash, b.dash);
 
   static bool _sameEdges<E>(List<EdgeInfo<E>> a, List<EdgeInfo<E>> b) {
     if (a.length != b.length) return false;
@@ -208,7 +197,7 @@ class EdgeStrokePlan<E> {
     final result = <String, (List<(int, SharedEdgePath)>, List<EdgeInfo<E>>)>{};
     var index = 0;
     for (final path in shared) {
-      if (path.style.isHidden || path.points.length < 2) continue;
+      if (!path.style.isVisible || path.points.length < 2) continue;
       result.putIfAbsent(find(owners[path.id]!.first), () => ([], [])).$1.add((
         index++,
         path,
@@ -226,9 +215,9 @@ class EdgeStrokePlan<E> {
     required Map<String, Set<String>> owners,
     required bool Function(SharedEdgePath, SharedEdgePath) related,
     required Map<String, List<Offset>> terminalPoints,
-    required Paint linePaint,
-    required EdgeStyle Function(EdgeInfo<E>)? style,
-    required List<(int, List<Offset>, Paint, String, List<EdgeInfo<E>>)> output,
+    required EdgeStyler<E> styler,
+    required List<(int, List<Offset>, EdgeStyle, String, List<EdgeInfo<E>>)>
+    output,
   }) {
     final edges = component.$2;
     final order = [for (final entry in component.$1) entry.$1];
@@ -298,12 +287,6 @@ class EdgeStrokePlan<E> {
       return false;
     }
 
-    bool samePaint(Paint a, Paint b) =>
-        a.color == b.color &&
-        a.strokeWidth == b.strokeWidth &&
-        a.style == b.style &&
-        a.strokeCap == b.strokeCap &&
-        a.strokeJoin == b.strokeJoin;
     for (var index = 0; index < strokes.length; index++) {
       final path = strokes[index];
       final taps = {
@@ -361,10 +344,7 @@ class EdgeStrokePlan<E> {
         }
         final edge = attached.single;
         if (!owners[path.id]!.contains(edge.id) ||
-            !samePaint(
-              path.style.applyTo(linePaint),
-              edge.baseStyle.merge(style?.call(edge)).applyTo(linePaint),
-            )) {
+            !_sameStroke(styler.ofShared(path), styler.of(edge))) {
           continue;
         }
         var stop = run.length - 1;
@@ -389,12 +369,12 @@ class EdgeStrokePlan<E> {
           ..clear()
           ..addAll(reverse ? remaining.reversed : remaining);
       }
-      final paint = path.style.applyTo(linePaint);
+      final style = styler.ofShared(path);
       if (points.length >= 2) {
         output.add((
           order[index],
           List<Offset>.unmodifiable(points),
-          paint,
+          style,
           path.id,
           List.unmodifiable(
             edges.where((e) => owners[path.id]!.contains(e.id)).toList()
@@ -410,7 +390,7 @@ class EdgeStrokePlan<E> {
 /// to its slot within the family; other families may interleave in the scene.
 class _StrokeFamily<E> {
   final List<EdgeInfo<E>> edges;
-  final List<(int, List<Offset>, Paint, String, List<EdgeInfo<E>>)> strokes;
+  final List<(int, List<Offset>, EdgeStyle, String, List<EdgeInfo<E>>)> strokes;
   final Map<String, List<Offset>> terminals;
   _StrokeFamily(this.edges, this.strokes, this.terminals);
 }

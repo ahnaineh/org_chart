@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import '../../geometry/geometry.dart';
 import '../../model/graph.dart';
 import '../layout.dart';
 import 'layer_solver.dart';
@@ -295,27 +294,21 @@ class LayeredLayout extends DiagramLayout {
     var main = 0.0;
     for (var layer = 0; layer < lastRank; layer++) {
       starts[layer] = main;
-      main += heights[layer] + r.runSpacing;
+      main += heights[layer] + r.levelSpacing;
     }
-    Map<String, Offset> place(Float64List centers) {
-      var origin = double.infinity;
-      for (var i = 0; i < graph.nodeIds.length; i++) {
-        origin = math.min(origin, centers[i] - extent[i] / 2);
-      }
-      return {
-        for (var i = 0; i < graph.nodeIds.length; i++)
-          graph.nodeIds[i]: r.point(
-            centers[i] - extent[i] / 2 - origin,
-            starts[layerOf[i]] +
-                r.levelAlignment.offset(
-                  heights[layerOf[i]],
-                  r.main(graph.nodeIds[i]),
-                ),
-          ),
-      };
+    final centers = solver.align(layerPitch: r.spacing + r.levelSpacing);
+    var origin = double.infinity;
+    for (var i = 0; i < graph.nodeIds.length; i++) {
+      origin = math.min(origin, centers[i] - extent[i] / 2);
     }
-
-    final positions = place(solver.align(layerPitch: r.spacing + r.runSpacing));
+    final positions = {
+      for (final (i, id) in graph.nodeIds.indexed)
+        id: r.point(
+          centers[i] - extent[i] / 2 - origin,
+          starts[layerOf[i]] +
+              r.levelAlignment.offset(heights[layerOf[i]], r.main(id)),
+        ),
+    };
     return LayoutResult(
       positions: positions,
       sizes: r.sizes,

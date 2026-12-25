@@ -1,19 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/edges/edge_crossings.dart';
-import 'package:dgramz/src/edges/edge_path_renderer.dart';
-import 'package:dgramz/src/geometry/route_geometry.dart';
+import '../internals.dart';
 
 class CountingPathRenderer extends EdgePathRenderer {
   int builds = 0;
   CountingPathRenderer(List<Rect> obstacles, {super.arrowHeadLength = 10})
-    : super(
-        linePaint: Paint(),
-        cornerRadius: 10,
-        arrowStyle: const SolidGraphArrow(),
-        obstacles: obstacles,
-      );
+    : super(cornerRadius: 10, obstacles: obstacles);
   @override
   Path buildPath(List<Offset> points) {
     builds++;
@@ -70,8 +62,16 @@ void main() {
   test('arrow size invalidates crossing clearance without rerounding', () {
     final resolver = EdgeCrossingResolver();
     const strokes = {
-      'a': CrossingStroke([Offset.zero, Offset(100, 0)], {'a'}),
-      'b': CrossingStroke([Offset(80, -50), Offset(80, 15)], {'b'}),
+      'a': CrossingStroke(
+        [Offset.zero, Offset(100, 0)],
+        {'a'},
+        hasEnding: true,
+      ),
+      'b': CrossingStroke(
+        [Offset(80, -50), Offset(80, 15)],
+        {'b'},
+        hasEnding: true,
+      ),
     };
     const settings = EdgeCrossings(style: EdgeCrossingStyle.gap);
     final initial = CountingPathRenderer([]);

@@ -1,0 +1,48 @@
+---
+title: Family trees
+sidebar_position: 5
+---
+
+# Family trees
+
+A `GenogramController` knows about two parents and marriages. Children branch
+off the line between their parents.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+class Person {
+  final String id;
+  final String? father, mother;
+  final List<String> spouses;
+  const Person(this.id, {this.father, this.mother, this.spouses = const []});
+}
+
+final family = GenogramController(
+  items: const [
+    Person('Omar', spouses: ['Lina']),
+    Person('Lina'),
+    Person('Sami', father: 'Omar', mother: 'Lina'),
+  ],
+  idOf: (person) => person.id,
+  fatherOf: (person) => person.father,
+  motherOf: (person) => person.mother,
+  spousesOf: (person) => person.spouses,
+);
+
+Widget familyTree() => Diagram(
+  controller: family,
+  nodeBuilder: (context, node) => Card(child: Text(node.data.id)),
+);
+```
+
+- Naming a marriage on one side is enough.
+- `marriageStatusOf` marks marriages as separated or divorced, drawn with one or
+  two slashes.
+- Give the controller a `GenogramStyle` for the lines of marriages and children.
+  By default every marriage gets its own color.
+- People who are referred to but not in the list are ignored.
+
+Everything else works as in any other diagram, including dragging, labels, undo
+and export.

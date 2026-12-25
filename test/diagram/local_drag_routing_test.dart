@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 class _SeparatedLayout extends DiagramLayout {
   const _SeparatedLayout();
@@ -30,7 +30,7 @@ void main() {
     final router = _CountingRouter();
     final controller = DiagramController<String>(
       items: [for (var i = 0; i < 8; i++) '$i'],
-      idProvider: (s) => s,
+      idOf: (s) => s,
       layout: const _SeparatedLayout(),
       edges: [
         for (var i = 0; i < 8; i += 2)
@@ -42,22 +42,20 @@ void main() {
       MaterialApp(
         home: Diagram<String>(
           controller: controller,
-          router: router,
-          duration: Duration.zero,
-          edgeTransitionDuration: Duration.zero,
-          backgroundRoutingThreshold: null,
-          nodeSizeProvider: (_) => const Size(60, 40),
-          builder: (d) => SizedBox(width: 60, height: 40, child: Text(d.item)),
+          nodeBuilder: (context, d) =>
+              SizedBox(width: 60, height: 40, child: Text(d.data)),
+          animation: DiagramAnimation(
+            duration: Duration.zero,
+            routeDuration: Duration.zero,
+          ),
+          routing: RoutingOptions(router: router, backgroundThreshold: null),
+          nodeSizeOf: (_) => const Size(60, 40),
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(
-      await tester.runAsync(
-        () => controller.arrange(
-          coordinator: const LayoutRoutingCoordinator(maxPasses: 1),
-        ),
-      ),
+      await tester.runAsync(() => controller.arrange(maxPasses: 1)),
       isTrue,
     );
     await tester.pumpAndSettle();
@@ -67,11 +65,7 @@ void main() {
     router.batches.clear();
     controller.draggedNodeId = '0';
     for (var step = 1; step <= 3; step++) {
-      controller.moveNode(
-        '0',
-        before['0']! + Offset(step * 5.0, 0),
-        recordHistory: false,
-      );
+      controller.moveNode('0', before['0']! + Offset(step * 5.0, 0));
       await tester.pumpAndSettle();
     }
     controller.draggedNodeId = null;

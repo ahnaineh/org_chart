@@ -1,11 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/edges/edge_crossings.dart';
-import 'package:dgramz/src/edges/edge_path_renderer.dart';
-import 'package:dgramz/src/routing/boundary_branch_router.dart';
-import 'package:dgramz/src/geometry/route_geometry.dart';
+import '../internals.dart';
 
 void main() {
   test(
@@ -13,32 +9,27 @@ void main() {
     () async {
       final controller = DiagramController<String>(
         items: ['a', 'b'],
-        idProvider: (s) => s,
+        idOf: (s) => s,
         edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
       );
       for (final node in controller.nodes) {
         node.size = const Size(40, 40);
       }
-      controller.layoutOverride = ConstrainedLayout(
+      controller.layout = ConstrainedLayout(
         base: const TreeLayout(),
         constraints: LayoutConstraints(pinned: const {'a': Offset(100, 120)}),
       );
-      final scheduler = LayoutScheduler(
-        executor: (algorithm, request) async => algorithm.layout(request),
+      controller.layoutScheduler = LayoutScheduler(
+        start: (layout, request) =>
+            BackgroundJob(Future.value(layout.layout(request)), () {}),
       );
-      expect(await controller.arrange(scheduler: scheduler), isTrue);
-      expect(controller.nodePosition('a'), const Offset(100, 120));
-      expect(controller.lastArrangement, isNotNull);
-      expect(
-        controller.lastArrangement!.layout.positions['a'],
-        controller.nodePosition('a'),
-      );
-      scheduler.dispose();
+      expect(await controller.arrange(), isTrue);
+      expect(controller.nodeById('a')!.position, const Offset(100, 120));
       controller.dispose();
     },
   );
 
-  test('coordinated layout retains exact pins', () {
+  test('coordinated layout retains exact pins', () async {
     final graph = DiagramGraph(
       nodes: ['a', 'b'],
       edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
@@ -47,27 +38,32 @@ void main() {
       graph: graph,
       sizes: {'a': const Size(40, 40), 'b': const Size(40, 40)},
     );
-    final result = const LayoutRoutingCoordinator().solve(
-      base: ConstrainedLayout(
+    final result = await arrangeForRouting(
+      maxPasses: 4,
+      layout: ConstrainedLayout(
         base: const TreeLayout(),
         constraints: LayoutConstraints(pinned: {'a': const Offset(100, 120)}),
       ),
       request: request,
+      place: (layout, request) async => layout.layout(request),
+      evaluate: (_) async =>
+          const RoutingFeedback(conflicts: 1, cost: 0, isCrowded: true),
+      isCancelled: () => false,
     );
-    expect(result.layout.positions['a'], const Offset(100, 120));
+    expect(result!.positions['a'], const Offset(100, 120));
   });
   test('nested groups survive clipboard remapping and undo', () {
     final c = DiagramController<String>(
       items: ['a', 'b'],
-      idProvider: (s) => s,
+      idOf: (s) => s,
       groups: [
         DiagramGroup(id: 'inner', members: ['a'], parentId: 'outer'),
         DiagramGroup(id: 'outer', members: ['b']),
       ],
     );
     final editor = DiagramEditor(c);
-    c.select('a');
-    c.select('b', additive: true);
+    c.select(['a']);
+    c.select(['b'], add: true);
     final clipboard = editor.copy();
     editor.paste(clipboard, clone: (item, id) => id, newId: (id) => 'copy:$id');
     final inner = c.graph.groups.firstWhere((g) => g.id == 'copy:inner');
@@ -82,20 +78,13 @@ void main() {
   test(
     'alignment snapping and final grid snapping do not apply pointer motion twice',
     () {
-      final c = DiagramController<String>(
-        items: ['a', 'b'],
-        idProvider: (s) => s,
-      );
+      final c = DiagramController<String>(items: ['a', 'b'], idOf: (s) => s);
       c.resizeNode('a', const Size(10, 10));
       c.resizeNode('b', const Size(10, 10));
       c.moveNode('a', const Offset(10, 10));
       c.moveNode('b', const Offset(42, 60));
-      c.select('a');
-      final context = DiagramToolContext(
-        commands: c.commands,
-        nodeBounds: (id) => c.nodePosition(id) & c.nodeSize(id),
-        nodeIds: () => c.graph.nodeIds,
-      );
+      c.select(['a']);
+      final context = DiagramToolContext(controller: c);
       final tool = AlignmentMoveTool(gridSize: 10);
       c.beginInteraction();
       tool.start(
@@ -113,12 +102,12 @@ void main() {
           delta: Offset(29, 0),
         ),
       );
-      expect(c.nodePosition('a').dx, 42);
+      expect(c.nodeById('a')!.position.dx, 42);
       tool.end(
         context,
         const DiagramPointerEvent(nodeId: 'a', phase: DiagramPointerPhase.end),
       );
-      expect(c.nodePosition('a').dx, 40);
+      expect(c.nodeById('a')!.position.dx, 40);
       c.endInteraction();
       c.dispose();
     },
@@ -128,12 +117,7 @@ void main() {
     'b': const CrossingStroke([Offset(100, 0), Offset(100, 200)], {'b'}),
   };
   EdgePathRenderer renderer([List<Rect> obstacles = const []]) =>
-      EdgePathRenderer(
-        linePaint: Paint(),
-        cornerRadius: 10,
-        arrowStyle: const SolidGraphArrow(),
-        obstacles: obstacles,
-      );
+      EdgePathRenderer(cornerRadius: 10, obstacles: obstacles);
   test('gaps are missing geometry and cached; unrelated crossings only', () {
     final resolver = EdgeCrossingResolver();
     final paths = resolver.resolve(
@@ -204,11 +188,7 @@ void main() {
         ),
         'b': const CrossingStroke([Offset(100, 0), Offset(100, 200)], {'b'}),
       },
-      EdgePathRenderer(
-        linePaint: Paint(),
-        cornerRadius: 0,
-        arrowStyle: const SolidGraphArrow(),
-      ),
+      EdgePathRenderer(cornerRadius: 0),
       const EdgeCrossings(style: EdgeCrossingStyle.bridge),
     );
     expect(paths['a']!.computeMetrics().single.length, closeTo(182, .01));
@@ -219,18 +199,18 @@ void main() {
     () {
       final c = DiagramController<String>(
         items: ['x', 'y'],
-        idProvider: (s) => s,
+        idOf: (s) => s,
         edges: const [DiagramEdge(id: 'a', source: 'x', target: 'y')],
       );
       final editor = DiagramEditor(c), resolver = EdgeCrossingResolver();
       final edge = EdgeInfo<String>(
         id: 'a',
-        type: EdgeType.diagram,
+        type: EdgeType.connection,
         source: c.nodes.first,
         target: c.nodes.last,
         orientation: GraphOrientation.topToBottom,
         points: strokes['a']!.points,
-        baseStyle: const EdgeStyle(),
+        style: const EdgeStyle(),
       );
       resolver.resolve(
         strokes,
@@ -264,14 +244,15 @@ void main() {
       c.dispose();
     },
   );
-  test('crossing budget is explicit and touching ends stay whole', () {
-    final resolver = EdgeCrossingResolver();
+  test('crossings are limited in number and touching ends stay whole', () {
+    var resolver = EdgeCrossingResolver(maxComparisons: 0);
     resolver.resolve(
       strokes,
       renderer(),
-      const EdgeCrossings(style: EdgeCrossingStyle.gap, comparisonBudget: 0),
+      const EdgeCrossings(style: EdgeCrossingStyle.gap),
     );
-    expect(resolver.budgetExceeded, isTrue);
+    expect(resolver.crossings, 0);
+    resolver = EdgeCrossingResolver();
     resolver.resolve(
       {
         'a': strokes['a']!,
@@ -296,7 +277,7 @@ void main() {
       'inner': Rect.fromLTWH(20, 20, 160, 120),
       'outer': Rect.fromLTWH(0, 0, 220, 200),
     };
-    final result = routeBoundaryBundle(
+    final result = BranchRequest(
       source: 's',
       targetIds: {'a': 'a', 'b': 'b'},
       origin: source.bottomCenter,
@@ -305,11 +286,10 @@ void main() {
       targetPorts: {for (final e in targets.entries) e.key: e.value.topCenter},
       obstacles: [source, ...targets.values],
       orientation: GraphOrientation.topToBottom,
-      router: const OrthogonalEdgeRouter(clearance: 8),
       boundary: const GroupBoundaryRouting(),
       groups: groups,
       groupBounds: bounds,
-    );
+    ).route(const OrthogonalEdgeRouter(clearance: 8), const BranchRouter());
     expect(result.avoidedObstacles, isTrue);
     for (final id in targets.keys) {
       expect(result.paths[id]!.take(result.stem.length), result.stem);
@@ -343,9 +323,7 @@ void main() {
       final result = algorithm.layout(request);
       expect(result.positions['root']!.dy, lessThan(result.positions['a']!.dy));
       expect(
-        LayoutProtocol.readAlgorithm(
-          LayoutProtocol.algorithm(algorithm),
-        ).layout(request).positions,
+        decodeLayout(encodeLayout(algorithm)).layout(request).positions,
         result.positions,
       );
       final a = result.positions['a']! & request.sizes['a']!,
@@ -358,26 +336,29 @@ void main() {
       expect(route.avoidedObstacles, isTrue);
     },
   );
-  test(
-    'coordinator accepts only better feedback and preserves a best candidate',
-    () {
-      final request = LayoutRequest(
-        graph: DiagramGraph(nodes: ['a'], edges: const []),
-        sizes: {'a': const Size(40, 40)},
-      );
-      var calls = 0;
-      final result = const LayoutRoutingCoordinator(maxPasses: 3).solve(
-        base: const TreeLayout(),
-        request: request,
-        evaluate: (layout) => RoutingFeedback(
-          conflicts: ++calls == 2 ? 0 : 1,
+  test('arranging tries more room while crowded and keeps the best', () async {
+    final request = LayoutRequest(
+      graph: DiagramGraph(nodes: ['a', 'b']),
+      sizes: {'a': const Size(40, 40), 'b': const Size(40, 40)},
+    );
+    final results = <LayoutResult>[];
+    final best = await arrangeForRouting(
+      layout: const TreeLayout(),
+      request: request,
+      maxPasses: 3,
+      place: (layout, request) async => layout.layout(request),
+      evaluate: (layout) async {
+        results.add(layout);
+        return RoutingFeedback(
+          conflicts: results.length == 2 ? 0 : 1,
           cost: 10,
-          reservations: {'a': const RoutingReservation(bottom: 20)},
-        ),
-      );
-      expect(result.passes, 3);
-      expect(result.feedback.conflicts, 0);
-      expect(calls, 3);
-    },
-  );
+          isCrowded: true,
+        );
+      },
+      isCancelled: () => false,
+    );
+    expect(results, hasLength(3));
+    expect(best, same(results[1]));
+    expect(results[2].bounds.width, greaterThan(results[1].bounds.width));
+  });
 }

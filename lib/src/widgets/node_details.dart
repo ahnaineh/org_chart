@@ -1,58 +1,67 @@
-/// Contains all necessary properties that are passed to the node builder function
-/// to customize the appearance and behavior of each node in the graph.
-class NodeBuilderDetails<T> {
-  final bool isSelected;
+import 'package:flutter/foundation.dart';
 
-  /// The data item associated with this node
-  final T item;
+/// The state of a node, for building its widget.
+@immutable
+class NodeDetails<E> {
+  final String id;
 
-  /// The depth level of the node in the hierarchy (starts at 1 for root nodes)
+  /// The item that the node stands for.
+  final E data;
+
+  /// Depth in the diagram, starting at 1.
   final int level;
 
-  /// Function to toggle the visibility of children nodes
-  /// - Pass true to hide subnodes
-  /// - Pass false to show subnodes
-  /// - Pass null to toggle current state
-  final void Function({bool? hide, bool center}) hideNodes;
+  /// Number of connections leading out of the node.
+  final int childCount;
+  final bool isSelected;
 
-  /// Whether the subnodes of this node are currently hidden/collapsed
-  final bool nodesHidden;
+  /// Whether everything reachable only through this node is hidden.
+  final bool isCollapsed;
+  final bool isDragged;
 
-  /// Whether this node is currently being dragged
-  final bool isBeingDragged;
+  /// Whether the dragged node would be dropped on this one.
+  final bool isDropTarget;
 
-  /// Whether this node is currently being overlapped by another dragged node
-  final bool isOverlapped;
+  final VoidCallback _toggleCollapsed;
 
-  /// Creates a details object with all required node properties
-  const NodeBuilderDetails({
+  const NodeDetails({
+    required this.id,
+    required this.data,
+    this.level = 1,
+    this.childCount = 0,
     this.isSelected = false,
-    required this.item,
-    required this.level,
-    required this.hideNodes,
-    required this.nodesHidden,
-    required this.isBeingDragged,
-    required this.isOverlapped,
-  });
+    this.isCollapsed = false,
+    this.isDragged = false,
+    this.isDropTarget = false,
+    VoidCallback toggleCollapsed = _nothing,
+  }) : _toggleCollapsed = toggleCollapsed;
 
-  /// Creates a copy of this object with the specified fields replaced
-  NodeBuilderDetails<T> copyWith({
-    bool? isSelected,
-    T? item,
-    int? level,
-    void Function({bool? hide, bool center})? hideNodes,
-    bool? nodesHidden,
-    bool? isBeingDragged,
-    bool? isOverlapped,
-  }) {
-    return NodeBuilderDetails<T>(
-      isSelected: isSelected ?? this.isSelected,
-      item: item ?? this.item,
-      level: level ?? this.level,
-      hideNodes: hideNodes ?? this.hideNodes,
-      nodesHidden: nodesHidden ?? this.nodesHidden,
-      isBeingDragged: isBeingDragged ?? this.isBeingDragged,
-      isOverlapped: isOverlapped ?? this.isOverlapped,
-    );
-  }
+  static void _nothing() {}
+
+  /// Hides or shows everything below the node.
+  void toggleCollapsed() => _toggleCollapsed();
+
+  @override
+  bool operator ==(Object other) =>
+      other is NodeDetails<E> &&
+      other.id == id &&
+      identical(other.data, data) &&
+      other.level == level &&
+      other.childCount == childCount &&
+      other.isSelected == isSelected &&
+      other.isCollapsed == isCollapsed &&
+      other.isDragged == isDragged &&
+      other.isDropTarget == isDropTarget;
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    identityHashCode(data),
+    level,
+    childCount,
+    isSelected,
+    isCollapsed,
+    isDragged,
+    isDropTarget,
+  );
 }

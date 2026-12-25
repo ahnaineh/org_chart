@@ -1,8 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/geometry/route_geometry.dart';
+import '../internals.dart';
 
 void main() {
   test('scene rerouting never worsens its geometric objective', () {
@@ -20,7 +19,7 @@ void main() {
         ),
     };
     final baseline = const OrthogonalEdgeRouter(
-      optimizationPasses: 0,
+      refine: false,
     ).routeAll(requests);
     final improved = const OrthogonalEdgeRouter().routeAll(requests);
     double cost(Map<String, EdgeRoute> routes) =>
@@ -138,8 +137,8 @@ void main() {
   });
   DiagramController<String> nested() => DiagramController(
     items: ['a', 'b', 'c', 'x'],
-    idProvider: (s) => s,
-    groupDataBuilder: (g) => g.id,
+    idOf: (s) => s,
+    groupItemOf: (g) => g.id,
     edges: const [
       DiagramEdge(id: 'ab', source: 'a', target: 'b'),
       DiagramEdge(id: 'bc', source: 'b', target: 'c'),
@@ -171,11 +170,11 @@ void main() {
         ('inner', 'x'),
       });
       c.performLayout();
-      final old = c.nodePosition('b');
+      final old = c.nodeById('b')!.position;
       c.moveGroup('inner', const Offset(20, 30));
-      expect(c.nodePosition('b'), old + const Offset(20, 30));
+      expect(c.nodeById('b')!.position, old + const Offset(20, 30));
       c.undo();
-      expect(c.nodePosition('b'), old);
+      expect(c.nodeById('b')!.position, old);
       c.undo();
       expect(c.sceneGraph.nodeIds.toSet(), c.graph.nodeIds.toSet());
     },
@@ -195,7 +194,7 @@ void main() {
       );
       final c = DiagramController(
         items: ['a'],
-        idProvider: (s) => s,
+        idOf: (s) => s,
         groups: [
           DiagramGroup(id: 'g', members: ['a']),
         ],
@@ -216,7 +215,7 @@ void main() {
       c.resizeNode('a', const Size(160, 90));
       c.setGroupCollapsed('inner', true);
       final codec = DiagramCodec<String>(
-        idProvider: (s) => s,
+        idOf: (s) => s,
         encodeItem: (s) => s,
         decodeItem: (v) => v as String,
       );
@@ -224,12 +223,12 @@ void main() {
       final archive = codec.decode(serialized);
       final target = DiagramController(
         items: ['old'],
-        idProvider: (s) => s,
-        groupDataBuilder: (g) => g.id,
+        idOf: (s) => s,
+        groupItemOf: (g) => g.id,
       );
       addTearDown(target.dispose);
       target.restoreArchive(archive);
-      expect(target.nodePosition('a'), const Offset(45, 60));
+      expect(target.nodeById('a')!.position, const Offset(45, 60));
       expect(target.graph.edges.singleWhere((e) => e.id == 'cx').waypoints, [
         const Offset(200, 150),
       ]);

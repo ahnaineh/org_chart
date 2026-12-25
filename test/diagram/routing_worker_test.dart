@@ -2,10 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/worker/routing_protocol.dart';
-import 'package:dgramz/src/worker/geometry_protocol.dart';
-import 'package:dgramz/src/worker/message_executor_native.dart';
+import '../internals.dart';
 
 Map<String, EdgeRouteRequest> fixture(GraphOrientation orientation) => {
   'first': EdgeRouteRequest(
@@ -132,7 +129,10 @@ void main() {
   test(
     'unknown geometry operations fail in native and shared dispatch',
     () async {
-      final message = <String, Object?>{'operation': 'unknown', 'version': 1};
+      final message = <String, Object?>{
+        'operation': 'unknown',
+        'version': protocolVersion,
+      };
       expect(() => executeGeometryMessage(message), throwsFormatException);
       final execution = startMessage(message);
       await expectLater(
@@ -141,7 +141,7 @@ void main() {
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            contains('Unknown geometry operation'),
+            contains('Unknown operation'),
           ),
         ),
       );
@@ -177,7 +177,7 @@ void main() {
   test('JSON protocol preserves every built-in router and orientation', () {
     for (final router in <EdgeRouter>[
       const StraightEdgeRouter(distributePorts: false),
-      const OrthogonalEdgeRouter(clearance: 64, bendPenalty: 0),
+      const OrthogonalEdgeRouter(clearance: 64, costs: RoutingCosts(bend: 0)),
       const OrthogonalEdgeRouter(
         clearance: 39,
         feedbackSide: PortSide.left,
@@ -208,7 +208,7 @@ void main() {
     ]) {
       final requests = fixture(GraphOrientation.leftToRight);
       final process = await Process.start('node', [
-        'tool/worker_host.cjs',
+        'test/worker_host.cjs',
         'assets/diagram_worker.js',
       ]);
       process.stdin.write(jsonEncode(RoutingProtocol.encode(router, requests)));
@@ -233,59 +233,25 @@ void main() {
     }
   });
 
-  test(
-    'native execution owns cancellation and reports transfer diagnostics',
-    () async {
-      final requests = fixture(GraphOrientation.topToBottom);
-      RoutingRunDiagnostics? report;
-      final job = startRouting(
-        const OrthogonalEdgeRouter(),
-        requests,
-        onDiagnostics: (d) => report = d,
-      );
-      compare(
-        await job.result,
-        const OrthogonalEdgeRouter().routeAll(requests),
-      );
-      expect(report!.edges, 3);
-      expect(report!.requestBytes, greaterThan(0));
-      final cancelled = startRouting(const OrthogonalEdgeRouter(), requests);
-      final expectation = expectLater(
-        cancelled.result,
-        throwsA(isA<GeometryCancelled>()),
-      );
-      cancelled.cancel();
-      await expectation;
-    },
-  );
-
-  test(
-    'scheduler discards superseded work and rejects use after dispose',
-    () async {
-      final scheduler = RoutingScheduler();
-      final first = scheduler.schedule(
-        const OrthogonalEdgeRouter(),
-        fixture(GraphOrientation.topToBottom),
-      );
-      final second = scheduler.schedule(
-        const StraightEdgeRouter(),
-        fixture(GraphOrientation.leftToRight),
-      );
-      expect(await first, isNull);
-      expect(await second, isNotNull);
-      scheduler.dispose();
-      await expectLater(
-        scheduler.schedule(const StraightEdgeRouter(), {}),
-        throwsStateError,
-      );
-    },
-  );
-
-  test('protocol rejects mismatched identity and unsupported versions', () {
-    expect(
-      () => RoutingProtocol.execute({'version': 8}),
-      throwsFormatException,
+  test('native execution owns cancellation', () async {
+    final requests = fixture(GraphOrientation.topToBottom);
+    const router = OrthogonalEdgeRouter();
+    final message = RoutingProtocol.encode(router, requests);
+    compare(
+      RoutingProtocol.decode(await startMessage(message).result, requests.keys),
+      router.routeAll(requests),
     );
+    final cancelled = startMessage(message);
+    final expectation = expectLater(
+      cancelled.result,
+      throwsA(isA<GeometryCancelled>()),
+    );
+    cancelled.cancel();
+    await expectation;
+  });
+
+  test('protocol rejects other versions and mismatched replies', () {
+    expect(() => executeGeometryMessage({'version': 1}), throwsFormatException);
     final reply = RoutingProtocol.execute(
       RoutingProtocol.encode(
         const StraightEdgeRouter(),

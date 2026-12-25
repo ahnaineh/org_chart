@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 void main() {
   Widget view(
@@ -14,9 +14,9 @@ void main() {
         textDirection: direction,
         child: Diagram<String>(
           controller: c,
-          duration: Duration.zero,
-          builder: (d) =>
-              SizedBox(width: width, height: 50, child: Text(d.item)),
+          nodeBuilder: (context, d) =>
+              SizedBox(width: width, height: 50, child: Text(d.data)),
+          animation: DiagramAnimation(duration: Duration.zero),
         ),
       ),
     ),
@@ -24,7 +24,7 @@ void main() {
   testWidgets(
     'default size changes preserve positions when no overlap exists',
     (tester) async {
-      final c = DiagramController(items: ['a', 'b'], idProvider: (e) => e);
+      final c = DiagramController(items: ['a', 'b'], idOf: (e) => e);
       await tester.pumpWidget(view(c));
       await tester.pumpAndSettle();
       final positions = c.nodes.map((n) => n.position).toList();
@@ -44,8 +44,8 @@ void main() {
   testWidgets(
     'controller replacement detaches old state and attaches new state',
     (tester) async {
-      final a = DiagramController(items: ['a'], idProvider: (e) => e),
-          b = DiagramController(items: ['b'], idProvider: (e) => e);
+      final a = DiagramController(items: ['a'], idOf: (e) => e),
+          b = DiagramController(items: ['b'], idOf: (e) => e);
       await tester.pumpWidget(view(a));
       await tester.pumpAndSettle();
       await tester.pumpWidget(view(b));
@@ -66,8 +66,8 @@ void main() {
   testWidgets('opt-in relayout reflows measured size changes', (tester) async {
     final c = DiagramController(
       items: ['a', 'b'],
-      idProvider: (e) => e,
-      sizeChangeAction: SizeChangeAction.relayout,
+      idOf: (e) => e,
+      sizeChange: const SizeChangePolicy.relayout(),
     );
     await tester.pumpWidget(view(c));
     await tester.pumpAndSettle();
@@ -85,7 +85,7 @@ void main() {
   testWidgets('RTL hit testing selects the visually correct node', (
     tester,
   ) async {
-    final c = DiagramController(items: ['a', 'b'], idProvider: (e) => e);
+    final c = DiagramController(items: ['a', 'b'], idOf: (e) => e);
     await tester.pumpWidget(view(c, direction: TextDirection.rtl));
     await tester.pumpAndSettle();
     await tester.tap(find.text('a'));
@@ -94,7 +94,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
   testWidgets('dragging updates geometry and undo restores it', (tester) async {
-    final c = DiagramController(items: ['a', 'b'], idProvider: (e) => e);
+    final c = DiagramController(items: ['a', 'b'], idOf: (e) => e);
     await tester.pumpWidget(view(c));
     await tester.pumpAndSettle();
     final before = c.nodes.first.position;
@@ -117,7 +117,7 @@ void main() {
   ) async {
     final c = DiagramController(
       items: ['a', 'b', 'c'],
-      idProvider: (e) => e,
+      idOf: (e) => e,
       edges: [
         const DiagramEdge(id: 'ac', source: 'a', target: 'c'),
         const DiagramEdge(id: 'bc', source: 'b', target: 'c'),
@@ -136,27 +136,25 @@ void main() {
     expect(find.text('c'), findsOneWidget);
   });
   testWidgets('exports produce PNG and PDF bytes', (tester) async {
-    final c = DiagramController(items: ['a'], idProvider: (e) => e);
+    final c = DiagramController(items: ['a'], idOf: (e) => e);
     await tester.pumpWidget(view(c));
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
-      final imageExport = c.exportAsImage();
+      final imageExport = c.exportImage();
       await tester.pumpAndSettle();
       final png = await imageExport;
       expect(png, isNotNull);
-      expect(png!.take(4), [137, 80, 78, 71]);
-      final pdfExport = c.exportAsPdf();
+      expect(png.take(4), [137, 80, 78, 71]);
+      final pdfExport = c.exportPdf();
       await tester.pumpAndSettle();
       final pdf = await pdfExport;
-      expect(pdf, isNotNull);
-      final bytes = await pdf!.save();
-      expect(String.fromCharCodes(bytes.take(4)), '%PDF');
+      expect(String.fromCharCodes(pdf.take(4)), '%PDF');
     });
   });
   testWidgets(
     'resize constrains the actual widget and undo restores intrinsic size',
     (tester) async {
-      final c = DiagramController(items: ['a'], idProvider: (e) => e);
+      final c = DiagramController(items: ['a'], idOf: (e) => e);
       await tester.pumpWidget(view(c));
       await tester.pumpAndSettle();
       c.resizeNode('a', const Size(220, 90));
@@ -168,7 +166,7 @@ void main() {
     },
   );
   testWidgets('keyboard undo invokes diagram history', (tester) async {
-    final c = DiagramController(items: ['a'], idProvider: (e) => e);
+    final c = DiagramController(items: ['a'], idOf: (e) => e);
     await tester.pumpWidget(view(c));
     await tester.pumpAndSettle();
     c.upsertItem('b');

@@ -1,165 +1,109 @@
 import '../geometry/geometry.dart';
-import '../model/graph.dart';
 import '../layout/layout.dart';
-import '../routing/edge_router.dart';
-import '../routing/branch_router.dart';
 import '../routing/branch_request.dart';
+import '../routing/branch_router.dart';
+import '../routing/edge_router.dart';
 import '../routing/group_boundaries.dart';
+import 'geometry_json.dart';
 import 'routing_protocol.dart';
 
-class BranchProtocol {
-  static List<double> point(Offset p) => [p.dx, p.dy];
-  static List<double> rect(Rect r) => [r.left, r.top, r.right, r.bottom];
-  static Offset readPoint(dynamic p) {
-    final result = Offset((p[0] as num).toDouble(), (p[1] as num).toDouble());
-    if (!result.isFinite) {
-      throw const FormatException('Non-finite branch point');
-    }
-    return result;
-  }
-
-  static Rect readRect(dynamic r) {
-    final result = Rect.fromLTRB(
-      (r[0] as num).toDouble(),
-      (r[1] as num).toDouble(),
-      (r[2] as num).toDouble(),
-      (r[3] as num).toDouble(),
-    );
-    if (!result.isFinite || result.width < 0 || result.height < 0) {
-      throw const FormatException('Invalid branch rectangle');
-    }
-    return result;
-  }
-
+/// Sends the routing of one bundle of edges to the worker and back.
+abstract final class BranchProtocol {
   static Map<String, Object?> encode(
     EdgeRouter router,
     BranchRouter branches,
     BranchRequest request,
   ) {
+    final boundary = request.boundary;
     if (branches.runtimeType != BranchRouter ||
-        (request.boundary != null &&
-            request.boundary.runtimeType != GroupBoundaryRouting)) {
-      throw UnsupportedError('Custom branch policies execute synchronously');
+        boundary != null && boundary.runtimeType != GroupBoundaryRouting) {
+      throw UnsupportedError('The worker only knows the built-in routers');
     }
     return {
+      'version': protocolVersion,
       'operation': 'branch',
-      'version': 1,
       'router': RoutingProtocol.router(router),
       'clearance': branches.clearance,
-      'fraction': branches.branchFraction,
+      'branchFraction': branches.branchFraction,
       'source': request.source,
       'targetIds': request.targetIds,
-      'origin': point(request.origin),
-      'parent': rect(request.parentBounds),
-      'targets': {
-        for (final e in request.targets.entries) e.key: rect(e.value),
-      },
-      'ports': {
-        for (final e in request.targetPorts.entries) e.key: point(e.value),
-      },
-      'obstacles': request.obstacles.map(rect).toList(),
-      'occupied': request.occupiedRoutes
-          .map((p) => p.map(point).toList())
-          .toList(),
+      'origin': encodePoint(request.origin),
+      'parentBounds': encodeRect(request.parentBounds),
+      'targets': encodeMap(request.targets, encodeRect),
+      'targetPorts': encodeMap(request.targetPorts, encodePoint),
+      'obstacles': [for (final rect in request.obstacles) encodeRect(rect)],
+      'occupiedRoutes': [
+        for (final path in request.occupiedRoutes) encodePath(path),
+      ],
       'orientation': request.orientation.name,
-      'boundary': request.boundary == null
+      'boundary': boundary == null
           ? null
-          : [request.boundary!.wallThickness, request.boundary!.portalWidth],
-      'groups': [
-        for (final g in request.groups)
-          {'id': g.id, 'parent': g.parentId, 'members': g.members.toList()},
-      ],
-      'bounds': {
-        for (final e in request.groupBounds.entries) e.key: rect(e.value),
-      },
+          : [boundary.wallThickness, boundary.portalWidth],
+      'groups': encodeGroups(request.groups),
+      'groupBounds': encodeMap(request.groupBounds, encodeRect),
     };
   }
 
-  static Map<String, Object?> execute(Map m) {
-    if (m['version'] != 1 || m['operation'] != 'branch') {
-      throw const FormatException('Unsupported branch protocol');
-    }
-    final boundary = m['boundary'];
-    final request = BranchRequest(
-      source: m['source'] as String,
-      targetIds: Map<String, String>.from(m['targetIds'] as Map),
-      origin: readPoint(m['origin']),
-      parentBounds: readRect(m['parent']),
-      targets: {
-        for (final e in (m['targets'] as Map).entries)
-          e.key as String: readRect(e.value),
-      },
-      targetPorts: {
-        for (final e in (m['ports'] as Map).entries)
-          e.key as String: readPoint(e.value),
-      },
-      obstacles: [for (final r in m['obstacles']) readRect(r)],
-      occupiedRoutes: [
-        for (final p in m['occupied']) [for (final v in p) readPoint(v)],
-      ],
-      orientation: GraphOrientation.values.byName(m['orientation'] as String),
-      boundary: boundary == null
-          ? null
-          : GroupBoundaryRouting(
-              wallThickness: (boundary[0] as num).toDouble(),
-              portalWidth: (boundary[1] as num).toDouble(),
-            ),
-      groups: [
-        for (final g in m['groups'])
-          DiagramGroup(
-            id: g['id'],
-            parentId: g['parent'],
-            members: List<String>.from(g['members']),
+  static Map<String, Object?> execute(Map message) {
+    final route =
+        BranchRequest(
+          source: message['source'] as String,
+          targetIds: (message['targetIds'] as Map).cast(),
+          origin: decodePoint(message['origin']),
+          parentBounds: decodeRect(message['parentBounds']),
+          targets: decodeMap(message['targets'], decodeRect),
+          targetPorts: decodeMap(message['targetPorts'], decodePoint),
+          obstacles: [
+            for (final rect in message['obstacles'] as List) decodeRect(rect),
+          ],
+          occupiedRoutes: [
+            for (final path in message['occupiedRoutes'] as List)
+              decodePath(path),
+          ],
+          orientation: GraphOrientation.values.byName(
+            message['orientation'] as String,
           ),
-      ],
-      groupBounds: {
-        for (final e in (m['bounds'] as Map).entries)
-          e.key as String: readRect(e.value),
-      },
-    );
-    final result = request.route(
-      RoutingProtocol.readRouter(m['router'] as Map),
-      BranchRouter(
-        clearance: (m['clearance'] as num).toDouble(),
-        branchFraction: (m['fraction'] as num?)?.toDouble(),
-      ),
-    );
+          boundary: switch (message['boundary']) {
+            [final num wallThickness, final num portalWidth] =>
+              GroupBoundaryRouting(
+                wallThickness: wallThickness.toDouble(),
+                portalWidth: portalWidth.toDouble(),
+              ),
+            _ => null,
+          },
+          groups: decodeGroups(message['groups']),
+          groupBounds: decodeMap(message['groupBounds'], decodeRect),
+        ).route(
+          RoutingProtocol.readRouter(message['router'] as Map),
+          BranchRouter(
+            clearance: decodeDouble(message['clearance']),
+            branchFraction: (message['branchFraction'] as num?)?.toDouble(),
+          ),
+        );
     return {
-      'version': 1,
-      'stem': result.stem.map(point).toList(),
-      'bus': result.bus.map(point).toList(),
-      'branches': {
-        for (final e in result.branches.entries)
-          e.key: e.value.map(point).toList(),
-      },
-      'paths': {
-        for (final e in result.paths.entries)
-          e.key: e.value.map(point).toList(),
-      },
-      'avoided': result.avoidedObstacles,
+      'stem': encodePath(route.stem),
+      'bus': encodePath(route.bus),
+      'branches': encodeMap(route.branches, encodePath),
+      'paths': encodeMap(route.paths, encodePath),
+      'avoidedObstacles': route.avoidedObstacles,
     };
   }
 
-  static BranchRoute decode(Map m, Set<String> ids) {
-    if (m['version'] != 1) {
-      throw const FormatException('Unsupported branch result');
-    }
-    Map<String, List<Offset>> paths(Map values) {
-      if (values.length != ids.length || !ids.every(values.containsKey)) {
-        throw const FormatException('Branch result IDs do not match request');
+  static BranchRoute decode(Map reply, Set<String> ids) {
+    Map<String, List<Offset>> paths(Object? json) {
+      final result = decodeMap(json, decodePath);
+      if (result.length != ids.length || !ids.every(result.containsKey)) {
+        throw const FormatException('Incomplete branch');
       }
-      return {
-        for (final e in values.entries)
-          e.key as String: [for (final p in e.value) readPoint(p)],
-      };
+      return result;
     }
 
     return BranchRoute(
-      stem: [for (final p in m['stem']) readPoint(p)],
-      bus: [for (final p in m['bus']) readPoint(p)],
-      branches: paths(m['branches'] as Map),
-      paths: paths(m['paths'] as Map),
-      avoidedObstacles: m['avoided'] as bool,
+      stem: decodePath(reply['stem']),
+      bus: decodePath(reply['bus']),
+      branches: paths(reply['branches']),
+      paths: paths(reply['paths']),
+      avoidedObstacles: reply['avoidedObstacles'] as bool,
     );
   }
 }

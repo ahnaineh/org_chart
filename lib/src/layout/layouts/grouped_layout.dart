@@ -15,6 +15,8 @@ class GroupedLayout extends DiagramLayout {
     this.padding = 32,
   });
   @override
+  bool get arrangesGroups => true;
+  @override
   LayoutResult computeLayout(LayoutRequest r) {
     if (!padding.isFinite || padding < 0) {
       throw ArgumentError.value(padding, 'padding');
@@ -73,14 +75,7 @@ class GroupedLayout extends DiagramLayout {
             ),
       );
       final layout = (parent == null ? outer : inner).layout(
-        LayoutRequest(
-          graph: graph,
-          sizes: sizes,
-          orientation: r.orientation,
-          levelAlignment: r.levelAlignment,
-          spacing: r.spacing,
-          runSpacing: r.runSpacing,
-        ),
+        r.copyWith(graph: graph, sizes: sizes),
       );
       final inset = parent == null ? Offset.zero : Offset(padding, padding);
       final positions = <String, Offset>{}, bounds = <String, Rect>{};

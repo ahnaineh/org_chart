@@ -1,6 +1,6 @@
-import 'dart:math' as math;
 import '../geometry/geometry.dart';
 import 'edge_router.dart';
+import 'orthogonal_router.dart';
 import '../geometry/route_geometry.dart';
 
 /// Shortest paths on the visibility graph of rectangular obstacle corners.
@@ -16,6 +16,24 @@ class PolylineEdgeRouter extends EdgeRouter {
     this.maxVisibilityTests = 20000,
     this.fallback = const OrthogonalEdgeRouter(),
   });
+
+  @override
+  bool operator ==(Object other) =>
+      other is PolylineEdgeRouter &&
+      other.runtimeType == runtimeType &&
+      other.clearance == clearance &&
+      other.maxVertices == maxVertices &&
+      other.maxVisibilityTests == maxVisibilityTests &&
+      other.fallback == fallback;
+  @override
+  int get hashCode => Object.hash(
+    runtimeType,
+    clearance,
+    maxVertices,
+    maxVisibilityTests,
+    fallback,
+  );
+
   @override
   double get preferredClearance => clearance;
   @override
@@ -116,72 +134,5 @@ class PolylineEdgeRouter extends EdgeRouter {
       if (remaining <= 0) break;
     }
     return baseline;
-  }
-}
-
-/// Obstacle-checked quadratic corner smoothing of a visibility route. Quadratic
-/// curves are flattened with a bounded chord error; callers can render the
-/// returned polyline directly. Corners which cannot be smoothed safely stay sharp.
-class SplineEdgeRouter extends EdgeRouter {
-  final PolylineEdgeRouter base;
-  final double radius, tolerance;
-  const SplineEdgeRouter({
-    this.base = const PolylineEdgeRouter(),
-    this.radius = 24,
-    this.tolerance = .5,
-  });
-  @override
-  double get preferredClearance => base.preferredClearance;
-  @override
-  EdgeRoute route(EdgeRouteRequest r) {
-    if (!radius.isFinite ||
-        radius < 0 ||
-        !tolerance.isFinite ||
-        tolerance <= 0) {
-      throw ArgumentError('Invalid spline settings');
-    }
-    final path = base.route(r);
-    final points = path.points;
-    if (points.length < 3 || !path.avoidedObstacles) return path;
-    final obstacles = [r.source, r.target, ...r.obstacles];
-    final result = <Offset>[points.first];
-    for (var i = 1; i < points.length - 1; i++) {
-      final b = points[i],
-          before = points[i - 1] - b,
-          after = points[i + 1] - b;
-      if (before.distance == 0 ||
-          after.distance == 0 ||
-          r.waypoints.contains(b)) {
-        result.add(b);
-        continue;
-      }
-      final trim = math.min(
-        radius,
-        math.min(before.distance, after.distance) / 2,
-      );
-      final start = b + before / before.distance * trim,
-          end = b + after / after.distance * trim;
-      // A quadratic Bezier lies within its control triangle. Test its convex
-      // hull against every obstacle, not just the sampled curve segments.
-      if (trim == 0 || !cornerAvoidsRectangles(start, b, end, obstacles)) {
-        result.add(b);
-        continue;
-      }
-      final curvature = (start - b * 2 + end).distance;
-      final requiredSteps = math.sqrt(curvature / (4 * tolerance));
-      // Keep the sharp corner rather than violate the requested error bound.
-      if (!requiredSteps.isFinite || requiredSteps > 128) {
-        result.add(b);
-        continue;
-      }
-      final steps = math.max(1, requiredSteps.ceil());
-      result.add(start);
-      for (var step = 1; step <= steps; step++) {
-        final t = step / steps, u = 1 - t;
-        result.add(start * (u * u) + b * (2 * u * t) + end * (t * t));
-      }
-    }
-    result.add(points.last);
-    return pathAvoidsRectangles(result, obstacles) ? EdgeRoute(result) : path;
   }
 }

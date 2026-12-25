@@ -1,6 +1,6 @@
-import 'package:dgramz/dgramz.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../internals.dart';
 
 void main() {
   for (final virtualize in [false, true]) {
@@ -9,7 +9,7 @@ void main() {
       (tester) async {
         final c = DiagramController<String>(
           items: ['a', 'b'],
-          idProvider: (s) => s,
+          idOf: (s) => s,
           edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
         );
         final viewer = CustomInteractiveViewerController();
@@ -21,25 +21,26 @@ void main() {
             home: Scaffold(
               body: Diagram<String>(
                 controller: c,
-                viewerController: viewer,
-                virtualize: virtualize,
-                duration: Duration.zero,
-                edgeTransitionDuration: Duration.zero,
-                viewportCacheExtent: 200,
-                nodeSizeProvider: (_) => const Size(100, 60),
-                builder: (d) {
+                nodeBuilder: (context, d) {
                   nodes++;
                   return SizedBox(
-                    key: ValueKey('node:${d.item}'),
+                    key: ValueKey('node:${d.data}'),
                     width: 100,
                     height: 60,
-                    child: Text(d.item),
+                    child: Text(d.data),
                   );
                 },
-                edgeLabelBuilder: (e) {
+                animation: DiagramAnimation(
+                  duration: Duration.zero,
+                  routeDuration: Duration.zero,
+                ),
+                edgeLabelBuilder: (context, e) {
                   labels++;
                   return Text('label:${e.id}');
                 },
+                camera: DiagramCamera(controller: viewer),
+                virtualization: virtualize ? const Virtualization() : null,
+                nodeSizeOf: (_) => const Size(100, 60),
               ),
             ),
           ),
@@ -78,7 +79,7 @@ void main() {
           expect(find.text('label:ab'), findsOneWidget);
         }
         final builds = nodes;
-        c.select('a');
+        c.select(['a']);
         await tester.pumpAndSettle();
         expect(
           nodes,

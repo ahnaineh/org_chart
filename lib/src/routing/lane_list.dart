@@ -133,13 +133,9 @@ class LaneList extends ListBase<List<Offset>> {
 
 /// Shared exact congestion predicate for one link and one occupied segment.
 class LanePenalties {
-  final double separation, overlap, crossing, contact;
-  const LanePenalties({
-    required this.separation,
-    required this.overlap,
-    required this.crossing,
-    required this.contact,
-  });
+  final RoutingCosts costs;
+  final double separation;
+  const LanePenalties(this.costs, this.separation);
 
   double segment(
     bool horizontal,
@@ -163,25 +159,25 @@ class LanePenalties {
           math.min(hi, math.max(cu, du)) - math.max(lo, math.min(cu, du));
       if (shared <= 0) return 0;
       return shared *
-          overlap *
+          costs.overlap *
           (distance < 1e-7 ? 1 : (1 - distance / separation) * .25);
     }
     if (cu == du) {
       if (cu < lo || cu >= hi) return 0;
       final low = math.min(cv, dv), high = math.max(cv, dv);
-      if (axis > low && axis < high) return crossing;
+      if (axis > low && axis < high) return costs.crossing;
       if (axis < low || axis > high) return 0;
       final x = horizontal ? cu : axis, y = horizontal ? axis : cu;
       return (x == start.dx && y == start.dy) || (x == end.dx && y == end.dy)
           ? 0
-          : contact;
+          : costs.contact;
     }
     final fraction = (axis - cv) / (dv - cv);
     if (fraction < 0 || fraction > 1) return 0;
     final c = Offset(cx, cy), point = c + (Offset(dx, dy) - c) * fraction;
     final at = horizontal ? point.dx : point.dy;
     if (at < lo || at >= hi) return 0;
-    if (fraction > 0 && fraction < 1) return crossing;
-    return point == start || point == end ? 0 : contact;
+    if (fraction > 0 && fraction < 1) return costs.crossing;
+    return point == start || point == end ? 0 : costs.contact;
   }
 }

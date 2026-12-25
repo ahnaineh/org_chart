@@ -1,8 +1,7 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/edges/edge_path_renderer.dart';
+import '../internals.dart';
 
 List<DiagramPort> ports(String id) => [
   const DiagramPort(
@@ -24,8 +23,8 @@ void main() {
   test('connection rules apply atomically to editing and replacement', () {
     final c = DiagramController(
       items: ['a', 'b', 'c'],
-      idProvider: (String s) => s,
-      portsProvider: ports,
+      idOf: (String s) => s,
+      portsOf: ports,
       connectionPolicy: const ConnectionPolicy(
         requirePorts: true,
         allowCycles: false,
@@ -88,9 +87,9 @@ void main() {
       sourcePort: 'out',
       targetPort: 'in',
     );
-    expect(c.edgeById('ab').source, 'c');
-    c.commands.undo();
-    expect(c.edgeById('ab').source, 'a');
+    expect(c.graph.edgeById('ab')!.source, 'c');
+    c.undo();
+    expect(c.graph.edgeById('ab')!.source, 'a');
     c.dispose();
   });
   test(
@@ -99,8 +98,8 @@ void main() {
       expect(
         () => DiagramController(
           items: ['a', 'b'],
-          idProvider: (String s) => s,
-          portsProvider: ports,
+          idOf: (String s) => s,
+          portsOf: ports,
           edges: const [
             DiagramEdge(
               id: 'e',
@@ -126,14 +125,13 @@ void main() {
     'rounded path metrics are shared and dash validation runs on straight paths',
     () {
       final renderer = EdgePathRenderer(
-        linePaint: Paint(),
         cornerRadius: 10,
-        arrowStyle: const DashedGraphArrow(pattern: [0, 5]),
+        style: const EdgeStyle(dash: [0, 5]),
       );
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
       expect(
-        () => renderer.drawPath(canvas, [Offset.zero, const Offset(100, 0)]),
+        () => renderer.draw(canvas, [Offset.zero, const Offset(100, 0)]),
         throwsArgumentError,
       );
       final motion = EdgeMotionRenderer();
@@ -181,7 +179,7 @@ void main() {
   ) async {
     final c = DiagramController(
       items: ['a', 'b'],
-      idProvider: (String s) => s,
+      idOf: (String s) => s,
       edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
     );
     final router = _Router();
@@ -190,11 +188,11 @@ void main() {
         home: Scaffold(
           body: Diagram<String>(
             controller: c,
-            duration: Duration.zero,
-            router: router,
-            edgeMotionProvider: (_) => const EdgeMotion(),
-            builder: (d) =>
-                SizedBox(width: 100, height: 60, child: Text(d.item)),
+            nodeBuilder: (context, d) =>
+                SizedBox(width: 100, height: 60, child: Text(d.data)),
+            animation: DiagramAnimation(duration: Duration.zero),
+            routing: RoutingOptions(router: router),
+            edgeMotionOf: (_) => const EdgeMotion(),
           ),
         ),
       ),

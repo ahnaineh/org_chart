@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 void main() {
   test('size collision resolution leaves unrelated overlaps untouched', () {
@@ -15,11 +15,7 @@ void main() {
         c = node('c', 1000),
         d = node('d', 1090);
     final untouched = [c.position, d.position];
-    CollisionAvoidance.resolveGlobal(
-      nodes: [a, b, c, d],
-      affectedIds: {'a'},
-      pinnedIds: {'a'},
-    );
+    separateNodes([a, b, c, d], affected: {'a'}, pinned: {'a'});
     expect(a.position, Offset.zero);
     expect((a.position & a.size).overlaps(b.position & b.size), false);
     expect([c.position, d.position], untouched);

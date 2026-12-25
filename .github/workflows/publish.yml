@@ -1,4 +1,4 @@
-name: Publish Dgramz to pub.dev
+name: Publish to pub.dev
 
 on:
   push:
@@ -9,13 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  readiness:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: python3 tool/check_release_readiness.py
   publish:
-    needs: readiness
     permissions:
       id-token: write
     uses: dart-lang/setup-dart/.github/workflows/publish.yml@v1

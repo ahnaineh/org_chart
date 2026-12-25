@@ -1,0 +1,71 @@
+---
+title: Layouts
+sidebar_position: 3
+---
+
+# Layouts
+
+| Layout | For |
+| --- | --- |
+| `TreeLayout` | Hierarchies. The default of `DiagramController.tree`. |
+| `LayeredLayout` | Processes and dependencies, also with loops. The default of `DiagramController`. |
+| `RadialTreeLayout` | Hierarchies that grow outwards from the middle. |
+| `CircularLayout` | Small networks without a direction. |
+| `ForceDirectedLayout` | Networks whose clusters should become visible. |
+| `GroupedLayout` | One layout inside groups, another between them. |
+| `ConstrainedLayout` | Another layout, with some nodes pinned, aligned or ordered. |
+
+```dart
+import 'package:dgramz/dgramz.dart';
+
+void configure(DiagramController<String> controller) {
+  controller.layout = const LayeredLayout();
+  controller.orientation = GraphOrientation.leftToRight;
+  controller.spacing = 40; // between nodes of a level
+  controller.levelSpacing = 80; // between levels
+}
+```
+
+`TreeLayout` stacks children that have no children of their own in two columns,
+which keeps wide charts compact. `leafColumns` changes that.
+
+In a right-to-left app, diagrams are mirrored automatically.
+
+## Laying out again
+
+Nodes stay where people put them until the layout runs again:
+
+- `requestLayout()` lays out in the next frame.
+- `arrange()` works in the background and takes longer. It tries several
+  placements, routes the edges of each, and keeps the best.
+- `arrangeSubtree(id)` and `arrangeRegion(ids)` only touch part of a diagram.
+
+`pin(id)` keeps a node in place whichever of them runs. `fitView()` and
+`centerNode(id)` move the camera and leave the nodes alone.
+
+## Your own layout
+
+Extend `DiagramLayout`. You get the graph and the measured size of every node,
+and return their positions.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/painting.dart';
+
+class RowLayout extends DiagramLayout {
+  const RowLayout();
+
+  @override
+  LayoutResult computeLayout(LayoutRequest request) {
+    final positions = <String, Offset>{};
+    var x = 0.0;
+    for (final id in request.graph.nodeIds) {
+      positions[id] = Offset(x, 0);
+      x += request.sizes[id]!.width + request.spacing;
+    }
+    return LayoutResult(positions: positions, sizes: request.sizes);
+  }
+}
+```
+
+Routers can be replaced the same way by extending `EdgeRouter`.

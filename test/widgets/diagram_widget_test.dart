@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 class WidgetTestItem {
   final String id;
@@ -22,10 +22,10 @@ void main() {
         WidgetTestItem(id: '3', name: 'Employee', managerId: '2'),
       ];
 
-      controller = DiagramController<WidgetTestItem>.fromParents(
+      controller = DiagramController<WidgetTestItem>.tree(
         items: items,
-        idProvider: (item) => item.id,
-        parentIdProvider: (item) => item.managerId,
+        idOf: (item) => item.id,
+        parentIdOf: (item) => item.managerId,
       );
     });
 
@@ -35,11 +35,11 @@ void main() {
           home: Scaffold(
             body: Diagram<WidgetTestItem>(
               controller: controller,
-              builder: (details) => Container(
+              nodeBuilder: (context, details) => Container(
                 width: 100,
                 height: 50,
                 color: Colors.blue,
-                child: Center(child: Text(details.item.name)),
+                child: Center(child: Text(details.data.name)),
               ),
             ),
           ),
@@ -57,21 +57,21 @@ void main() {
     testWidgets('Node builder receives correct details', (
       WidgetTester tester,
     ) async {
-      NodeBuilderDetails<WidgetTestItem>? capturedDetails;
+      NodeDetails<WidgetTestItem>? capturedDetails;
 
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: Diagram<WidgetTestItem>(
               controller: controller,
-              builder: (details) {
-                if (details.item.id == '2') {
+              nodeBuilder: (context, details) {
+                if (details.data.id == '2') {
                   capturedDetails = details;
                 }
                 return SizedBox(
                   width: 100,
                   height: 50,
-                  child: Text(details.item.name),
+                  child: Text(details.data.name),
                 );
               },
             ),
@@ -82,11 +82,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(capturedDetails, isNotNull);
-      expect(capturedDetails!.item.name, equals('Manager'));
+      expect(capturedDetails!.data.name, equals('Manager'));
       expect(capturedDetails!.level, equals(2));
-      expect(capturedDetails!.nodesHidden, isFalse);
-      expect(capturedDetails!.isBeingDragged, isFalse);
-      expect(capturedDetails!.isOverlapped, isFalse);
+      expect(capturedDetails!.isCollapsed, isFalse);
+      expect(capturedDetails!.isDragged, isFalse);
+      expect(capturedDetails!.isDropTarget, isFalse);
     });
 
     // Note: Drag and drop functionality requires proper node positioning
@@ -99,19 +99,18 @@ void main() {
           home: Scaffold(
             body: Diagram<WidgetTestItem>(
               controller: controller,
-              duration: const Duration(milliseconds: 500),
-              curve: Curves.easeInOut,
-              linePaint: Paint()
-                ..color = Colors.red
-                ..strokeWidth = 3,
-              arrowStyle: const DashedGraphArrow(),
-              cornerRadius: 20,
-              builder: (details) => Container(
+              nodeBuilder: (context, details) => Container(
                 width: 100,
                 height: 50,
                 color: Colors.green,
-                child: Text(details.item.name),
+                child: Text(details.data.name),
               ),
+              edgeStyle: EdgeStyle(color: Colors.red, width: 3, dash: [10, 5]),
+              animation: DiagramAnimation(
+                duration: const Duration(milliseconds: 500),
+                curve: Curves.easeInOut,
+              ),
+              cornerRadius: 20,
             ),
           ),
         ),
@@ -130,11 +129,11 @@ void main() {
           home: Scaffold(
             body: Diagram<WidgetTestItem>(
               controller: controller,
-              builder: (details) => Container(
+              nodeBuilder: (context, details) => Container(
                 width: 100,
                 height: 50,
                 color: Colors.blue,
-                child: Text(details.item.name),
+                child: Text(details.data.name),
               ),
             ),
           ),
@@ -144,7 +143,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Change orientation
-      controller.axis = GraphAxis.horizontal;
+      controller.orientation = GraphOrientation.leftToRight;
       await tester.pumpAndSettle();
 
       expect(controller.orientation, equals(GraphOrientation.leftToRight));
@@ -153,10 +152,10 @@ void main() {
     testWidgets('Empty chart renders without error', (
       WidgetTester tester,
     ) async {
-      final emptyController = DiagramController<WidgetTestItem>.fromParents(
+      final emptyController = DiagramController<WidgetTestItem>.tree(
         items: [],
-        idProvider: (item) => item.id,
-        parentIdProvider: (item) => item.managerId,
+        idOf: (item) => item.id,
+        parentIdOf: (item) => item.managerId,
       );
 
       await tester.pumpWidget(
@@ -164,11 +163,11 @@ void main() {
           home: Scaffold(
             body: Diagram<WidgetTestItem>(
               controller: emptyController,
-              builder: (details) => Container(
+              nodeBuilder: (context, details) => Container(
                 width: 100,
                 height: 50,
                 color: Colors.blue,
-                child: Text(details.item.name),
+                child: Text(details.data.name),
               ),
             ),
           ),
@@ -189,16 +188,13 @@ void main() {
           home: Scaffold(
             body: Diagram<WidgetTestItem>(
               controller: controller,
-              viewerController: viewerController,
-              // enableZoom: true,
-              // minScale: 0.5,
-              // maxScale: 2.0,
-              builder: (details) => Container(
+              nodeBuilder: (context, details) => Container(
                 width: 100,
                 height: 50,
                 color: Colors.blue,
-                child: Text(details.item.name),
+                child: Text(details.data.name),
               ),
+              camera: DiagramCamera(controller: viewerController),
             ),
           ),
         ),

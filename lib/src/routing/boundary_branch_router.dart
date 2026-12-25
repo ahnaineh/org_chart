@@ -1,6 +1,5 @@
 import '../geometry/geometry.dart';
-import '../model/graph.dart';
-import '../layout/layout.dart';
+import 'branch_request.dart';
 import 'branch_router.dart';
 import 'edge_router.dart';
 import 'group_boundaries.dart';
@@ -9,21 +8,23 @@ import '../geometry/route_geometry.dart';
 /// Routes a bundle through nested boundaries as a shared prefix and constrained
 /// terminals. The common prefix ends before the first divergent portal; it is
 /// never inferred from coincident unrelated edges.
-BranchRoute routeBoundaryBundle({
-  required String source,
-  required Map<String, String> targetIds,
-  required Offset origin,
-  required Rect parentBounds,
-  required Map<String, Rect> targets,
-  required Map<String, Offset> targetPorts,
-  required List<Rect> obstacles,
-  required GraphOrientation orientation,
-  required EdgeRouter router,
-  required GroupBoundaryRouting boundary,
-  required List<DiagramGroup> groups,
-  required Map<String, Rect> groupBounds,
-  List<List<Offset>> occupiedRoutes = const [],
-}) {
+BranchRoute routeBoundaryBundle(
+  BranchRequest request,
+  GroupBoundaryRouting boundary,
+  EdgeRouter router,
+) {
+  final BranchRequest(
+    :source,
+    :targetIds,
+    :origin,
+    :targets,
+    :targetPorts,
+    :obstacles,
+    :orientation,
+    :groups,
+    :groupBounds,
+    :occupiedRoutes,
+  ) = request;
   final ids = targets.keys.toList()..sort();
   final plans = {
     for (final id in ids)

@@ -2,9 +2,8 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import '../geometry/route_geometry.dart';
 
-/// Presentation-only route interpolation shared by strokes and labels, with exact endpoints. Intermediate geometry
-/// is accepted only if every segment avoids node interiors; otherwise the new
-/// safe route is shown immediately. No geometry solver runs on animation ticks.
+/// Moves strokes and their labels from one route to the next. Where the way
+/// there would lead through a node, the new route is shown at once.
 class EdgeRouteTransitions {
   final Map<String, _Transition> _states = {};
   bool get isAnimating => _states.values.any((s) => s.active);
@@ -19,21 +18,6 @@ class EdgeRouteTransitions {
   }
 
   void clear() => _states.clear();
-
-  /// A paint-canvas origin change does not represent a route animation.
-  void translate(Offset delta) {
-    for (final state in _states.values) {
-      state.from = [for (final p in state.from) p + delta];
-      state.to = [for (final p in state.to) p + delta];
-    }
-  }
-
-  void finish() {
-    for (final s in _states.values) {
-      s.active = false;
-      s.from = s.to;
-    }
-  }
 
   List<Offset> path(
     String id,

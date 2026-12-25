@@ -1,8 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/geometry/route_geometry.dart';
-import 'package:dgramz/src/widgets/edge_label_layer.dart';
 import 'package:flutter/material.dart';
+import '../internals.dart';
+import '../scene_testing.dart';
 
 void main() {
   for (final orientation in GraphOrientation.values) {
@@ -86,12 +85,12 @@ void main() {
   testWidgets('labels use the supplied physical stroke plan', (tester) async {
     final edge = EdgeInfo<String>(
       id: 'e',
-      type: EdgeType.diagram,
+      type: EdgeType.connection,
       source: Node(id: 'a', data: 'a'),
       target: Node(id: 'b', data: 'b'),
       orientation: GraphOrientation.leftToRight,
       points: const [Offset(220, 100), Offset(220, 120)],
-      baseStyle: const EdgeStyle(),
+      style: const EdgeStyle(),
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -100,19 +99,22 @@ void main() {
           child: SizedBox(
             width: 400,
             height: 300,
-            child: EdgeLabelLayer(
+            child: labelLayer<String>(
               edges: [edge],
-              graphSize: const Size(400, 300),
               paths: const {
                 'e': [Offset(20, 100), Offset(220, 100), Offset(220, 120)],
               },
-              config: const EdgeLabelConfig(
-                anchor: EdgeLabelAnchor.longestSegment,
-              ),
-              labelBuilder: (_) => const SizedBox(
-                key: ValueKey('physical-label'),
-                width: 20,
-                height: 10,
+              labels: EdgeLabels(
+                builder: (context, _) => const SizedBox(
+                  key: ValueKey('physical-label'),
+                  width: 20,
+                  height: 10,
+                ),
+                options: LabelOptions(
+                  placement: const LabelPlacement(
+                    anchor: LabelAnchor.longestSegment,
+                  ),
+                ),
               ),
             ),
           ),
@@ -126,18 +128,18 @@ void main() {
     );
   });
 
-  for (final anchor in [EdgeLabelAnchor.start, EdgeLabelAnchor.end]) {
+  for (final anchor in [LabelAnchor.start, LabelAnchor.end]) {
     testWidgets('$anchor label clears measured node bounds', (tester) async {
       const source = Rect.fromLTWH(20, 30, 100, 80),
           target = Rect.fromLTWH(180, 30, 100, 80);
       final edge = EdgeInfo<String>(
         id: 'e',
-        type: EdgeType.diagram,
+        type: EdgeType.connection,
         source: Node(id: 'a', data: 'a'),
         target: Node(id: 'b', data: 'b'),
         orientation: GraphOrientation.leftToRight,
         points: [source.centerRight, target.centerLeft],
-        baseStyle: const EdgeStyle(),
+        style: const EdgeStyle(),
       );
       await tester.pumpWidget(
         MaterialApp(
@@ -146,15 +148,18 @@ void main() {
             child: SizedBox(
               width: 400,
               height: 300,
-              child: EdgeLabelLayer(
+              child: labelLayer<String>(
                 edges: [edge],
                 nodeBounds: const [source, target],
-                graphSize: const Size(400, 300),
-                config: EdgeLabelConfig(anchor: anchor),
-                labelBuilder: (_) => const SizedBox(
-                  key: ValueKey('label'),
-                  width: 90,
-                  height: 24,
+                labels: EdgeLabels(
+                  builder: (context, _) => const SizedBox(
+                    key: ValueKey('label'),
+                    width: 90,
+                    height: 24,
+                  ),
+                  options: LabelOptions(
+                    placement: LabelPlacement(anchor: anchor),
+                  ),
                 ),
               ),
             ),

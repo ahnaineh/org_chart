@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/geometry/route_geometry.dart';
-import 'package:dgramz/src/edges/edge_path_renderer.dart';
+import '../internals.dart';
 
 void main() {
   test('cleared transitions never replay geometry from disabled animation', () {
@@ -19,15 +17,9 @@ void main() {
   });
   test('corner rendering cannot round a safe path through a node', () {
     const path = [Offset.zero, Offset(100, 0), Offset(100, 100)];
-    final free = EdgePathRenderer(
-      linePaint: Paint(),
-      cornerRadius: 20,
-      arrowStyle: const SolidGraphArrow(),
-    );
+    final free = EdgePathRenderer(cornerRadius: 20);
     final blocked = EdgePathRenderer(
-      linePaint: Paint(),
       cornerRadius: 20,
-      arrowStyle: const SolidGraphArrow(),
       obstacles: const [Rect.fromLTWH(90, 0, 10, 10)],
     );
     expect(free.buildPath(path).computeMetrics().single.length, lessThan(200));
@@ -54,47 +46,10 @@ void main() {
       expect(transitions.isAnimating, isFalse);
     },
   );
-  test('regional layout preserves outside geometry and container metadata', () {
-    final graph = DiagramGraph(
-      nodes: ['a', 'b', 'outside'],
-      edges: const [
-        DiagramEdge(id: 'ab', source: 'a', target: 'b'),
-        DiagramEdge(id: 'cross', source: 'outside', target: 'b'),
-      ],
-    );
-    final request = LayoutRequest(
-      graph: graph,
-      sizes: {for (final id in graph.nodeIds) id: const Size(40, 40)},
-    );
-    final algorithm = RegionalLayout(
-      base: const TreeLayout(),
-      region: {'a', 'b'},
-      positions: {
-        'a': const Offset(20, 20),
-        'b': const Offset(300, 300),
-        'outside': const Offset(700, 200),
-      },
-      anchor: 'a',
-      feedbackEdges: {'cross'},
-    );
-    final result = algorithm.layout(request);
-    expect(result.positions['outside'], const Offset(700, 200));
-    expect(result.positions['a'], const Offset(20, 20));
-    expect(result.feedbackEdges, contains('cross'));
-    expect(
-      LayoutProtocol.readAlgorithm(
-        LayoutProtocol.algorithm(algorithm),
-      ).layout(request).positions,
-      result.positions,
-    );
-  });
   testWidgets(
     'focused editable nodes remain mounted outside the virtual viewport',
     (tester) async {
-      final c = DiagramController(
-        items: ['a', 'b'],
-        idProvider: (String s) => s,
-      );
+      final c = DiagramController(items: ['a', 'b'], idOf: (String s) => s);
       var viewport = const Rect.fromLTWH(0, 0, 300, 200);
       late StateSetter rebuild;
       await tester.pumpWidget(
@@ -105,15 +60,17 @@ void main() {
                 rebuild = setState;
                 return Diagram<String>(
                   controller: c,
-                  duration: Duration.zero,
-                  viewportBounds: viewport,
-                  viewportCacheExtent: 0,
-                  nodeSizeProvider: (_) => const Size(100, 60),
-                  builder: (d) => SizedBox(
+                  nodeBuilder: (context, d) => SizedBox(
                     width: 100,
                     height: 60,
-                    child: TextField(key: ValueKey('field-${d.item}')),
+                    child: TextField(key: ValueKey('field-${d.data}')),
                   ),
+                  animation: DiagramAnimation(duration: Duration.zero),
+                  virtualization: Virtualization(
+                    cacheExtent: 0,
+                    viewport: viewport,
+                  ),
+                  nodeSizeOf: (_) => const Size(100, 60),
                 );
               },
             ),
@@ -138,7 +95,7 @@ void main() {
   test('clipboard edits, groups and reparenting are atomic and undoable', () {
     final c = DiagramController(
       items: ['a', 'b', 'c'],
-      idProvider: (String s) => s,
+      idOf: (String s) => s,
       edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
     );
     for (final id in c.graph.nodeIds) {
@@ -148,7 +105,7 @@ void main() {
     c.moveNode('b', const Offset(150, 50));
     c.moveNode('c', const Offset(350, 50));
     final editor = DiagramEditor(c);
-    editor.marquee(const Rect.fromLTWH(40, 40, 200, 60));
+    editor.selectWithin(const Rect.fromLTWH(40, 40, 200, 60));
     expect(c.selection, {'a', 'b'});
     final clip = editor.copy();
     var serial = 0;
@@ -159,27 +116,27 @@ void main() {
     );
     expect(pasted, {'a-0', 'b-1'});
     expect(c.graph.edges.length, 2);
-    c.commands.undo();
+    c.undo();
     expect(c.graph.nodeIds, ['a', 'b', 'c']);
-    c.select('a');
-    c.select('b', additive: true);
+    c.select(['a']);
+    c.select(['b'], add: true);
     editor.group('g');
     expect(c.graph.groups.single.members, {'a', 'b'});
-    editor.reparentNodes({'b'}, null);
+    editor.moveToGroup({'b'}, null);
     expect(c.graph.groups.single.members, {'a'});
-    c.commands.undo();
+    c.undo();
     expect(c.graph.groups.single.members, {'a', 'b'});
     final before = c.document;
-    expect(() => editor.reparentGroup('g', 'g'), throwsArgumentError);
+    expect(() => editor.nestGroup('g', 'g'), throwsArgumentError);
     expect(c.document, same(before));
     editor.ungroup('g');
     expect(c.graph.groups, isEmpty);
-    c.commands.undo();
+    c.undo();
     expect(c.graph.groups.length, 1);
     editor.selectEdge('ab');
     editor.deleteSelection();
     expect(c.graph.edges, isEmpty);
-    c.commands.undo();
+    c.undo();
     expect(c.graph.edges.length, 1);
     editor.dispose();
     c.dispose();
@@ -216,38 +173,31 @@ void main() {
       throwsArgumentError,
     );
   });
-  test(
-    'reserved geometry survives serialization and provides a label corridor',
-    () {
-      final graph = DiagramGraph(
-        nodes: ['a', 'b'],
-        edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
-      );
-      final request = LayoutRequest(
-        graph: graph,
-        sizes: {'a': const Size(100, 50), 'b': const Size(100, 50)},
-        runSpacing: 0,
-      );
-      final algorithm = RoutingLayout(
-        base: const TreeLayout(),
-        clearance: 30,
-        labels: {
-          'ab': [const Size(60, 24), const Size(40, 20)],
-        },
-      );
-      final result = algorithm.layout(request);
-      expect(
-        result.positions['b']!.dy - result.positions['a']!.dy - 50,
-        greaterThanOrEqualTo(60 + 44),
-      );
-      expect(
-        LayoutProtocol.readAlgorithm(
-          LayoutProtocol.algorithm(algorithm),
-        ).layout(request).positions,
-        result.positions,
-      );
-    },
-  );
+  test('room for edges is reserved between levels', () {
+    final graph = DiagramGraph(
+      nodes: ['a', 'b'],
+      edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
+    );
+    final request = LayoutRequest(
+      graph: graph,
+      sizes: {'a': const Size(100, 50), 'b': const Size(100, 50)},
+      levelSpacing: 0,
+    );
+    final algorithm = RoutingLayout(
+      base: const TreeLayout(),
+      clearance: 30,
+      margin: 22,
+    );
+    final result = algorithm.layout(request);
+    expect(
+      result.positions['b']!.dy - result.positions['a']!.dy - 50,
+      greaterThanOrEqualTo(60 + 44),
+    );
+    expect(
+      decodeLayout(encodeLayout(algorithm)).layout(request).positions,
+      result.positions,
+    );
+  });
   test(
     'nested walls use ordered portals and retain common-ancestor boundaries',
     () {
@@ -293,11 +243,8 @@ void main() {
         orientation: GraphOrientation.leftToRight,
         obstacles: const [obstacle],
       );
-      for (final router in [
-        const PolylineEdgeRouter(clearance: 8),
-        const SplineEdgeRouter(base: PolylineEdgeRouter(clearance: 8)),
-      ]) {
-        final result = router.route(request);
+      {
+        final result = const PolylineEdgeRouter(clearance: 8).route(request);
         expect(result.avoidedObstacles, isTrue);
         expect(
           pathAvoidsRectangles(result.points, [
@@ -316,7 +263,7 @@ void main() {
         waypoints: const [Offset(240, -60)],
       );
       expect(
-        const SplineEdgeRouter().route(explicit).points,
+        const PolylineEdgeRouter().route(explicit).points,
         contains(const Offset(240, -60)),
       );
     },
@@ -326,35 +273,36 @@ void main() {
     (tester) async {
       final c = DiagramController(
         items: ['a', 'b'],
-        idProvider: (String s) => s,
+        idOf: (String s) => s,
         edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
-        runSpacing: 160,
+        levelSpacing: 160,
       );
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: Diagram<String>(
               controller: c,
-              duration: Duration.zero,
-              nodeSizeProvider: (_) => const Size(100, 60),
-              builder: (d) => const SizedBox(width: 100, height: 60),
-              edgeLabels: (_) => const [
-                EdgeLabelSpec(
+              nodeBuilder: (context, d) =>
+                  const SizedBox(width: 100, height: 60),
+              animation: DiagramAnimation(duration: Duration.zero),
+              edgeLabelBuilder: (context, e) => Text(e.label!.id),
+              edgeLabelsOf: (_) => const [
+                EdgeLabel(
                   'source',
-                  config: EdgeLabelConfig(
-                    anchor: EdgeLabelAnchor.start,
+                  placement: LabelPlacement(
+                    anchor: LabelAnchor.start,
                     avoidOverlaps: true,
                   ),
                 ),
-                EdgeLabelSpec(
+                EdgeLabel(
                   'target',
-                  config: EdgeLabelConfig(
-                    anchor: EdgeLabelAnchor.end,
+                  placement: LabelPlacement(
+                    anchor: LabelAnchor.end,
                     avoidOverlaps: true,
                   ),
                 ),
               ],
-              edgeLabelBuilder: (e) => Text(e.label!.id),
+              nodeSizeOf: (_) => const Size(100, 60),
             ),
           ),
         ),

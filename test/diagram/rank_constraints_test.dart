@@ -1,7 +1,7 @@
 import 'dart:ui';
 import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 void main() {
   test('four directions share placement while constraints keep scene pins', () {
@@ -101,9 +101,7 @@ void main() {
       } else {
         expect(b.dx, d.dx);
       }
-      final restored = LayoutProtocol.readAlgorithm(
-        LayoutProtocol.algorithm(algorithm),
-      );
+      final restored = decodeLayout(encodeLayout(algorithm));
       expect(restored.layout(request(orientation)).positions, result.positions);
     });
   }

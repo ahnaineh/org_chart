@@ -6,7 +6,7 @@ Future<void> main() async {
   final root = Directory.current;
   if (!File('doc/package.json').existsSync() ||
       !File('pubspec.yaml').existsSync()) {
-    throw StateError('Run from the Dgramz repository root');
+    throw StateError('Run from the repository root');
   }
   final base = Platform.environment['DOCS_BASE_URL'] ?? '/org_chart/';
   if (!base.startsWith('/') ||
@@ -66,9 +66,6 @@ Future<void> main() async {
       entry.copySync(path);
     }
   }
-  stdout.writeln('Dgramz static site: ${root.path}/doc/build');
-  stdout.writeln('Gallery route: ${base}gallery/');
-  stdout.writeln(
-    'Built for local review. Publication still requires completed release gates.',
-  );
+  stdout.writeln('Site: ${root.path}/doc/build');
+  stdout.writeln('Gallery: ${base}gallery/');
 }

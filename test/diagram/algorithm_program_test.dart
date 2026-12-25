@@ -1,8 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/layout/layouts/force_tree.dart';
+import '../internals.dart';
 
 void main() {
   test('Barnes-Hut approximates exact forces with far fewer interactions', () {
@@ -56,41 +55,21 @@ void main() {
       }
     }
   });
-  test(
-    'registry supports nested custom configuration and rejects ambiguity',
-    () {
-      final registry = LayoutRegistry.builtins();
-      registry.register(
-        LayoutCodec<_Custom>(
-          id: 'custom',
-          encode: (a) => {'x': a.x},
-          decode: (c) => _Custom((c['x'] as num).toDouble()),
-        ),
-      );
-      final decoded =
-          registry.decode(
-                registry.encode(
-                  GroupedLayout(
-                    inner: const _Custom(42),
-                    outer: const TreeLayout(),
-                  ),
-                ),
-              )
-              as GroupedLayout;
-      expect((decoded.inner as _Custom).x, 42);
-      expect(
-        () => registry.register(
-          LayoutCodec<_Custom>(
-            id: 'custom',
-            encode: (_) => {},
-            decode: (_) => const _Custom(0),
-          ),
-        ),
-        throwsArgumentError,
-      );
-      expect(() => registry.decode({'type': 'missing'}), throwsFormatException);
-    },
-  );
+  test('only exactly the built-in layouts are sent to the worker', () {
+    final decoded =
+        decodeLayout(
+              encodeLayout(
+                const GroupedLayout(inner: TreeLayout(leafColumns: 3)),
+              ),
+            )
+            as GroupedLayout;
+    expect((decoded.inner as TreeLayout).leafColumns, 3);
+    expect(
+      () => encodeLayout(const GroupedLayout(inner: _Custom())),
+      throwsUnsupportedError,
+    );
+    expect(() => decodeLayout({'type': 'missing'}), throwsFormatException);
+  });
   test(
     'default scheduler terminates cancelled native work and remains usable',
     () async {
@@ -103,13 +82,12 @@ void main() {
       scheduler.cancel();
       expect(await running.timeout(const Duration(seconds: 5)), isNull);
       expect(await scheduler.schedule(const TreeLayout(), r), isNotNull);
-      scheduler.dispose();
     },
   );
   test('topology policies also apply when sockets are not configured', () {
     final c = DiagramController(
       items: ['a'],
-      idProvider: (String s) => s,
+      idOf: (String s) => s,
       connectionPolicy: const ConnectionPolicy(allowSelfLoops: false),
     );
     expect(
@@ -120,14 +98,9 @@ void main() {
   });
 }
 
-class _Custom extends DiagramLayout {
-  final double x;
-  const _Custom(this.x);
-  @override
-  LayoutResult computeLayout(LayoutRequest r) => LayoutResult(
-    positions: {for (final id in r.graph.nodeIds) id: Offset(x, 0)},
-    sizes: r.sizes,
-  );
+/// Looks like a built-in layout, but is not one.
+class _Custom extends TreeLayout {
+  const _Custom();
 }
 
 class _Endless extends DiagramLayout {

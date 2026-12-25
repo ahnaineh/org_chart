@@ -1,0 +1,126 @@
+---
+title: Getting started
+sidebar_position: 1
+---
+
+# Getting started
+
+dgramz draws org charts, process diagrams, family trees and node editors. Nodes
+are ordinary Flutter widgets. The package places them, connects them with edges
+that go around whatever is in the way, and lets people edit the result.
+
+It needs Flutter 3.41 or later.
+
+```sh
+flutter pub add dgramz
+```
+
+## An org chart
+
+A `DiagramController` holds the data. A `Diagram` shows it.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+class Employee {
+  final String id, name;
+  final String? managerId;
+  const Employee(this.id, this.name, [this.managerId]);
+}
+
+class OrgChart extends StatefulWidget {
+  const OrgChart({super.key});
+
+  @override
+  State<OrgChart> createState() => _OrgChartState();
+}
+
+class _OrgChartState extends State<OrgChart> {
+  final controller = DiagramController.tree(
+    items: const [
+      Employee('1', 'Ada'),
+      Employee('2', 'Ben', '1'),
+      Employee('3', 'Cleo', '1'),
+    ],
+    idOf: (employee) => employee.id,
+    parentIdOf: (employee) => employee.managerId,
+  );
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Diagram(
+    controller: controller,
+    nodeBuilder: (context, node) => Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(node.data.name),
+      ),
+    ),
+  );
+}
+```
+
+That is a complete chart: people can pan, zoom, select and drag, and undo with
+Ctrl+Z. Create the controller in your state and dispose it there, like a
+`TextEditingController`. The diagram fills the space it is given, so put it in
+an `Expanded` when it shares a column with something else.
+
+## A graph
+
+When items do not simply have one parent, name the connections yourself. Loops,
+several parents and several edges between the same nodes are all fine.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+
+final controller = DiagramController<String>(
+  items: ['Draft', 'Review', 'Publish'],
+  idOf: (step) => step,
+  edges: const [
+    DiagramEdge(id: '1', source: 'Draft', target: 'Review'),
+    DiagramEdge(id: '2', source: 'Review', target: 'Publish'),
+    DiagramEdge(id: '3', source: 'Review', target: 'Draft', data: 'rejected'),
+  ],
+);
+```
+
+## Changing the data
+
+Treat items as immutable, and replace them through the controller. Every change
+is checked first, can be undone, and updates the diagram.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+
+void edit(DiagramController<String> controller) {
+  controller.upsertItem('Archive');
+  controller.connect(
+    const DiagramEdge(id: '4', source: 'Publish', target: 'Archive'),
+  );
+  controller.removeNodes({'Draft'});
+  controller.undo();
+
+  // Several changes that are undone together.
+  controller.transaction(() {
+    controller.disconnect('4');
+    controller.removeNodes({'Archive'});
+  });
+}
+```
+
+In a tree, the connections follow the items: replace an item with one that names
+another parent, and it moves there.
+
+## Where next
+
+- [Nodes, edges and labels](nodes-and-edges.mdx)
+- [Layouts](layouts.mdx)
+- [Editing](editing.mdx)
+- [Family trees](family-trees.mdx)
+- [Large diagrams](large-diagrams.mdx)

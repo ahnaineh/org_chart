@@ -1,6 +1,6 @@
-import 'package:dgramz/dgramz.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../internals.dart';
 
 class _Router extends OrthogonalEdgeRouter {
   int calls = 0;
@@ -17,36 +17,36 @@ void main() {
     (tester) async {
       final c = DiagramController<String>(
         items: ['a', 'b'],
-        idProvider: (s) => s,
+        idOf: (s) => s,
         edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
       );
       addTearDown(c.dispose);
       var builds = 0;
-      Widget scene(EdgeLabelVisibility policy) => MaterialApp(
+      Widget scene(LabelVisibility policy) => MaterialApp(
         home: Diagram<String>(
           controller: c,
-          virtualize: false,
-          duration: Duration.zero,
-          edgeLabelVisibility: policy,
-          nodeSizeProvider: (_) => const Size(100, 60),
-          builder: (d) => SizedBox(width: 100, height: 60, child: Text(d.item)),
-          edgeLabelBuilder: (_) {
+          nodeBuilder: (context, d) =>
+              SizedBox(width: 100, height: 60, child: Text(d.data)),
+          animation: DiagramAnimation(duration: Duration.zero),
+          edgeLabelBuilder: (context, _) {
             builds++;
             return const Text('deferred label');
           },
+          labels: LabelOptions(visibility: policy),
+          nodeSizeOf: (_) => const Size(100, 60),
         ),
       );
       await tester.pumpWidget(
-        scene(const EdgeLabelVisibility(hideBelow: 10, showAbove: 11)),
+        scene(const LabelVisibility(hideBelow: 10, showAbove: 11)),
       );
       await tester.pumpAndSettle();
       expect(builds, 0);
-      final position = c.nodePosition('b');
-      await tester.pumpWidget(scene(const EdgeLabelVisibility()));
+      final position = c.nodeById('b')!.position;
+      await tester.pumpWidget(scene(const LabelVisibility()));
       await tester.pumpAndSettle();
       expect(builds, greaterThan(0));
       expect(find.text('deferred label'), findsOneWidget);
-      expect(c.nodePosition('b'), position);
+      expect(c.nodeById('b')!.position, position);
       expect(tester.takeException(), isNull);
     },
   );
@@ -56,7 +56,7 @@ void main() {
   ) async {
     final c = DiagramController<String>(
       items: ['a', 'b'],
-      idProvider: (s) => s,
+      idOf: (s) => s,
       edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
     );
     final viewer = CustomInteractiveViewerController();
@@ -68,22 +68,22 @@ void main() {
       MaterialApp(
         home: Diagram<String>(
           controller: c,
-          viewerController: viewer,
-          zoomConfig: const ZoomConfig(minScale: .1),
-          router: router,
-          incrementalRouting: false,
-          virtualize: false,
-          duration: Duration.zero,
-          edgeLabelVisibility: const EdgeLabelVisibility(
-            hideBelow: .5,
-            showAbove: .6,
-          ),
-          nodeSizeProvider: (_) => const Size(100, 60),
-          builder: (d) => SizedBox(width: 100, height: 60, child: Text(d.item)),
-          edgeLabelBuilder: (_) {
+          nodeBuilder: (context, d) =>
+              SizedBox(width: 100, height: 60, child: Text(d.data)),
+          animation: DiagramAnimation(duration: Duration.zero),
+          edgeLabelBuilder: (context, _) {
             builds++;
             return const Text('relationship');
           },
+          labels: LabelOptions(
+            visibility: const LabelVisibility(hideBelow: .5, showAbove: .6),
+          ),
+          routing: RoutingOptions(router: router),
+          camera: DiagramCamera(
+            controller: viewer,
+            zoom: const ZoomConfig(minScale: .1),
+          ),
+          nodeSizeOf: (_) => const Size(100, 60),
         ),
       ),
     );
@@ -100,7 +100,7 @@ void main() {
     await scale(1);
     expect(find.text('relationship'), findsOneWidget);
     final routeCalls = router.calls;
-    final position = c.nodePosition('b');
+    final position = c.nodeById('b')!.position;
     await scale(.4);
     expect(find.text('relationship'), findsNothing);
     final hiddenBuilds = builds;
@@ -111,17 +111,17 @@ void main() {
     expect(find.text('relationship'), findsOneWidget);
     await scale(.55);
     expect(find.text('relationship'), findsOneWidget);
-    expect(c.nodePosition('b'), position);
+    expect(c.nodeById('b')!.position, position);
     expect(router.calls, routeCalls);
     await scale(.4);
-    final beforeExport = builds;
     await tester.runAsync(() async {
-      final exported = c.exportAsImage();
+      final exported = c.exportImage();
+      await tester.pump();
+      expect(find.text('relationship'), findsOneWidget);
       await tester.pumpAndSettle();
       expect(await exported, isNotNull);
     });
     await tester.pumpAndSettle();
-    expect(builds, greaterThan(beforeExport));
     expect(find.text('relationship'), findsNothing);
     expect(tester.takeException(), isNull);
   });

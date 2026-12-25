@@ -2,29 +2,10 @@ import 'dart:math' as math;
 import '../geometry/geometry.dart';
 import '../model/graph.dart';
 
-enum GraphAxis { horizontal, vertical }
-
-enum GraphFlow { startToEnd, endToStart }
-
-/// Resolves logical flow for headless placement. Flutter diagram surfaces mirror
-/// their logical scene in RTL, so controllers use the default LTR scene basis.
-GraphOrientation resolveGraphOrientation(
-  GraphAxis axis,
-  GraphFlow flow, {
-  bool rightToLeft = false,
-}) {
-  final reverse = flow == GraphFlow.endToStart;
-  if (axis == GraphAxis.vertical) {
-    return reverse
-        ? GraphOrientation.bottomToTop
-        : GraphOrientation.topToBottom;
-  }
-  return reverse != rightToLeft
-      ? GraphOrientation.rightToLeft
-      : GraphOrientation.leftToRight;
-}
-
-/// Physical direction for low-level layout and routing geometry.
+/// The direction edges flow in, from parents or sources to their targets.
+///
+/// Diagrams mirror their whole scene under a right-to-left [Directionality],
+/// so [leftToRight] always follows the reading direction on screen.
 enum GraphOrientation {
   topToBottom,
   leftToRight,
@@ -55,23 +36,27 @@ class LayoutRequest {
   final Map<String, Size> sizes;
   final GraphOrientation orientation;
   final LevelAlignment levelAlignment;
+
+  /// Gap between nodes of one level.
   final double spacing;
-  final double runSpacing;
+
+  /// Gap between levels, along the flow.
+  final double levelSpacing;
   LayoutRequest({
     required this.graph,
     required Map<String, Size> sizes,
     this.orientation = GraphOrientation.topToBottom,
     this.levelAlignment = LevelAlignment.center,
     this.spacing = 20,
-    this.runSpacing = 50,
+    this.levelSpacing = 50,
   }) : sizes = Map.unmodifiable({
          for (final e in sizes.entries)
            e.key: Size(e.value.width, e.value.height),
        }) {
     if (!spacing.isFinite ||
         spacing < 0 ||
-        !runSpacing.isFinite ||
-        runSpacing < 0) {
+        !levelSpacing.isFinite ||
+        levelSpacing < 0) {
       throw ArgumentError('Layout spacing must be finite and nonnegative.');
     }
     for (final id in graph.nodeIds) {
@@ -85,6 +70,23 @@ class LayoutRequest {
       }
     }
   }
+
+  /// The same settings for another graph or other measurements.
+  LayoutRequest copyWith({
+    DiagramGraph? graph,
+    Map<String, Size>? sizes,
+    GraphOrientation? orientation,
+    double? spacing,
+    double? levelSpacing,
+  }) => LayoutRequest(
+    graph: graph ?? this.graph,
+    sizes: sizes ?? this.sizes,
+    orientation: orientation ?? this.orientation,
+    levelAlignment: levelAlignment,
+    spacing: spacing ?? this.spacing,
+    levelSpacing: levelSpacing ?? this.levelSpacing,
+  );
+
   double cross(String id) =>
       orientation.isVertical ? sizes[id]!.width : sizes[id]!.height;
   double main(String id) =>
@@ -142,19 +144,16 @@ abstract class DiagramLayout {
   /// Compositional layouts apply constraints after their base handles direction.
   bool get delegatesDirection => false;
 
+  /// Whether this layout places [DiagramGraph.groups] itself. Controllers wrap
+  /// any other layout in a [GroupedLayout] when the document has groups.
+  bool get arrangesGroups => false;
+
   LayoutResult layout(LayoutRequest request) {
     if (!request.orientation.isReversed || delegatesDirection) {
       return computeLayout(request);
     }
     final result = computeLayout(
-      LayoutRequest(
-        graph: request.graph,
-        sizes: request.sizes,
-        orientation: request.orientation.forward,
-        levelAlignment: request.levelAlignment,
-        spacing: request.spacing,
-        runSpacing: request.runSpacing,
-      ),
+      request.copyWith(orientation: request.orientation.forward),
     );
     Rect reflect(Rect rect) => request.orientation.isVertical
         ? Rect.fromLTWH(

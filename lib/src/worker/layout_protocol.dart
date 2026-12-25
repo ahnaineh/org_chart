@@ -1,116 +1,77 @@
 import '../geometry/geometry.dart';
-import '../model/graph.dart';
 import '../layout/layout.dart';
-import 'layout_registry.dart';
+import '../model/graph.dart';
+import 'geometry_json.dart';
+import 'layout_codec.dart';
 
-/// Versioned, data-only worker transport. Application payloads never cross the
-/// worker boundary. Unknown algorithms fail explicitly rather than blocking UI.
-class LayoutProtocol {
-  static final LayoutRegistry registry = LayoutRegistry.builtins();
-  static Map<String, Object?> algorithm(DiagramLayout a) => registry.encode(a);
-  static DiagramLayout readAlgorithm(Map a) => registry.decode(a);
-  static Map<String, Offset> offsets(Map values) => {
-    for (final e in values.entries)
-      e.key as String: Offset(
-        (e.value[0] as num).toDouble(),
-        (e.value[1] as num).toDouble(),
-      ),
-  };
-  static Map<String, Object?> encode(DiagramLayout a, LayoutRequest r) => {
-    'version': 1,
-    'algorithm': algorithm(a),
-    'nodes': r.graph.nodeIds,
+/// Sends a layout to the worker and back. Application data stays behind.
+abstract final class LayoutProtocol {
+  static Map<String, Object?> encode(
+    DiagramLayout layout,
+    LayoutRequest request,
+  ) => {
+    'version': protocolVersion,
+    'operation': 'layout',
+    'layout': encodeLayout(layout),
+    'nodes': request.graph.nodeIds,
     'edges': [
-      for (final e in r.graph.edges) [e.id, e.source, e.target],
+      for (final edge in request.graph.edges)
+        [edge.id, edge.source, edge.target],
     ],
-    'groups': [
-      for (final g in r.graph.groups)
-        {'id': g.id, 'parent': g.parentId, 'members': g.members.toList()},
-    ],
-    'sizes': {
-      for (final e in r.sizes.entries) e.key: [e.value.width, e.value.height],
-    },
-    'orientation': r.orientation.index,
-    'spacing': r.spacing,
-    'runSpacing': r.runSpacing,
-    'levelAlignment': r.levelAlignment.name,
+    'groups': encodeGroups(request.graph.groups),
+    'sizes': encodeMap(request.sizes, (s) => [s.width, s.height]),
+    'orientation': request.orientation.name,
+    'levelAlignment': request.levelAlignment.name,
+    'spacing': request.spacing,
+    'levelSpacing': request.levelSpacing,
   };
+
   static Map<String, Object?> execute(Map message) {
-    if (message['version'] != 1) {
-      throw FormatException('Unsupported layout protocol');
-    }
-    final graph = DiagramGraph(
-      nodes: List<String>.from(message['nodes']),
-      edges: [
-        for (final e in message['edges'])
-          DiagramEdge(id: e[0], source: e[1], target: e[2]),
-      ],
-      groups: [
-        for (final g in message['groups'])
-          DiagramGroup(
-            id: g['id'],
-            parentId: g['parent'],
-            members: List<String>.from(g['members']),
-          ),
-      ],
-    );
-    final sizes = {
-      for (final e in (message['sizes'] as Map).entries)
-        e.key as String: Size(
-          (e.value[0] as num).toDouble(),
-          (e.value[1] as num).toDouble(),
-        ),
-    };
-    final result = readAlgorithm(message['algorithm']).layout(
+    final result = decodeLayout((message['layout'] as Map).cast()).layout(
       LayoutRequest(
-        graph: graph,
-        sizes: sizes,
-        orientation: GraphOrientation.values[message['orientation']],
-        spacing: (message['spacing'] as num).toDouble(),
-        runSpacing: (message['runSpacing'] as num).toDouble(),
-        levelAlignment: LevelAlignment.values.byName(
-          (message['levelAlignment'] as String?) ?? 'center',
+        graph: DiagramGraph(
+          nodes: (message['nodes'] as List).cast<String>(),
+          edges: [
+            for (final [id as String, source as String, target as String]
+                in (message['edges'] as List).cast<List>())
+              DiagramEdge(id: id, source: source, target: target),
+          ],
+          groups: decodeGroups(message['groups']),
         ),
+        sizes: decodeMap(message['sizes'], (json) {
+          final Offset(:dx, :dy) = decodePoint(json);
+          return Size(dx, dy);
+        }),
+        orientation: GraphOrientation.values.byName(
+          message['orientation'] as String,
+        ),
+        levelAlignment: LevelAlignment.values.byName(
+          message['levelAlignment'] as String,
+        ),
+        spacing: decodeDouble(message['spacing']),
+        levelSpacing: decodeDouble(message['levelSpacing']),
       ),
     );
     return {
-      'version': 1,
-      'positions': {
-        for (final e in result.positions.entries)
-          e.key: [e.value.dx, e.value.dy],
-      },
-      'bounds': {
-        for (final e in result.groupBounds.entries)
-          e.key: [e.value.left, e.value.top, e.value.right, e.value.bottom],
-      },
-      'feedback': result.feedbackEdges.toList(),
+      'positions': encodeMap(result.positions, encodePoint),
+      'groupBounds': encodeMap(result.groupBounds, encodeRect),
+      'feedbackEdges': result.feedbackEdges.toList(),
       'diagnostics': result.diagnostics,
     };
   }
 
-  static LayoutResult decode(Map message, LayoutRequest r) {
-    if (message['version'] != 1) {
-      throw FormatException('Unsupported worker result');
-    }
-    final positions = offsets(message['positions']);
-    if (positions.length != r.graph.nodeIds.length ||
-        !positions.keys.every(r.graph.outgoing.containsKey)) {
-      throw FormatException('Incomplete worker layout');
+  static LayoutResult decode(Map reply, LayoutRequest request) {
+    final positions = decodeMap(reply['positions'], decodePoint);
+    if (positions.length != request.graph.nodeIds.length ||
+        !request.graph.nodeIds.every(positions.containsKey)) {
+      throw const FormatException('Incomplete layout');
     }
     return LayoutResult(
       positions: positions,
-      sizes: r.sizes,
-      feedbackEdges: Set<String>.from(message['feedback']),
-      diagnostics: List<String>.from(message['diagnostics']),
-      groupBounds: {
-        for (final e in (message['bounds'] as Map).entries)
-          e.key as String: Rect.fromLTRB(
-            (e.value[0] as num).toDouble(),
-            (e.value[1] as num).toDouble(),
-            (e.value[2] as num).toDouble(),
-            (e.value[3] as num).toDouble(),
-          ),
-      },
+      sizes: request.sizes,
+      groupBounds: decodeMap(reply['groupBounds'], decodeRect),
+      feedbackEdges: Set.from(reply['feedbackEdges'] as List),
+      diagnostics: List.from(reply['diagnostics'] as List),
     );
   }
 }

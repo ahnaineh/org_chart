@@ -2,6 +2,42 @@ import 'dart:math' as math;
 import '../geometry/geometry.dart';
 import '../geometry/scene_index.dart';
 
+/// What makes one drawing of edges worse than another. Every cost is compared
+/// with the length of the edges.
+class RoutingCosts {
+  final double bend, crossing;
+
+  /// An edge that ends on, or turns at, another one.
+  final double contact;
+
+  /// Two edges on the same line, for each unit of length. Edges that run closely
+  /// side by side cost up to a quarter of it.
+  final double overlap;
+  const RoutingCosts({
+    this.bend = 24,
+    this.crossing = 80,
+    this.contact = 120,
+    this.overlap = 8,
+  });
+
+  bool get isValid => [
+    bend,
+    crossing,
+    contact,
+    overlap,
+  ].every((cost) => cost.isFinite && cost >= 0);
+
+  @override
+  bool operator ==(Object other) =>
+      other is RoutingCosts &&
+      other.bend == bend &&
+      other.crossing == crossing &&
+      other.contact == contact &&
+      other.overlap == overlap;
+  @override
+  int get hashCode => Object.hash(bend, crossing, contact, overlap);
+}
+
 /// Geometry-only scene objective. Crossings count proper intersections; shared
 /// endpoints are not crossings. Overlap is measured in scene units.
 class RouteQuality {
@@ -15,18 +51,12 @@ class RouteQuality {
     this.contacts = 0,
     this.proximity = 0,
   });
-  double cost({
-    double bendPenalty = 24,
-    double crossingPenalty = 80,
-    double overlapPenalty = 8,
-    double contactPenalty = 120,
-  }) =>
+  double cost([RoutingCosts costs = const RoutingCosts()]) =>
       length +
-      bends * bendPenalty +
-      crossings * crossingPenalty +
-      overlap * overlapPenalty +
-      contacts * contactPenalty +
-      proximity * overlapPenalty * .25;
+      bends * costs.bend +
+      crossings * costs.crossing +
+      contacts * costs.contact +
+      (overlap + proximity * .25) * costs.overlap;
   factory RouteQuality.measure(
     Iterable<List<Offset>> routes, {
     double separation = 12,
@@ -142,51 +172,61 @@ List<Offset> _normalize(List<Offset> route) {
 /// two candidates for one route never requires rescoring unrelated pairs.
 class RouteContribution {
   final double separation;
-  final double bendPenalty, crossingPenalty, overlapPenalty, contactPenalty;
+  final RoutingCosts costs;
   final List<ScoredPath> _scene;
   RouteContribution(
     this._scene, {
     required this.separation,
-    required this.bendPenalty,
-    required this.crossingPenalty,
-    required this.overlapPenalty,
-    required this.contactPenalty,
+    required this.costs,
   });
 
   void replace(int index, List<Offset> route) =>
       _scene[index] = ScoredPath(route);
 
-  /// Cost of placing [route] at scene position [index], excluding all terms
-  /// that do not involve it.
-  double of(int index, List<Offset> route) => _of(index, ScoredPath(route), -1);
-
-  /// Combined cost of placing two routes, counting their interaction once.
-  double ofBoth(int a, List<Offset> first, int b, List<Offset> second) {
-    final p = ScoredPath(first), q = ScoredPath(second);
-    return _of(a, p, b) + _of(b, q, a) + (a < b ? _pair(p, q) : _pair(q, p));
+  /// The positions of all routes that one in [region] can interfere with.
+  List<int> near(Rect region) {
+    final left = region.left - separation, right = region.right + separation;
+    final top = region.top - separation, bottom = region.bottom + separation;
+    return [
+      for (var i = 0; i < _scene.length; i++)
+        if (_scene[i] case final other
+            when other.left <= right &&
+                other.right >= left &&
+                other.top <= bottom &&
+                other.bottom >= top)
+          i,
+    ];
   }
 
-  /// Whether the routes at two scene positions cross, touch or share a line.
-  bool interact(int a, int b) => _pair(_scene[a], _scene[b]) > 0;
-
-  double _of(int index, ScoredPath own, int without) {
-    var result = own.length + own.bends * bendPenalty;
-    final reach = separation * 2 + own.length * 2e-7;
-    final left = own.left - reach, right = own.right + reach;
-    final top = own.top - reach, bottom = own.bottom + reach;
-    for (var i = 0; i < _scene.length; i++) {
+  /// Cost of placing [route] at scene position [index], excluding all terms
+  /// that do not involve it.
+  ///
+  /// Knowing the routes [among] which it stays saves looking for them. Costs of
+  /// [limit] and more are only known to be at least that much.
+  double of(
+    int index,
+    List<Offset> route, {
+    List<int>? among,
+    double limit = double.infinity,
+    int? without,
+  }) {
+    final own = ScoredPath(route);
+    among ??= near(own.bounds);
+    var result = own.length + own.bends * costs.bend;
+    for (final i in among) {
+      if (result >= limit) return result;
       if (i == index || i == without) continue;
-      final other = _scene[i];
-      if (other.left > right ||
-          other.right < left ||
-          other.top > bottom ||
-          other.bottom < top) {
-        continue;
-      }
-      result += i < index ? _pair(other, own) : _pair(own, other);
+      result += i < index ? _pair(_scene[i], own) : _pair(own, _scene[i]);
     }
     return result;
   }
+
+  /// What the routes [first] and [second] cost each other.
+  double between(List<Offset> first, List<Offset> second) =>
+      _pair(ScoredPath(first), ScoredPath(second));
+
+  /// Whether the routes at two scene positions cross, touch or share a line.
+  bool interact(int a, int b) => _pair(_scene[a], _scene[b]) > 0;
 
   double _pair(ScoredPath first, ScoredPath second) {
     var overlap = 0.0, proximity = 0.0, crossings = 0;
@@ -195,8 +235,24 @@ class RouteContribution {
       final a = first.points[i - 1], b = first.points[i];
       final dx = b.dx - a.dx, dy = b.dy - a.dy;
       if (dx == 0 && dy == 0) continue;
+      final left = math.min(a.dx, b.dx) - separation;
+      final right = math.max(a.dx, b.dx) + separation;
+      final top = math.min(a.dy, b.dy) - separation;
+      final bottom = math.max(a.dy, b.dy) + separation;
+      if (second.left > right ||
+          second.right < left ||
+          second.top > bottom ||
+          second.bottom < top) {
+        continue;
+      }
       for (var j = 1; j < second.points.length; j++) {
         final c = second.points[j - 1], e = second.points[j];
+        if (c.dx > right && e.dx > right ||
+            c.dx < left && e.dx < left ||
+            c.dy > bottom && e.dy > bottom ||
+            c.dy < top && e.dy < top) {
+          continue;
+        }
         final vx = e.dx - c.dx, vy = e.dy - c.dy;
         if (vx == 0 && vy == 0) continue;
         final wx = c.dx - a.dx, wy = c.dy - a.dy;
@@ -237,10 +293,9 @@ class RouteContribution {
         }
       }
     }
-    return crossings * crossingPenalty +
-        overlap * overlapPenalty +
-        (contacts?.length ?? 0) * contactPenalty +
-        proximity * overlapPenalty * .25;
+    return crossings * costs.crossing +
+        (contacts?.length ?? 0) * costs.contact +
+        (overlap + proximity * .25) * costs.overlap;
   }
 }
 
@@ -251,6 +306,7 @@ class ScoredPath {
   double right = double.negativeInfinity, bottom = double.negativeInfinity;
   double length = 0;
   int bends = 0;
+  Rect get bounds => Rect.fromLTRB(left, top, right, bottom);
   ScoredPath(List<Offset> route) : points = _normalize(route) {
     Offset? previous;
     for (var i = 0; i < points.length; i++) {

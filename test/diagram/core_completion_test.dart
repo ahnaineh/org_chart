@@ -2,19 +2,18 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
-import 'package:dgramz/src/edges/edge_scene_painter.dart';
+import '../internals.dart';
 
 DiagramController<String> tree() => DiagramController<String>(
   items: ['a', 'b', 'c', 'd', 'x'],
-  idProvider: (s) => s,
+  idOf: (s) => s,
   edges: const [
     DiagramEdge(id: 'ab', source: 'a', target: 'b'),
     DiagramEdge(id: 'ac', source: 'a', target: 'c'),
     DiagramEdge(id: 'bd', source: 'b', target: 'd'),
   ],
   layout: const TreeLayout(),
-  axis: GraphAxis.horizontal,
+  orientation: GraphOrientation.leftToRight,
 );
 
 void main() {
@@ -41,7 +40,7 @@ void main() {
         isFalse,
       );
       expect(c.nodeById('d')!.position, isNot(before['d']));
-      c.commands.undo();
+      c.undo();
       expect({for (final n in c.nodes) n.data: n.position}, before);
       c.dispose();
     },
@@ -106,7 +105,7 @@ void main() {
           constraints: LayoutConstraints(pinned: {'a': const Offset(100, 100)}),
         ),
       ]) {
-        final process = await Process.start('node', ['tool/worker_host.cjs']);
+        final process = await Process.start('node', ['test/worker_host.cjs']);
         process.stdin.write(
           jsonEncode(LayoutProtocol.encode(algorithm, request)),
         );
@@ -123,11 +122,11 @@ void main() {
         expect(result.groupBounds, expected.groupBounds);
       }
       expect(
-        () => LayoutProtocol.execute({'version': 99}),
+        () => executeGeometryMessage({'version': 99}),
         throwsFormatException,
       );
       expect(
-        () => LayoutProtocol.decode({'version': 1, 'positions': {}}, request),
+        () => LayoutProtocol.decode({'positions': {}}, request),
         throwsFormatException,
       );
     },
@@ -138,7 +137,7 @@ void main() {
   ) async {
     final c = DiagramController<String>(
       items: List.generate(1000, (i) => '$i'),
-      idProvider: (s) => s,
+      idOf: (s) => s,
       layout: const TreeLayout(),
     );
     final built = <String>{};
@@ -147,14 +146,16 @@ void main() {
         home: Scaffold(
           body: Diagram<String>(
             controller: c,
-            duration: Duration.zero,
-            viewportBounds: const Rect.fromLTWH(0, 0, 200, 200),
-            viewportCacheExtent: 0,
-            nodeSizeProvider: (_) => const Size(80, 50),
-            builder: (d) {
-              built.add(d.item);
-              return SizedBox(width: 80, height: 50, child: Text(d.item));
+            nodeBuilder: (context, d) {
+              built.add(d.data);
+              return SizedBox(width: 80, height: 50, child: Text(d.data));
             },
+            animation: DiagramAnimation(duration: Duration.zero),
+            virtualization: Virtualization(
+              cacheExtent: 0,
+              viewport: const Rect.fromLTWH(0, 0, 200, 200),
+            ),
+            nodeSizeOf: (_) => const Size(80, 50),
           ),
         ),
       ),
@@ -175,12 +176,14 @@ void main() {
         home: Scaffold(
           body: Diagram<String>(
             controller: c,
-            duration: Duration.zero,
-            viewportBounds: const Rect.fromLTWH(0, 0, 160, 160),
-            viewportCacheExtent: 0,
-            nodeSizeProvider: (_) => const Size(80, 50),
-            builder: (d) =>
-                SizedBox(width: 80, height: 50, child: Text(d.item)),
+            nodeBuilder: (context, d) =>
+                SizedBox(width: 80, height: 50, child: Text(d.data)),
+            animation: DiagramAnimation(duration: Duration.zero),
+            virtualization: Virtualization(
+              cacheExtent: 0,
+              viewport: const Rect.fromLTWH(0, 0, 160, 160),
+            ),
+            nodeSizeOf: (_) => const Size(80, 50),
           ),
         ),
       ),
@@ -206,13 +209,15 @@ void main() {
         home: Scaffold(
           body: Diagram<String>(
             controller: c,
-            duration: Duration.zero,
-            viewportBounds: const Rect.fromLTWH(9000, 9000, 100, 100),
-            viewportCacheExtent: 0,
-            nodeSizeProvider: (_) => const Size(80, 50),
-            edgeLabelBuilder: (e) => Text('label:${e.id}'),
-            builder: (d) =>
-                SizedBox(width: 80, height: 50, child: Text(d.item)),
+            nodeBuilder: (context, d) =>
+                SizedBox(width: 80, height: 50, child: Text(d.data)),
+            animation: DiagramAnimation(duration: Duration.zero),
+            edgeLabelBuilder: (context, e) => Text('label:${e.id}'),
+            virtualization: Virtualization(
+              cacheExtent: 0,
+              viewport: const Rect.fromLTWH(9000, 9000, 100, 100),
+            ),
+            nodeSizeOf: (_) => const Size(80, 50),
           ),
         ),
       ),
@@ -220,11 +225,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('label:'), findsNothing);
     await tester.runAsync(() async {
-      final exported = c.exportAsImage();
+      final exported = c.exportImage();
       await tester.pumpAndSettle();
       final bytes = await exported;
       expect(bytes, isNotNull);
-      expect(bytes!.take(4), [137, 80, 78, 71]);
+      expect(bytes.take(4), [137, 80, 78, 71]);
     });
     await tester.pumpAndSettle();
     expect(find.textContaining('label:'), findsNothing);
@@ -263,35 +268,34 @@ void main() {
       target: b,
       orientation: GraphOrientation.leftToRight,
       points: points,
-      baseStyle: const EdgeStyle(),
+      style: const EdgeStyle(),
     );
     final owner = edge('label', [const Offset(20, 50), const Offset(200, 50)]);
     final crossing = edge('cross', [
       const Offset(110, 0),
       const Offset(110, 100),
     ]);
-    final result = LabelRoutingOptimizer.solve<String>(
-      initial: [owner, crossing],
-      reroute: (obstacles) {
-        expect(obstacles.keys, ['label']);
-        return [
-          owner,
-          edge('cross', [
-            const Offset(110, 0),
-            const Offset(160, 0),
-            const Offset(160, 100),
-            const Offset(110, 100),
-          ]),
-        ];
-      },
-      labelSizes: {'label': const Size(50, 18)},
-      nodeBounds: [],
-      graphSize: const Size(300, 200),
-      config: const EdgeLabelConfig(avoidOverlaps: false),
-      linePaint: Paint(),
-    );
+    final result =
+        LabelRoutingOptimizer<String>(
+          initial: [owner, crossing],
+
+          labelSizes: {'label': const Size(50, 18)},
+          nodeBounds: [],
+          placement: const LabelPlacement(avoidOverlaps: false),
+        ).solve((obstacles) {
+          expect(obstacles.keys, ['label']);
+          return [
+            owner,
+            edge('cross', [
+              const Offset(110, 0),
+              const Offset(160, 0),
+              const Offset(160, 100),
+              const Offset(110, 100),
+            ]),
+          ];
+        });
     expect(result.passes, 1);
-    expect(result.remainingConflicts, 0);
+    expect(result.conflicts, 0);
   });
 
   testWidgets(
@@ -303,10 +307,12 @@ void main() {
           home: Scaffold(
             body: Diagram<String>(
               controller: c,
-              duration: const Duration(milliseconds: 400),
-              curve: Curves.linear,
-              builder: (d) =>
-                  SizedBox(width: 80, height: 50, child: Text(d.item)),
+              nodeBuilder: (context, d) =>
+                  SizedBox(width: 80, height: 50, child: Text(d.data)),
+              animation: DiagramAnimation(
+                duration: const Duration(milliseconds: 400),
+                curve: Curves.linear,
+              ),
             ),
           ),
         ),
@@ -314,9 +320,9 @@ void main() {
       await tester.pumpAndSettle();
       c.setCollapsed('b', true);
       await tester.pump();
-      expect(find.byKey(const ValueKey('departing:d')), findsOneWidget);
+      expect(find.text('d'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byKey(const ValueKey('departing:d')), findsOneWidget);
+      expect(find.text('d'), findsOneWidget);
       await tester.pumpAndSettle();
       expect(find.text('d'), findsNothing);
       c.setCollapsed('b', false);
@@ -340,12 +346,12 @@ void main() {
       home: Scaffold(
         body: Diagram<String>(
           controller: c,
-          router: router,
-          duration: Duration.zero,
-          viewportBounds: viewport,
-          viewportCacheExtent: 0,
-          edgeLabelBuilder: labelBuilder,
-          builder: (d) => SizedBox(width: 80, height: 50, child: Text(d.item)),
+          nodeBuilder: (context, d) =>
+              SizedBox(width: 80, height: 50, child: Text(d.data)),
+          animation: DiagramAnimation(duration: Duration.zero),
+          edgeLabelBuilder: (_, node) => labelBuilder(node),
+          routing: RoutingOptions(router: router),
+          virtualization: Virtualization(cacheExtent: 0, viewport: viewport),
         ),
       ),
     );
@@ -360,7 +366,7 @@ void main() {
         .widgetList<CustomPaint>(find.byType(CustomPaint))
         .map((p) => p.painter)
         .whereType<EdgeScenePainter<String>>();
-    expect(painters.single.scene!(c.contentSize).edges, isEmpty);
+    expect(painters.single.plan().edges, isEmpty);
     await tester.pumpWidget(const SizedBox());
     c.dispose();
   });
@@ -390,9 +396,9 @@ void main() {
         const CircularLayout(),
         const RadialTreeLayout(),
         const ForceDirectedLayout(iterations: 10),
-        const GenogramLayout(unions: []),
+        const GenogramLayout(marriages: []),
       ]) {
-        final process = await Process.start('node', ['tool/worker_host.cjs']);
+        final process = await Process.start('node', ['test/worker_host.cjs']);
         process.stdin.write(
           jsonEncode(LayoutProtocol.encode(algorithm, request)),
         );

@@ -1,0 +1,118 @@
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+import '../example_widgets.dart';
+
+const _steps = [
+  'Order received',
+  'Check stock',
+  'Reorder parts',
+  'Reserve items',
+  'Take payment',
+  'Contact customer',
+  'Pack',
+  'Ship',
+  'Close order',
+];
+
+const _links = [
+  ('Order received', 'Check stock', ''),
+  ('Order received', 'Take payment', ''),
+  ('Check stock', 'Reserve items', 'in stock'),
+  ('Check stock', 'Reorder parts', 'sold out'),
+  ('Reorder parts', 'Check stock', 'delivered'),
+  ('Take payment', 'Pack', 'paid'),
+  ('Take payment', 'Contact customer', 'declined'),
+  ('Contact customer', 'Take payment', 'new card'),
+  ('Contact customer', 'Close order', 'cancelled'),
+  ('Reserve items', 'Pack', ''),
+  ('Pack', 'Ship', ''),
+  ('Ship', 'Close order', ''),
+];
+
+/// A graph with loops, labelled edges and a choice of layouts.
+class ProcessExample extends StatefulWidget {
+  const ProcessExample({super.key});
+
+  @override
+  State<ProcessExample> createState() => _ProcessExampleState();
+}
+
+class _ProcessExampleState extends State<ProcessExample> {
+  final controller = DiagramController<String>(
+    items: _steps,
+    idOf: (step) => step,
+    edges: [
+      for (final (source, target, label) in _links)
+        DiagramEdge(
+          id: '$source > $target',
+          source: source,
+          target: target,
+          data: label,
+        ),
+    ],
+    spacing: 50,
+    levelSpacing: 70,
+  );
+  var _crossings = EdgeCrossingStyle.bridge;
+  bool _animated = false;
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return ExampleView(
+      controls: [
+        DropdownMenu<DiagramLayout>(
+          label: const Text('Layout'),
+          initialSelection: const LayeredLayout(),
+          onSelected: (layout) => controller.layout = layout,
+          dropdownMenuEntries: const [
+            DropdownMenuEntry(value: LayeredLayout(), label: 'Layered'),
+            DropdownMenuEntry(value: CircularLayout(), label: 'Circular'),
+            DropdownMenuEntry(
+              value: ForceDirectedLayout(idealLength: 240),
+              label: 'Force directed',
+            ),
+          ],
+        ),
+        SegmentedButton(
+          segments: [
+            for (final style in EdgeCrossingStyle.values)
+              ButtonSegment(value: style, label: Text(style.name)),
+          ],
+          selected: {_crossings},
+          onSelectionChanged: (value) =>
+              setState(() => _crossings = value.single),
+        ),
+        FilterChip(
+          label: const Text('Animate'),
+          selected: _animated,
+          onSelected: (value) => setState(() => _animated = value),
+        ),
+      ],
+      child: Diagram(
+        controller: controller,
+        edgeStyle: const EdgeStyle(width: 1.5, ending: EdgeEnding.arrow),
+        crossings: EdgeCrossings(style: _crossings),
+        edgeMotionOf: _animated
+            ? (edge) => EdgeMotion(color: colors.primary)
+            : null,
+        edgeLabelBuilder: (context, edge) => switch (edge.data) {
+          final String label when label.isNotEmpty => Container(
+            color: colors.surface,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(label, style: Theme.of(context).textTheme.labelMedium),
+          ),
+          _ => null,
+        },
+        nodeBuilder: (context, node) =>
+            NodeCard(title: node.data, isSelected: node.isSelected),
+      ),
+    );
+  }
+}

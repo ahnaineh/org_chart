@@ -36,6 +36,15 @@ class BranchRouter {
   final double? branchFraction;
   const BranchRouter({this.clearance = 12, this.branchFraction});
 
+  @override
+  bool operator ==(Object other) =>
+      other is BranchRouter &&
+      other.runtimeType == runtimeType &&
+      other.clearance == clearance &&
+      other.branchFraction == branchFraction;
+  @override
+  int get hashCode => Object.hash(runtimeType, clearance, branchFraction);
+
   BranchRoute route({
     required Offset origin,
     required Rect parentBounds,
@@ -177,6 +186,17 @@ class BranchRouter {
         }
       }
     }
+    if (detour == null) {
+      final stacked = _stackedRoute(
+        origin: origin,
+        level: level,
+        targets: targets,
+        ends: ends,
+        vertical: vertical,
+        clear: clear,
+      );
+      if (stacked != null) return stacked;
+    }
     final junction = point(cross(origin), level);
     final stem = detour ?? <Offset>[origin, junction];
     final bus = <Offset>[point(left, level), point(right, level)];
@@ -214,5 +234,130 @@ class BranchRouter {
       paths: paths,
       avoidedObstacles: avoided,
     );
+  }
+
+  /// Routes to targets that are stacked in rows, where the line down to a later
+  /// row would run through an earlier one.
+  ///
+  /// The shared line leads down between the columns or beside them, and
+  /// branches off to the sides of the targets. With more columns than that can
+  /// reach, it branches off above every row instead. Returns null when the
+  /// targets are not stacked, or something is in the way.
+  BranchRoute? _stackedRoute({
+    required Offset origin,
+    required double level,
+    required Map<String, Rect> targets,
+    required Map<String, Offset> ends,
+    required bool vertical,
+    required bool Function(List<Offset>) clear,
+  }) {
+    double cross(Offset p) => vertical ? p.dx : p.dy;
+    double main(Offset p) => vertical ? p.dy : p.dx;
+    Offset point(double cross, double main) =>
+        vertical ? Offset(cross, main) : Offset(main, cross);
+    double near(Rect r) => main(r.topLeft);
+    double far(Rect r) => main(r.bottomRight);
+    double low(Rect r) => cross(r.topLeft);
+    double high(Rect r) => cross(r.bottomRight);
+
+    final isStacked = ends.entries.any((e) {
+      final x = cross(e.value), end = main(e.value);
+      return targets.entries.any(
+        (other) =>
+            other.key != e.key &&
+            low(other.value) - clearance < x &&
+            high(other.value) + clearance > x &&
+            near(other.value) >= level &&
+            far(other.value) <= end,
+      );
+    });
+    // Branches may only choose another side when nothing asked for this one.
+    if (!isStacked ||
+        targets.entries.any(
+          (e) =>
+              ends[e.key] !=
+              (vertical ? e.value.topCenter : e.value.centerLeft),
+        )) {
+      return null;
+    }
+
+    // Places for the shared line: in the gaps between columns, and beside them.
+    final columns = targets.values.toList()
+      ..sort((a, b) => low(a).compareTo(low(b)));
+    final lines = [low(columns.first) - clearance];
+    var reach = high(columns.first);
+    for (final rect in columns) {
+      if (low(rect) > reach) lines.add((reach + low(rect)) / 2);
+      reach = math.max(reach, high(rect));
+    }
+    lines.add(reach + clearance);
+    final from = cross(origin);
+    lines.sort((a, b) {
+      final distance = (a - from).abs().compareTo((b - from).abs());
+      return distance != 0 ? distance : a.compareTo(b);
+    });
+
+    BranchRoute? along(double line, Map<String, List<Offset>> branches) {
+      final last = branches.values.map((b) => main(b.first)).reduce(math.max);
+      final stem = [
+        origin,
+        point(from, level),
+        if (line != from) point(line, level),
+      ];
+      final bus = [point(line, level), point(line, last)];
+      if (!clear(stem) || !clear(bus) || !branches.values.every(clear)) {
+        return null;
+      }
+      return BranchRoute(
+        stem: stem,
+        bus: bus,
+        branches: branches,
+        paths: {
+          for (final MapEntry(:key, value: branch) in branches.entries)
+            key: [
+              ...stem,
+              if (branch.first != stem.last) branch.first,
+              ...branch.skip(1),
+            ],
+        },
+        avoidedObstacles: true,
+      );
+    }
+
+    for (final line in lines) {
+      final route = along(line, {
+        for (final MapEntry(:key, value: rect) in targets.entries)
+          key: [
+            point(line, main(rect.center)),
+            point(low(rect) > line ? low(rect) : high(rect), main(rect.center)),
+          ],
+      });
+      if (route != null) return route;
+    }
+
+    final rows = targets.entries.toList()
+      ..sort((a, b) => near(a.value).compareTo(near(b.value)));
+    final levels = <String, double>{};
+    var rowLevel = level, rowEnd = double.infinity;
+    for (final MapEntry(:key, value: rect) in rows) {
+      if (near(rect) > rowEnd) {
+        rowLevel = (rowEnd + near(rect)) / 2;
+        rowEnd = far(rect);
+      }
+      rowEnd = rowEnd.isInfinite ? far(rect) : math.max(rowEnd, far(rect));
+      levels[key] = rowLevel;
+    }
+    for (final line in lines) {
+      final route = along(line, {
+        for (final MapEntry(:key, value: end) in ends.entries)
+          key: [
+            point(line, levels[key]!),
+            if (cross(end) != line) point(cross(end), levels[key]!),
+            end,
+          ],
+      });
+      if (route != null) return route;
+    }
+    return null;
   }
 }

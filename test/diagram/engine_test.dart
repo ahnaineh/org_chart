@@ -1,14 +1,14 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 typedef Item = ({String id, String? parent});
 DiagramController<Item> tree(List<Item> items, {int columns = 2}) =>
-    DiagramController.fromParents(
+    DiagramController.tree(
       items: items,
-      idProvider: (e) => e.id,
-      parentIdProvider: (e) => e.parent,
+      idOf: (e) => e.id,
+      parentIdOf: (e) => e.parent,
       layout: TreeLayout(leafColumns: columns),
     );
 void main() {
@@ -77,9 +77,9 @@ void main() {
     test('removal updates children and undo restores topology', () {
       final c = tree([(id: 'a', parent: null), (id: 'b', parent: 'a')]);
       c.removeNodes({'b'}, policy: NodeRemovalPolicy.descendants);
-      expect(c.childrenOf(c.nodes.first), isEmpty);
+      expect(c.childrenOf(c.nodes.first.id), isEmpty);
       c.undo();
-      expect(c.childrenOf(c.nodes.first).length, 1);
+      expect(c.childrenOf(c.nodes.first.id).length, 1);
       c.redo();
       expect(c.nodes.length, 1);
     });
@@ -103,11 +103,11 @@ void main() {
         (id: 'b', parent: 'a'),
         (id: 'c', parent: 'a'),
       ]);
-      c.changeNodeIndex(c.nodes.last, 1);
-      expect(c.childrenOf(c.nodes.first).map((n) => n.data.id), ['c', 'b']);
+      c.reorderItem(c.nodes.last.id, 1);
+      expect(c.childrenOf(c.nodes.first.id).map((n) => n.data.id), ['c', 'b']);
     });
     test('drag gesture is one undo operation', () {
-      final c = DiagramController(items: ['a'], idProvider: (id) => id);
+      final c = DiagramController(items: ['a'], idOf: (id) => id);
       c.beginInteraction();
       c.moveNode('a', const Offset(10, 20));
       c.moveNode('a', const Offset(30, 40));
@@ -123,7 +123,7 @@ void main() {
       () {
         final c = DiagramController(
           items: ['a', 'b', 'c'],
-          idProvider: (id) => id,
+          idOf: (id) => id,
           edges: [const DiagramEdge(id: 'e', source: 'a', target: 'b')],
         );
         expect(
@@ -140,7 +140,7 @@ void main() {
   test(
     'resize has one history entry and restores measured and requested size',
     () {
-      final c = DiagramController(items: ['a'], idProvider: (id) => id);
+      final c = DiagramController(items: ['a'], idOf: (id) => id);
       c.nodes.single.size = const Size(100, 50);
       c.beginInteraction();
       c.resizeNode('a', const Size(150, 80));

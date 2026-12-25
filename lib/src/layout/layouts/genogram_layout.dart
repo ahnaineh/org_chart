@@ -5,11 +5,11 @@ import '../layout.dart';
 import 'layered_layout.dart';
 
 /// Keeps each connected spouse group together. Each person receives exactly one
-/// position, including people in multiple unions; ancestry still defines layers.
+/// position, including people in multiple marriages; ancestry still defines layers.
 class GenogramLayout extends DiagramLayout {
-  final List<(String, String)> unions;
+  final List<(String, String)> marriages;
   final double spouseSpacing;
-  const GenogramLayout({required this.unions, this.spouseSpacing = 20});
+  const GenogramLayout({required this.marriages, this.spouseSpacing = 20});
   @override
   LayoutResult computeLayout(LayoutRequest r) {
     if (!spouseSpacing.isFinite || spouseSpacing < 0) {
@@ -24,7 +24,7 @@ class GenogramLayout extends DiagramLayout {
       return root;
     }
 
-    for (final (a, b) in unions) {
+    for (final (a, b) in marriages) {
       if (parents.containsKey(a) && parents.containsKey(b)) {
         parents[find(b)] = find(a);
       }
@@ -55,13 +55,9 @@ class GenogramLayout extends DiagramLayout {
       }
     }
     final result = const LayeredLayout().layout(
-      LayoutRequest(
+      r.copyWith(
         graph: DiagramGraph(nodes: members.keys, edges: edges),
         sizes: sizes,
-        orientation: r.orientation,
-        levelAlignment: r.levelAlignment,
-        spacing: r.spacing,
-        runSpacing: r.runSpacing,
       ),
     );
     final positions = <String, Offset>{};

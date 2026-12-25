@@ -1,12 +1,15 @@
 name: dgramz
-description: A Flutter diagram toolkit with graph layouts, org charts, genograms, routing, groups, editing, and undo/redo.
+description: Org charts, process diagrams, family trees and node editors. Your widgets are the nodes, edges find their way around them, and everything can be edited and undone.
 version: 0.1.0-alpha.1
 repository: https://github.com/ahnaineh/org_chart
 issue_tracker: https://github.com/ahnaineh/org_chart/issues
 homepage: https://ahnaineh.github.io/org_chart/
-
-
-# publish_to: none
+topics:
+  - diagram
+  - graph
+  - org-chart
+  - flowchart
+  - genogram
 
 environment:
   sdk: ">=3.11.0 <4.0.0"
@@ -15,9 +18,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  
   custom_interactive_viewer: ^0.2.0
-
   pdf: ^3.11.3
 
 dev_dependencies:

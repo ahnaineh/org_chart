@@ -51,6 +51,33 @@ class DiagramEdge {
     this.data,
     this.waypoints = const [],
   });
+
+  /// This edge attached to other endpoints, keeping its identity, data and
+  /// waypoints. Ports that are not given are cleared.
+  DiagramEdge between(
+    String source,
+    String target, {
+    String? sourcePort,
+    String? targetPort,
+  }) => DiagramEdge(
+    id: id,
+    source: source,
+    target: target,
+    sourcePort: sourcePort,
+    targetPort: targetPort,
+    data: data,
+    waypoints: waypoints,
+  );
+
+  DiagramEdge withWaypoints(Iterable<Offset> waypoints) => DiagramEdge(
+    id: id,
+    source: source,
+    target: target,
+    sourcePort: sourcePort,
+    targetPort: targetPort,
+    data: data,
+    waypoints: List.unmodifiable(waypoints),
+  );
 }
 
 /// A group owns direct nodes and may be nested under another group.
@@ -67,6 +94,27 @@ class DiagramGroup {
     this.parentId,
     this.collapsed = false,
   }) : members = Set.unmodifiable(members);
+
+  DiagramGroup copyWith({
+    String? label,
+    bool? collapsed,
+    Iterable<String>? members,
+  }) => DiagramGroup(
+    id: id,
+    label: label ?? this.label,
+    parentId: parentId,
+    collapsed: collapsed ?? this.collapsed,
+    members: members ?? this.members,
+  );
+
+  /// This group nested under [parentId], or at the top level when null.
+  DiagramGroup inside(String? parentId) => DiagramGroup(
+    id: id,
+    label: label,
+    parentId: parentId,
+    collapsed: collapsed,
+    members: members,
+  );
 }
 
 /// An immutable, indexed graph revision. Parallel edges and self loops are legal.
@@ -89,15 +137,7 @@ class DiagramGraph {
     }
     final links = [
       for (final e in edges)
-        DiagramEdge(
-          id: e.id,
-          source: e.source,
-          target: e.target,
-          sourcePort: e.sourcePort,
-          targetPort: e.targetPort,
-          data: e.data,
-          waypoints: List.unmodifiable(e.waypoints),
-        ),
+        e.waypoints.isEmpty ? e : e.withWaypoints(e.waypoints),
     ];
     final edgeIds = <String>{};
     final incoming = {for (final id in ids) id: <DiagramEdge>[]};
@@ -161,13 +201,18 @@ class DiagramGraph {
       ),
     );
   }
-  const DiagramGraph._(
+  DiagramGraph._(
     this.groups,
     this.nodeIds,
     this.edges,
     this.incoming,
     this.outgoing,
   );
+
+  late final Map<String, DiagramEdge> _edgesById = {
+    for (final edge in edges) edge.id: edge,
+  };
+  DiagramEdge? edgeById(String id) => _edgesById[id];
 
   /// Stable topological order; throws for ancestry cycles instead of hanging.
   List<String> topologicalOrder() {
@@ -256,13 +301,9 @@ class DiagramGraph {
     final groupIds = retained.map((g) => g.id).toSet();
     return [
       for (final g in retained)
-        DiagramGroup(
-          id: g.id,
-          label: g.label,
-          parentId: groupIds.contains(g.parentId) ? g.parentId : null,
-          collapsed: g.collapsed,
-          members: g.members.where(ids.contains),
-        ),
+        g
+            .copyWith(members: g.members.where(ids.contains))
+            .inside(groupIds.contains(g.parentId) ? g.parentId : null),
     ];
   }
 

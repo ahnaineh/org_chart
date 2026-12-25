@@ -1,7 +1,7 @@
 import 'dart:math';
 import 'dart:ui';
-import 'package:dgramz/dgramz.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../internals.dart';
 
 void main() => test(
   'fast lane check never keeps a branch the exact check rejects',
@@ -19,7 +19,7 @@ void main() => test(
       for (var i = 0; i < n; i++) 'n$i': Size(80 + i % 4 * 20, 50 + i % 3 * 15),
     };
     final r = const TreeLayout().layout(
-      LayoutRequest(graph: graph, sizes: sizes, spacing: 35, runSpacing: 90),
+      LayoutRequest(graph: graph, sizes: sizes, spacing: 35, levelSpacing: 90),
     );
     final nodes = {
       for (final id in ids)
@@ -33,11 +33,7 @@ void main() => test(
     };
     final rel = const TreeRelationships<String>().describe(
       RelationshipContext(
-        document: DiagramDocument(
-          items: ids,
-          idProvider: (s) => s,
-          graph: graph,
-        ),
+        document: DiagramDocument(items: ids, idOf: (s) => s, graph: graph),
         visibleIds: ids.toSet(),
       ),
     );
@@ -50,10 +46,12 @@ void main() => test(
           RelationshipLayout(
             router: IncrementalRouter(const OrthogonalEdgeRouter()),
             branchRouter: b,
-          ).build<String>(
-            relationships: rel,
-            nodes: nodes,
-            orientation: GraphOrientation.topToBottom,
+          ).build(
+            RelationshipScene<String>(
+              relationships: rel,
+              nodes: nodes,
+              orientation: GraphOrientation.topToBottom,
+            ),
           );
       b.endScene();
       return [

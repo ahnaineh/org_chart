@@ -1,6 +1,6 @@
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dgramz/dgramz.dart';
+import '../internals.dart';
 
 class _Requests extends StraightEdgeRouter {
   Map<String, EdgeRouteRequest> captured = {};
@@ -40,10 +40,12 @@ void main() {
       final router = _Requests();
       final layout = RelationshipLayout(router: router);
       void build({Map<String, Rect> labels = const {}}) => layout.build(
-        relationships: edges,
-        nodes: nodes,
-        orientation: orientation,
-        labelObstacles: labels,
+        RelationshipScene(
+          relationships: edges,
+          nodes: nodes,
+          orientation: orientation,
+          labelObstacles: labels,
+        ),
       );
       build();
       expect(router.captured['x']!.sourceIndex, 0);

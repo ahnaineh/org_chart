@@ -9,13 +9,13 @@ class DiagramDocument<E> {
 
   factory DiagramDocument({
     required Iterable<E> items,
-    required String Function(E) idProvider,
+    required String Function(E) idOf,
     required DiagramGraph graph,
   }) {
     final values = List<E>.unmodifiable(items);
     final index = <String, E>{};
     for (final item in values) {
-      final id = idProvider(item);
+      final id = idOf(item);
       if (id.isEmpty || index.containsKey(id)) {
         throw ArgumentError('Document IDs must be unique and nonempty: $id');
       }
