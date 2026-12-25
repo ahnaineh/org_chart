@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import '../editing/diagram_tools.dart';
 import '../model/node.dart';
 import 'diagram_options.dart';
@@ -16,6 +17,10 @@ class NodeHost<E> extends StatelessWidget {
   final DiagramPointers pointers;
   final void Function(String id, bool focused) onFocusChange;
 
+  /// For screen readers.
+  final String? semanticLabel;
+  final int readingOrder;
+
   const NodeHost({
     super.key,
     required this.details,
@@ -24,6 +29,8 @@ class NodeHost<E> extends StatelessWidget {
     required this.interaction,
     required this.pointers,
     required this.onFocusChange,
+    required this.semanticLabel,
+    required this.readingOrder,
   });
 
   @override
@@ -33,7 +40,17 @@ class NodeHost<E> extends StatelessWidget {
     onFocusChange: (focused) => onFocusChange(details.id, focused),
     child: RepaintBoundary(
       child: Semantics(
+        container: true,
+        label: semanticLabel,
+        sortKey: OrdinalSortKey(readingOrder.toDouble()),
         selected: details.isSelected,
+        expanded: details.childCount == 0 ? null : !details.isCollapsed,
+        onExpand: details.childCount > 0 && details.isCollapsed
+            ? details.toggleCollapsed
+            : null,
+        onCollapse: details.childCount > 0 && !details.isCollapsed
+            ? details.toggleCollapsed
+            : null,
         child: ToolRegion(
           pointers: pointers,
           nodeId: details.id,

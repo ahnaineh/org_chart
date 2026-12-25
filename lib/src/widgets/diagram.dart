@@ -65,6 +65,11 @@ class Diagram<E> extends StatefulWidget {
   /// [virtualization] skip nodes that were never on screen.
   final Size Function(E item)? nodeSizeOf;
 
+  /// What screen readers say about a node before they read its widget, given
+  /// the items that it is connected from and to.
+  final String Function(E item, {required List<E> from, required List<E> to})?
+  semanticLabelOf;
+
   /// How edges look. Unset values come from the ambient theme.
   final EdgeStyle edgeStyle;
 
@@ -109,6 +114,7 @@ class Diagram<E> extends StatefulWidget {
     required this.controller,
     required this.nodeBuilder,
     this.nodeSizeOf,
+    this.semanticLabelOf,
     this.edgeStyle = const EdgeStyle(),
     this.edgeStyleOf,
     this.edgeLabelBuilder,
@@ -919,8 +925,22 @@ class _DiagramState<E> extends State<Diagram<E>>
           pointers: _pointers,
           onFocusChange: (id, focused) =>
               focused ? _focusedNodes.add(id) : _focusedNodes.remove(id),
+          semanticLabel: _semanticLabel(node),
+          readingOrder: _controller.sceneGraph.readingOrder[id]!,
         ),
       ),
+    );
+  }
+
+  String? _semanticLabel(Node<E> node) {
+    final graph = _controller.sceneGraph;
+    List<E> items(Iterable<String> ids) => [
+      for (final id in ids.toSet()) _controller.nodeById(id)!.data,
+    ];
+    return widget.semanticLabelOf?.call(
+      node.data,
+      from: items(graph.incoming[node.id]!.map((edge) => edge.source)),
+      to: items(graph.outgoing[node.id]!.map((edge) => edge.target)),
     );
   }
 

@@ -285,6 +285,26 @@ class DiagramGraph {
     );
   }
 
+  /// The position of every node when branches are read one after the other,
+  /// each from its root down.
+  late final Map<String, int> readingOrder = _readingOrder();
+  Map<String, int> _readingOrder() {
+    final order = <String, int>{};
+    void read(String root) {
+      final stack = [root];
+      while (stack.isNotEmpty) {
+        final id = stack.removeLast();
+        if (order.containsKey(id)) continue;
+        order[id] = order.length;
+        stack.addAll(outgoing[id]!.reversed.map((edge) => edge.target));
+      }
+    }
+
+    nodeIds.where((id) => incoming[id]!.isEmpty).forEach(read);
+    nodeIds.forEach(read); // Cycles have no root.
+    return Map.unmodifiable(order);
+  }
+
   /// Collapse hides outgoing branches; a shared child remains reachable through
   /// another expanded parent. Rootless cyclic components receive a stable seed.
   Set<String> visibleNodes(Set<String> collapsed) {
