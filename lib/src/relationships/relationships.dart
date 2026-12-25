@@ -1,6 +1,7 @@
 import 'dart:ui';
 import '../edges/edge_models.dart';
 import '../model/diagram_document.dart';
+import '../model/graph.dart';
 
 enum AttachmentSide { flowStart, flowEnd, crossStart, crossEnd }
 
@@ -94,6 +95,28 @@ abstract class DiagramRelationships<E> {
   List<DiagramRelationship> describe(RelationshipContext<E> context);
 }
 
+DiagramRelationship _plain<E>(
+  DiagramEdge edge,
+  EdgeType type,
+  RelationshipContext<E> context,
+) => DiagramRelationship(
+  id: edge.id,
+  source: edge.source,
+  target: edge.target,
+  type: type,
+  sourceAnchor: switch (edge.sourcePort) {
+    null => null,
+    final port => PortAttachment(port),
+  },
+  targetAnchor: switch (edge.targetPort) {
+    null => null,
+    final port => PortAttachment(port),
+  },
+  feedback: context.feedbackEdges.contains(edge.id),
+  data: edge.data,
+  waypoints: edge.waypoints,
+);
+
 class GraphRelationships<E> extends DiagramRelationships<E> {
   const GraphRelationships();
   @override
@@ -102,20 +125,7 @@ class GraphRelationships<E> extends DiagramRelationships<E> {
       if (context.visibleIds.contains(edge.source) &&
           context.visibleIds.contains(edge.target) &&
           !context.collapsedIds.contains(edge.source))
-        DiagramRelationship(
-          id: edge.id,
-          source: edge.source,
-          target: edge.target,
-          sourceAnchor: edge.sourcePort == null
-              ? null
-              : PortAttachment(edge.sourcePort!),
-          targetAnchor: edge.targetPort == null
-              ? null
-              : PortAttachment(edge.targetPort!),
-          feedback: context.feedbackEdges.contains(edge.id),
-          data: edge.data,
-          waypoints: edge.waypoints,
-        ),
+        _plain(edge, EdgeType.connection, context),
   ];
 }
 
@@ -125,33 +135,29 @@ class TreeRelationships<E> extends DiagramRelationships<E> {
   final bool bundleChildren;
   const TreeRelationships({this.bundleChildren = true});
   @override
-  List<DiagramRelationship> describe(RelationshipContext<E> context) => [
-    for (final edge in GraphRelationships<E>().describe(context))
-      if (bundleChildren &&
-          edge.waypoints.isEmpty &&
-          !edge.feedback &&
-          edge.source != edge.target)
-        DiagramRelationship(
-          id: edge.id,
-          source: edge.source,
-          target: edge.target,
-          type: EdgeType.parentChild,
-          bundleId: 'parent:${edge.source}',
-          sourceAnchor: const NodeAttachment(AttachmentSide.flowEnd),
-          targetAnchor: const NodeAttachment(AttachmentSide.flowStart),
-          data: edge.data,
-        )
-      else
-        DiagramRelationship(
-          id: edge.id,
-          source: edge.source,
-          target: edge.target,
-          type: EdgeType.parentChild,
-          sourceAnchor: edge.sourceAnchor,
-          targetAnchor: edge.targetAnchor,
-          feedback: edge.feedback,
-          data: edge.data,
-          waypoints: edge.waypoints,
-        ),
-  ];
+  List<DiagramRelationship> describe(RelationshipContext<E> context) {
+    final branches = context.document.graph.forest;
+    return [
+      for (final edge in context.document.graph.edges)
+        if (context.visibleIds.contains(edge.source) &&
+            context.visibleIds.contains(edge.target))
+          if (branches.edgeById(edge.id) == null)
+            _plain(edge, EdgeType.connection, context)
+          else if (!bundleChildren ||
+              edge.waypoints.isNotEmpty ||
+              context.feedbackEdges.contains(edge.id))
+            _plain(edge, EdgeType.parentChild, context)
+          else
+            DiagramRelationship(
+              id: edge.id,
+              source: edge.source,
+              target: edge.target,
+              type: EdgeType.parentChild,
+              bundleId: 'parent:${edge.source}',
+              sourceAnchor: const NodeAttachment(AttachmentSide.flowEnd),
+              targetAnchor: const NodeAttachment(AttachmentSide.flowStart),
+              data: edge.data,
+            ),
+    ];
+  }
 }

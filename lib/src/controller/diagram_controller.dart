@@ -105,6 +105,12 @@ class DiagramController<E> extends GraphController<E> {
 
   DiagramGraph? _initial;
 
+  /// Someone in a tree belongs to one parent. Further connections, such as to a
+  /// second manager, are only drawn.
+  @override
+  DiagramGraph hierarchyOf(DiagramGraph graph) =>
+      parentIdOf == null ? graph : graph.forest;
+
   @override
   final DiagramLayout defaultLayout;
   @override
@@ -139,16 +145,21 @@ class DiagramController<E> extends GraphController<E> {
                   document.itemById(parentIdOf(item) ?? '') == null)
             _parentEdgeId(idOf(item)): _parentEdge(item, ids),
     };
+    final kept = graph.edges.where(
+      (edge) =>
+          !attached.containsKey(edge.id) &&
+          ids.contains(edge.source) &&
+          ids.contains(edge.target),
+    );
+    bool isParent(DiagramEdge edge) => edge.id == _parentEdgeId(edge.target);
     return DiagramGraph(
       nodes: items.map(idOf),
       groups: graph.groupsForNodes(ids),
+      // The first edge to a node is the one from its parent.
       edges: [
-        for (final edge in graph.edges)
-          if (!attached.containsKey(edge.id) &&
-              ids.contains(edge.source) &&
-              ids.contains(edge.target))
-            edge,
+        ...kept.where(isParent),
         ...attached.values.nonNulls,
+        ...kept.where((edge) => !isParent(edge)),
       ],
     );
   }
@@ -245,9 +256,9 @@ class DiagramController<E> extends GraphController<E> {
     final removing = ids.where((id) => nodeById(id) != null).toSet();
     if (removing.isEmpty) return;
     if (policy == NodeRemovalPolicy.descendants) {
-      final queue = removing.toList();
+      final queue = removing.toList(), hierarchy = hierarchyOf(graph);
       for (var i = 0; i < queue.length; i++) {
-        for (final edge in graph.outgoing[queue[i]]!) {
+        for (final edge in hierarchy.outgoing[queue[i]]!) {
           if (removing.add(edge.target)) queue.add(edge.target);
         }
       }
@@ -335,6 +346,7 @@ class DiagramController<E> extends GraphController<E> {
     _projectGroups();
     _order = {for (final (i, id) in graph.nodeIds.indexed) id: i};
     _levels = {};
+    final hierarchy = hierarchyOf(graph);
     void search(Iterable<String> roots) {
       final queue = Queue.of(roots);
       for (final id in roots) {
@@ -342,7 +354,7 @@ class DiagramController<E> extends GraphController<E> {
       }
       while (queue.isNotEmpty) {
         final id = queue.removeFirst();
-        for (final edge in graph.outgoing[id]!) {
+        for (final edge in hierarchy.outgoing[id]!) {
           if (_levels.containsKey(edge.target)) continue;
           _levels[edge.target] = _levels[id]! + 1;
           queue.add(edge.target);
@@ -352,7 +364,7 @@ class DiagramController<E> extends GraphController<E> {
 
     search([
       for (final id in graph.nodeIds)
-        if (graph.incoming[id]!.isEmpty) id,
+        if (hierarchy.incoming[id]!.isEmpty) id,
     ]);
     // Cycles without a root start at their first node.
     for (final id in graph.nodeIds) {

@@ -4,6 +4,7 @@ import '../layout.dart';
 
 /// A forest laid out on concentric generation rings. Subtrees receive angular
 /// sectors proportional to leaf count; measured diagonals determine safe radii.
+/// A node with several parents belongs to the first.
 class RadialTreeLayout extends DiagramLayout {
   final double startAngle;
   const RadialTreeLayout({this.startAngle = -math.pi / 2});
@@ -12,22 +13,20 @@ class RadialTreeLayout extends DiagramLayout {
     if (!startAngle.isFinite) {
       throw ArgumentError.value(startAngle, 'startAngle');
     }
-    if (r.graph.incoming.values.any((edges) => edges.length > 1)) {
-      throw ArgumentError('RadialTreeLayout requires a forest.');
-    }
-    final order = r.graph.topologicalOrder();
+    final graph = r.graph.forest;
+    final order = graph.topologicalOrder();
     if (order.isEmpty) return LayoutResult(positions: const {}, sizes: r.sizes);
     final weights = <String, int>{};
     for (final id in order.reversed) {
       weights[id] = math.max(
         1,
-        r.graph.outgoing[id]!.fold<int>(
+        graph.outgoing[id]!.fold<int>(
           0,
           (sum, edge) => sum + weights[edge.target]!,
         ),
       );
     }
-    final roots = order.where((id) => r.graph.incoming[id]!.isEmpty).toList();
+    final roots = order.where((id) => graph.incoming[id]!.isEmpty).toList();
     final total = roots.fold<int>(0, (sum, id) => sum + weights[id]!);
     final sectors = <String, (double, double)>{};
     var cursor = startAngle;
@@ -36,12 +35,12 @@ class RadialTreeLayout extends DiagramLayout {
       sectors[id] = (cursor, span);
       cursor += span;
     }
-    final levels = r.graph.levels();
+    final levels = graph.levels();
     final rings = <int, List<String>>{};
     for (final id in order) {
       final sector = sectors[id]!;
       var angle = sector.$1;
-      for (final edge in r.graph.outgoing[id]!) {
+      for (final edge in graph.outgoing[id]!) {
         final span = sector.$2 * weights[edge.target]! / weights[id]!;
         sectors[edge.target] = (angle, span);
         angle += span;

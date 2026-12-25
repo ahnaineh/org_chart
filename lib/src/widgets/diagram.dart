@@ -893,7 +893,7 @@ class _DiagramState<E> extends State<Diagram<E>>
       id: id,
       data: node.data,
       level: _controller.levelOf(id),
-      childCount: _controller.sceneGraph.outgoing[id]!.length,
+      childCount: _controller.childCountOf(id),
       isSelected: _controller.selection.contains(id),
       isCollapsed: node.isCollapsed,
       isDragged: id == _controller.draggedNodeId,

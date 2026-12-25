@@ -248,6 +248,43 @@ class DiagramGraph {
     return Map.unmodifiable(result);
   }
 
+  /// This graph with a single parent for every node, and without cycles: the
+  /// first edge that leads to a node wins. Trees are laid out along these edges,
+  /// and any others are only drawn.
+  late final DiagramGraph forest = _forest();
+  DiagramGraph _forest() {
+    final parents = <String, DiagramEdge>{};
+    // The trees so far, as links that lead from a node towards its root.
+    final above = <String, String>{};
+    String rootOf(String id) {
+      var root = id;
+      while (above.containsKey(root)) {
+        root = above[root]!;
+      }
+      while (id != root) {
+        final next = above[id]!;
+        above[id] = root;
+        id = next;
+      }
+      return root;
+    }
+
+    for (final edge in edges) {
+      if (parents.containsKey(edge.target)) continue;
+      final root = rootOf(edge.source);
+      if (root == edge.target) continue; // Closes a cycle.
+      parents[edge.target] = edge;
+      above[edge.target] = root;
+    }
+    if (parents.length == edges.length) return this;
+    final kept = {for (final edge in parents.values) edge.id};
+    return DiagramGraph(
+      nodes: nodeIds,
+      edges: edges.where((edge) => kept.contains(edge.id)),
+      groups: groups,
+    );
+  }
+
   /// Collapse hides outgoing branches; a shared child remains reachable through
   /// another expanded parent. Rootless cyclic components receive a stable seed.
   Set<String> visibleNodes(Set<String> collapsed) {

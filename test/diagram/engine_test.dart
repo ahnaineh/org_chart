@@ -25,19 +25,21 @@ void main() {
       final graph = DiagramGraph(nodes: ['a']);
       expect(() => graph.nodeIds.add('b'), throwsUnsupportedError);
     });
-    test('cycles remain legal in the document; tree layout rejects them', () {
+    test('cycles are legal, and trees are laid out without them', () {
       final c = tree([(id: 'a', parent: null), (id: 'b', parent: 'a')]);
       c.connect(const DiagramEdge(id: 'ba', source: 'b', target: 'a'));
       expect(c.graph.edges.length, 2);
-      expect(
-        () => const TreeLayout().layout(
-          LayoutRequest(
-            graph: c.graph,
-            sizes: {for (final id in c.graph.nodeIds) id: const Size(100, 50)},
-          ),
-        ),
-        throwsArgumentError,
-      );
+      final positions = const TreeLayout()
+          .layout(
+            LayoutRequest(
+              graph: c.graph,
+              sizes: {
+                for (final id in c.graph.nodeIds) id: const Size(100, 50),
+              },
+            ),
+          )
+          .positions;
+      expect(positions['b']!.dy, greaterThan(positions['a']!.dy));
       expect(
         () => const LayeredLayout().layout(
           LayoutRequest(

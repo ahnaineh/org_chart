@@ -29,6 +29,10 @@ void configure(DiagramController<String> controller) {
 `TreeLayout` stacks children that have no children of their own in two columns,
 which keeps wide charts compact. `leafColumns` changes that.
 
+In a tree, everyone has one parent, which decides where they go. More connections
+can be added with `connect`, for example a dotted line to a second manager. They
+are drawn, and leave the layout alone.
+
 In a right-to-left app, diagrams are mirrored automatically.
 
 ## Laying out again

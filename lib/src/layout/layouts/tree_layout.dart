@@ -3,7 +3,7 @@ import '../../geometry/geometry.dart';
 import '../layout.dart';
 
 /// Places every parent above the middle of its children. No subtree reaches
-/// into the space of another.
+/// into the space of another. A node with several parents belongs to the first.
 class TreeLayout extends DiagramLayout {
   /// Children without children of their own are stacked in this many columns,
   /// which keeps wide charts compact.
@@ -14,10 +14,7 @@ class TreeLayout extends DiagramLayout {
     if (leafColumns < 1) {
       throw ArgumentError.value(leafColumns, 'leafColumns', 'Must be positive');
     }
-    final graph = r.graph;
-    if (graph.incoming.values.any((edges) => edges.length > 1)) {
-      throw ArgumentError('TreeLayout requires at most one parent per node.');
-    }
+    final graph = r.graph.forest;
     final order = graph.topologicalOrder();
     // Distance from the end of the first row to a node in a later row.
     final stacked = <String, double>{};

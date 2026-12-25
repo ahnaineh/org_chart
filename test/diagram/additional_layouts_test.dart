@@ -52,7 +52,7 @@ void main() {
       },
     );
   }
-  test('radial tree rejects multiple-parent and cyclic inputs', () {
+  test('radial tree ignores connections that close a cycle', () {
     final graph = DiagramGraph(
       nodes: ['a', 'b'],
       edges: [
@@ -60,15 +60,15 @@ void main() {
         const DiagramEdge(id: 'ba', source: 'b', target: 'a'),
       ],
     );
-    expect(
-      () => const RadialTreeLayout().layout(
-        LayoutRequest(
-          graph: graph,
-          sizes: {'a': const Size(100, 50), 'b': const Size(100, 50)},
-        ),
-      ),
-      throwsArgumentError,
-    );
+    final positions = const RadialTreeLayout()
+        .layout(
+          LayoutRequest(
+            graph: graph,
+            sizes: {'a': const Size(100, 50), 'b': const Size(100, 50)},
+          ),
+        )
+        .positions;
+    expect((positions['a']! - positions['b']!).distance, greaterThan(100));
   });
   test('force layout accepts cycles, self loops and disconnected nodes', () {
     final graph = DiagramGraph(

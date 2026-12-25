@@ -77,9 +77,19 @@ abstract class GraphController<E> extends ChangeNotifier {
   List<Node<E>> get nodes => List.unmodifiable(_nodes);
   Node<E>? nodeById(String id) => _byId[id];
 
-  /// Nodes without incoming connections.
-  List<Node<E>> get roots =>
-      _nodes.where((n) => graph.incoming[n.id]!.isEmpty).toList();
+  /// The connections of [graph] that decide which nodes are below which others.
+  @protected
+  DiagramGraph hierarchyOf(DiagramGraph graph) => graph;
+
+  /// Nodes that are not below another one.
+  List<Node<E>> get roots {
+    final incoming = hierarchyOf(graph).incoming;
+    return _nodes.where((n) => incoming[n.id]!.isEmpty).toList();
+  }
+
+  /// How many nodes collapsing [id] hides or shows directly.
+  int childCountOf(String id) =>
+      hierarchyOf(sceneGraph).outgoing[id]?.length ?? 0;
 
   /// The document as displayed; differs from [document] when parts of it are
   /// drawn as stand-ins, such as collapsed groups.
@@ -212,7 +222,9 @@ abstract class GraphController<E> extends ChangeNotifier {
         setEquals(cached.collapsed, collapsed)) {
       return cached.ids;
     }
-    final ids = Set<String>.unmodifiable(graph.visibleNodes(collapsed));
+    final ids = Set<String>.unmodifiable(
+      hierarchyOf(graph).visibleNodes(collapsed),
+    );
     _visibility = (graph: graph, collapsed: collapsed, ids: ids);
     _visibleNodes = null;
     return ids;
@@ -464,7 +476,7 @@ abstract class GraphController<E> extends ChangeNotifier {
     _commitLayout(
       partial.arrangeSubtree(
         layout: layout,
-        request: request,
+        request: request.copyWith(graph: hierarchyOf(request.graph)),
         current: _currentLayout(request),
         root: root,
         avoidOutsideNodes: avoidOutsideNodes,

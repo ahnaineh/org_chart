@@ -48,7 +48,7 @@ void main() {
       graph: c.graph,
       sizes: {for (final id in c.graph.nodeIds) id: const Size(100, 50)},
     );
-    expect(() => const TreeLayout().layout(request), throwsArgumentError);
+    expect(const TreeLayout().layout(request).positions, hasLength(3));
     c.layout = const LayeredLayout();
     expect(c.layout.layout(request).positions.length, 3);
     expect(c.nodes.every((n) => c.levelOf(n.id) > 0), isTrue);
