@@ -13,6 +13,7 @@ export 'package:custom_interactive_viewer/custom_interactive_viewer.dart'
         ZoomConfig;
 
 // Widget
+export 'src/charts/sequence_diagram.dart';
 export 'src/widgets/diagram.dart' show Diagram;
 export 'src/widgets/diagram_options.dart';
 export 'src/widgets/node_details.dart' show NodeDetails;

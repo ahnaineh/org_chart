@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'examples/family.dart';
+import 'examples/sequence_diagram.dart';
 import 'examples/groups.dart';
 import 'examples/large_chart.dart';
 import 'examples/node_editor.dart';
@@ -35,6 +36,12 @@ final List<Example> examples = [
     hint: 'Drop a step in another lane to give it to someone else.',
     icon: Icons.view_stream_outlined,
     build: SwimlanesExample.new,
+  ),
+  (
+    title: 'Sequence diagram',
+    hint: 'Follow a request through the cache and the database.',
+    icon: Icons.swap_horiz,
+    build: SequenceExample.new,
   ),
   (
     title: 'Family',

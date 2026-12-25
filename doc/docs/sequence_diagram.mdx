@@ -1,0 +1,37 @@
+---
+title: Sequence diagrams
+sidebar_position: 8
+---
+
+# Sequence diagrams
+
+List the participants in reading order and the steps in time order. A call
+starts a bar on the receiver. A reply ends it.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+
+const request = SequenceDiagram(
+  participants: ['Browser', 'API'],
+  steps: [
+    SequenceMessage('Browser', 'API', label: 'GET /orders'),
+    SequenceNote(['API'], 'Check the cache'),
+    SequenceFragment('alt', [
+      SequenceBranch('Hit', [
+        SequenceMessage('API', 'Browser', label: '200', reply: true),
+      ]),
+      SequenceBranch('Miss', [
+        SequenceMessage('API', 'API', label: 'Load orders'),
+        SequenceMessage('API', 'Browser', label: '200', reply: true),
+      ]),
+    ]),
+  ],
+);
+```
+
+A message to the same participant draws a loop. Pass an `EdgeStyle` as
+`style` to change its arrow. Use `semanticLabelOf` to describe messages
+in your language.
+
+The diagram makes room for the longest labels. Give it a scroll view or
+an `InteractiveViewer` with `constrained: false` if space is tight.

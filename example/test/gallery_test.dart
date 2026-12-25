@@ -26,8 +26,13 @@ void main() {
   for (final example in examples) {
     testWidgets('${example.title} opens', (tester) async {
       await open(tester, example.title);
-      expect(find.byType(NodeCard), findsWidgets);
-      expect(controllerOf(tester).nodes, isNotEmpty);
+      expect(find.byType(example.build().runtimeType), findsOneWidget);
+      if (example.title == 'Sequence diagram') {
+        expect(find.text('Cached orders'), findsOneWidget);
+      } else {
+        expect(find.byType(NodeCard), findsWidgets);
+        expect(controllerOf(tester).nodes, isNotEmpty);
+      }
     });
   }
 
