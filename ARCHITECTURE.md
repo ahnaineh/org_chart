@@ -34,8 +34,18 @@ items, edges, groups          model/, controller/
 6. **Scene.** `SceneGeometry` runs steps 4 to 6 for the diagram and caches the
    result, an `EdgeScene`. Painting, hit testing, labels and exports all use it.
 
+Nodes are rectangles for layouts and routers. `RelationshipLayout` then extends
+edges to the outline of a `NodeShape`.
+
 Everything is in document coordinates, which can be negative. `SceneCoordinates`
 converts to the canvas, and mirrors it for right-to-left text.
+
+Sequence diagrams, Gantt charts and treemaps (`charts/`) are not graphs. They are
+separate widgets that only share the way lines are drawn.
+
+The camera comes from
+[custom_interactive_viewer](https://pub.dev/packages/custom_interactive_viewer).
+Moving it changes one transform; nodes are not built or painted again.
 
 ## Routing
 

@@ -107,13 +107,8 @@ class _NodeEditorExampleState extends State<NodeEditorExample> {
 
   String _newId([String? _]) => 'new ${_serial++}';
 
-  void _add(Operation operation) => controller.transaction(() {
-    final id = _newId();
-    controller
-      ..upsertItem(CalculationNode(id, operation), relayout: false)
-      ..moveNode(id, controller.contentBounds.bottomLeft + const Offset(0, 30))
-      ..select([id]);
-  });
+  void _add(Operation operation, Offset position) =>
+      controller.insertItem(CalculationNode(_newId(), operation), position);
 
   /// The result of a node, or null while an input is missing.
   int? _evaluate(String id) {
@@ -137,10 +132,20 @@ class _NodeEditorExampleState extends State<NodeEditorExample> {
     builder: (context, _) => ExampleView(
       controls: [
         for (final operation in Operation.values)
-          OutlinedButton.icon(
-            icon: const Icon(Icons.add),
-            label: Text(operation.name),
-            onPressed: () => _add(operation),
+          Draggable(
+            data: operation,
+            feedback: Material(
+              type: MaterialType.transparency,
+              child: NodeCard(title: operation.name, width: 150),
+            ),
+            child: ActionChip(
+              avatar: const Icon(Icons.drag_indicator),
+              label: Text(operation.name),
+              onPressed: () => _add(
+                operation,
+                controller.contentBounds.bottomLeft + const Offset(0, 30),
+              ),
+            ),
           ),
         IconButton(
           tooltip: 'Undo',
@@ -169,6 +174,7 @@ class _NodeEditorExampleState extends State<NodeEditorExample> {
       child: Diagram(
         controller: controller,
         editor: editor,
+        onInsert: (data, position) => _add(data as Operation, position),
         edgeStyle: const EdgeStyle(width: 2, end: EdgeEnding.none),
         routing: const RoutingOptions(router: CurvedEdgeRouter()),
         interaction: DiagramInteraction(

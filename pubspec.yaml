@@ -1,5 +1,5 @@
 name: dgramz
-description: Org charts, process diagrams, family trees and node editors. Your widgets are the nodes, edges find their way around them, and everything can be edited and undone.
+description: Org charts, flowcharts, family trees, node editors, Gantt charts and more. Your widgets are the nodes, edges find their way around them, and everything can be edited.
 version: 0.1.0-alpha.1
 repository: https://github.com/ahnaineh/org_chart
 issue_tracker: https://github.com/ahnaineh/org_chart/issues

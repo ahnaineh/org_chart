@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../example_widgets.dart';
 
 /// Thousands of nodes. [Diagram.nodeSizeOf] and [Diagram.virtualization] let
-/// the diagram skip everything that is not on screen.
+/// the diagram skip everything that is not on screen, and a minimap shows where
+/// that is.
 class LargeChartExample extends StatefulWidget {
   const LargeChartExample({super.key});
 
@@ -20,9 +21,12 @@ class _LargeChartExampleState extends State<LargeChartExample> {
     parentIdOf: (index) => index == 0 ? null : '${(index - 1) ~/ 4}',
   );
 
+  final camera = ViewerController();
+
   @override
   void dispose() {
     controller.dispose();
+    camera.dispose();
     super.dispose();
   }
 
@@ -45,24 +49,35 @@ class _LargeChartExampleState extends State<LargeChartExample> {
           onPressed: () => controller.centerNode('0'),
           child: const Text('Go to the top'),
         ),
-        OutlinedButton(
-          onPressed: controller.fitView,
-          child: const Text('Show everything'),
-        ),
       ],
-      child: Diagram(
-        controller: controller,
-        edgeStyle: const EdgeStyle(end: EdgeEnding.none),
-        virtualization: const Virtualization(),
-        nodeSizeOf: (_) => const Size(120, 44),
-        nodeBuilder: (context, node) => SizedBox(
-          height: 44,
-          child: NodeCard(
-            width: 120,
-            title: 'Person ${node.data}',
-            isSelected: node.isSelected,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Diagram(
+              controller: controller,
+              camera: DiagramCamera(
+                controller: camera,
+                limits: const ViewerLimits(minScale: .3),
+              ),
+              edgeStyle: const EdgeStyle(end: EdgeEnding.none),
+              virtualization: const Virtualization(),
+              nodeSizeOf: (_) => const Size(120, 44),
+              nodeBuilder: (context, node) => SizedBox(
+                height: 44,
+                child: NodeCard(
+                  width: 120,
+                  title: 'Person ${node.data}',
+                  isSelected: node.isSelected,
+                ),
+              ),
+            ),
           ),
-        ),
+          PositionedDirectional(
+            end: 16,
+            bottom: 16,
+            child: DiagramMinimap(controller: controller, camera: camera),
+          ),
+        ],
       ),
     ),
   );

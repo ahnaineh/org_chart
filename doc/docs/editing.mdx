@@ -41,6 +41,38 @@ Widget editorView(
   bar pans instead.
 - `DiagramInteraction.none()` makes a diagram read-only.
 
+## Palettes
+
+A palette is any widget with Flutter `Draggable`s. `onInsert` gets the data of
+what was dropped on the diagram, and where:
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+Widget withPalette(DiagramController<String> controller) => Column(
+  children: [
+    const Draggable(
+      data: 'Decision',
+      feedback: Card(child: Text('Decision')),
+      child: Chip(label: Text('Decision')),
+    ),
+    Expanded(
+      child: Diagram(
+        controller: controller,
+        onInsert: (data, position) => controller.insertItem(
+          '$data ${controller.items.length}',
+          position,
+        ),
+        nodeBuilder: (context, node) => Card(child: Text(node.data)),
+      ),
+    ),
+  ],
+);
+```
+
+`insertItem` also puts the node in the lane that it was dropped in.
+
 ## Ports
 
 Ports are named places on a node where edges attach. The controller checks

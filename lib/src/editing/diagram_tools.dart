@@ -151,19 +151,13 @@ class MoveNodeTool extends DiagramTool {
   void _changeLane(DiagramToolContext context, String dragged) {
     final controller = context.connections;
     if (controller == null) return;
-    final center = context.nodeBounds(dragged).center;
-    final bounds = controller.groupBounds;
+    final lane = controller.laneAt(context.nodeBounds(dragged).center);
     final moved = _moved(
       context,
       dragged,
     ).where(controller.graph.nodeIds.contains).toSet();
-    for (final lane in controller.graph.groups) {
-      if (lane.isLane &&
-          bounds[lane.id]?.contains(center) == true &&
-          !lane.members.containsAll(moved)) {
-        controller.moveToGroup(moved, lane.id);
-        return;
-      }
+    if (lane != null && !lane.members.containsAll(moved)) {
+      controller.moveToGroup(moved, lane.id);
     }
   }
 

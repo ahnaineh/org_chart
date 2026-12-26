@@ -101,9 +101,7 @@ class NodeHostCache<E> {
     NodeHost<E> Function() create,
   ) {
     final cached = _hosts[details.id];
-    if (cached != null &&
-        cached.size == size &&
-        cached.details == details) {
+    if (cached != null && cached.size == size && cached.details == details) {
       return cached;
     }
     return _hosts[details.id] = create();

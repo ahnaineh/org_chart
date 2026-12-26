@@ -291,12 +291,14 @@ abstract class GraphController<E> extends ChangeNotifier {
   // Node geometry
 
   /// The borders of all groups and lanes around their nodes, by ID.
-  Map<String, Rect> get groupBounds => boundsOfGroups(
-    sceneGraph.groups,
-    {for (final node in visibleNodes) node.id: node.renderBounds},
-    orientation: orientation,
-    placed: lastLayout?.groupBounds ?? const {},
-  );
+  Map<String, Rect> get groupBounds => sceneGraph.groups.isEmpty
+      ? const {}
+      : boundsOfGroups(
+          sceneGraph.groups,
+          {for (final node in visibleNodes) node.id: node.renderBounds},
+          orientation: orientation,
+          placed: lastLayout?.groupBounds ?? const {},
+        );
 
   final Set<String> _pinned = {};
 

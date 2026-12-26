@@ -1,12 +1,13 @@
 # dgramz
 
-Org charts, process diagrams, family trees and node editors for Flutter.
+Org charts, flowcharts, family trees, node editors and more for Flutter.
 
 Your widgets are the nodes. dgramz places them, connects them with edges that go
 around whatever is in the way, and lets people drag, connect, collapse and undo.
 
 ![An org chart](doc/static/img/org-chart.png)
-![A process with labels and crossings](doc/static/img/process.png)
+![A flowchart with labels and crossings](doc/static/img/process.png)
+![A sequence diagram, a Gantt chart, a treemap and swimlanes](doc/static/img/charts.png)
 
 ## An org chart
 
@@ -52,15 +53,19 @@ Diagram(
 
 ## What it does
 
-- **Layouts**: tree, layered, radial, circular, force directed, grouped and
-  constrained, in four directions, or your own.
+- **Layouts**: tree, layered, swimlanes, radial, circular, force directed,
+  grouped and constrained, in four directions, or your own.
 - **Edges** that avoid nodes, labels and each other, also while something moves.
-  They can jump over one another, and carry any widget as a label.
+  They can be angled, curved or straight, jump over one another, carry any widget
+  as a label, and end in the symbols of UML and databases.
+- **Shapes** for flowcharts, or your own. Edges end at the outline.
 - **Family trees** with two parents, several marriages, separations and divorces.
-- **Editing**: ports with rules, connecting and reconnecting, groups, resizing,
-  alignment guides, copy and paste, and undo for every change.
+- **Other charts**: sequence diagrams, Gantt charts and treemaps.
+- **Editing**: ports with rules, connecting and reconnecting, groups, palettes,
+  resizing, alignment guides, copy and paste, and undo for every change.
 - **Thousands of nodes**: only what is visible is built, and heavy work runs in
-  the background, on the web too.
+  the background, on the web too. A minimap shows the rest.
+- **For everyone**: screen readers, keyboards and right-to-left text.
 - **Saving** as JSON, and export as PNG or PDF.
 
 ## More

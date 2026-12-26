@@ -412,6 +412,24 @@ class DiagramController<E> extends GraphController<E> {
     ]);
   }
 
+  /// The lane at [point], in document coordinates.
+  DiagramGroup? laneAt(Offset point) {
+    final bounds = groupBounds;
+    return graph.groups
+        .where((g) => g.isLane && bounds[g.id]?.contains(point) == true)
+        .firstOrNull;
+  }
+
+  /// Adds an item at [position] and selects it. In a lane, it becomes a member
+  /// and is arranged with the others.
+  void insertItem(E item, Offset position) => transaction(() {
+    final id = idOf(item), lane = laneAt(position);
+    upsertItem(item, relayout: false);
+    if (lane != null) moveToGroup({id}, lane.id);
+    moveNode(id, position);
+    select([id]);
+  });
+
   /// Shows a group as a single node, made by [groupItemOf], or expands it.
   void setGroupCollapsed(String id, bool collapsed) {
     if (!graph.groups.any((g) => g.id == id)) {

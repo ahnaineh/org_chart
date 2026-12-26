@@ -29,6 +29,35 @@ Widget large(DiagramController<int> controller) => Diagram(
 
 While a node is dragged, only edges near it are routed again.
 
+## Minimap
+
+A `DiagramMinimap` shows the whole diagram and which part of it is on screen.
+Tapping or dragging in it goes there. It shares a `ViewerController` with the
+diagram, which also moves the camera from code.
+
+```dart
+import 'package:dgramz/dgramz.dart';
+import 'package:flutter/material.dart';
+
+Widget withMinimap(
+  DiagramController<String> controller,
+  ViewerController camera,
+) => Stack(
+  children: [
+    Diagram(
+      controller: controller,
+      camera: DiagramCamera(controller: camera),
+      nodeBuilder: (context, node) => Card(child: Text(node.data)),
+    ),
+    Positioned(
+      right: 16,
+      bottom: 16,
+      child: DiagramMinimap(controller: controller, camera: camera),
+    ),
+  ],
+);
+```
+
 ## Background work
 
 `arrange()`, and the routing of diagrams with 32 or more edges, run in an isolate

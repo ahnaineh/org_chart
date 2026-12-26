@@ -105,6 +105,11 @@ class Diagram<E> extends StatefulWidget {
 
   /// Called when a node is dropped on top of another one.
   final void Function(E dragged, E target)? onDrop;
+
+  /// Called when a Flutter [Draggable] is dropped on the diagram, for example
+  /// from a palette, with its data and the place where its corner lands.
+  /// [DiagramController.insertItem] can add a node there.
+  final void Function(Object data, Offset position)? onInsert;
   final FocusNode? focusNode;
 
   const Diagram({
@@ -128,6 +133,7 @@ class Diagram<E> extends StatefulWidget {
     this.animation = const DiagramAnimation(),
     this.virtualization,
     this.onDrop,
+    this.onInsert,
     this.focusNode,
   });
 
@@ -642,7 +648,7 @@ class _DiagramState<E> extends State<Diagram<E>>
       ),
     );
     final content = _mirrored(_arrangedBounds);
-    return DiagramKeys<E>(
+    final view = DiagramKeys<E>(
       controller: _controller,
       editor: widget.editor,
       interaction: widget.interaction,
@@ -671,6 +677,13 @@ class _DiagramState<E> extends State<Diagram<E>>
               : scene;
         },
       ),
+    );
+    final onInsert = widget.onInsert;
+    if (onInsert == null) return view;
+    return DragTarget<Object>(
+      onAcceptWithDetails: (drop) =>
+          onInsert(drop.data, _toDocument(drop.offset)),
+      builder: (_, _, _) => view,
     );
   }
 
