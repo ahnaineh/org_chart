@@ -1,3 +1,7 @@
+## [5.2.1]
+1. org_chart is being replaced by [dgramz](https://pub.dev/packages/dgramz). [How to move](https://ahnaineh.github.io/org_chart/dgramz/docs/from-org-chart/).
+2. License: MIT-0, which asks for nothing in return, just like the previous text. No code changes.
+
 ## [5.2.0]
 1. Bump `custom_interactive_viewer` to version 0.0.9
 2. Add RTL support across org chart and genogram layouts (nodes, edges, labels).

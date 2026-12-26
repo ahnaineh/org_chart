@@ -1,3 +1,13 @@
+> [!IMPORTANT]
+> **org_chart is being replaced by [dgramz](https://pub.dev/packages/dgramz)**, a new and much better package by the same author.
+> It is faster, and besides org charts and family trees it draws flowcharts, sequence diagrams, Gantt charts, treemaps and more.
+>
+> [See it live](https://ahnaineh.github.io/org_chart/dgramz/gallery/) ·
+> [Get started](https://ahnaineh.github.io/org_chart/dgramz/docs/getting-started/) ·
+> [Move from org_chart](https://ahnaineh.github.io/org_chart/dgramz/docs/from-org-chart/)
+>
+> dgramz is in alpha, so its API can still change. org_chart keeps working as it is.
+
 <div align="center">
   
 # 📊 Flutter Org Chart
