@@ -1,9 +1,9 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
 import '../edges/edge_models.dart';
 import '../edges/edge_path_renderer.dart';
 import '../layout/group_bounds.dart';
 import '../layout/layout.dart';
+import '../material.dart';
 import '../model/graph.dart';
 import '../scene/scene_coordinates.dart';
 

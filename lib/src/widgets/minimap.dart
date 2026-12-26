@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'package:custom_interactive_viewer/custom_interactive_viewer.dart';
-import 'package:flutter/material.dart';
 import '../controller/graph_controller.dart';
+import '../material.dart';
 import '../model/node.dart';
 
 /// An overview of a whole diagram that outlines the part on screen. Tapping or

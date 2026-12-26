@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 
 import '../edges/edge_path_renderer.dart';
 import '../edges/edge_style.dart';
+import '../material.dart';
 
 /// A task occupying calendar days from [start] up to, but excluding, [end].
 class GanttTask<T> {

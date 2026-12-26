@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import '../material.dart';
 
 /// The part of a treemap available to a builder.
 class TreemapTile<T> {

@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../edges/edge_path_renderer.dart';
 import '../edges/edge_style.dart';
+import '../material.dart';
 
 /// One entry in a conversation, in time order.
 sealed class SequenceStep {

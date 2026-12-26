@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import '../editing/diagram_tools.dart';
+import '../material.dart';
 import 'diagram_options.dart';
 import 'diagram_pointers.dart';
 import 'node_details.dart';

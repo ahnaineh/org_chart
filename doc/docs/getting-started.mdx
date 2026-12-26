@@ -15,6 +15,11 @@ It needs Flutter 3.41 or later.
 flutter pub add dgramz
 ```
 
+Colors come from your app's `Theme`. If your app uses the separate `material_ui`
+package, wrap it in that package's
+[`MaterialUiCompatibilityBridge`](https://pub.dev/packages/material_ui) so that
+diagrams can see the theme.
+
 ## An org chart
 
 A `DiagramController` holds the data. A `Diagram` shows it.

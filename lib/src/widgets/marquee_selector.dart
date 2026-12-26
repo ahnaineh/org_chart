@@ -1,6 +1,6 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../material.dart';
 
 /// Selects an area by dragging across the background. Holding the space bar
 /// leaves the drag to the camera.

@@ -1,6 +1,6 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import '../material.dart';
 import 'node_shape.dart';
 
 /// A box in any [NodeShape], as large as its [child] needs. Its colors come from

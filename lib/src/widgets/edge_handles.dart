@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import '../editing/diagram_tools.dart';
 import '../edges/edge_models.dart';
+import '../material.dart';
 import '../model/graph.dart';
 import '../model/node.dart';
 import '../scene/scene_coordinates.dart';
