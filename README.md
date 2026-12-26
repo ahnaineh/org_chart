@@ -5,9 +5,9 @@ Org charts, flowcharts, family trees, node editors and more for Flutter.
 Your widgets are the nodes. dgramz places them, connects them with edges that go
 around whatever is in the way, and lets people drag, connect, collapse and undo.
 
-![An org chart](doc/static/img/org-chart.png)
-![A flowchart with labels and crossings](doc/static/img/process.png)
-![A sequence diagram, a Gantt chart, a treemap and swimlanes](doc/static/img/charts.png)
+![An org chart](https://raw.githubusercontent.com/ahnaineh/org_chart/dgramz/doc/static/img/org-chart.png)
+![A flowchart with labels and crossings](https://raw.githubusercontent.com/ahnaineh/org_chart/dgramz/doc/static/img/process.png)
+![A sequence diagram, a Gantt chart, a treemap and swimlanes](https://raw.githubusercontent.com/ahnaineh/org_chart/dgramz/doc/static/img/charts.png)
 
 ## An org chart
 
@@ -70,11 +70,11 @@ Diagram(
 
 ## More
 
-- [Guides](https://ahnaineh.github.io/org_chart/docs/getting-started/)
-- [Examples](example/lib/examples), one short file each. Run them with
+- [Guides](https://github.com/ahnaineh/org_chart/tree/dgramz/doc/docs)
+- [Examples](https://github.com/ahnaineh/org_chart/tree/dgramz/example/lib/examples), one short file each. Run them with
   `flutter run` in `example/`.
-- [How it works inside](ARCHITECTURE.md)
-- [Coming from org_chart](https://ahnaineh.github.io/org_chart/docs/from-org-chart/),
+- [How it works inside](https://github.com/ahnaineh/org_chart/blob/dgramz/ARCHITECTURE.md)
+- [Coming from org_chart](https://github.com/ahnaineh/org_chart/blob/dgramz/doc/docs/from-org-chart.mdx),
   the [package](https://pub.dev/packages/org_chart) that dgramz grew out of
 
 This is an alpha: names may still change before 1.0.
