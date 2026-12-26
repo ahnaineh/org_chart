@@ -188,4 +188,24 @@ void main() {
       },
     );
   }
+
+  testWidgets('the bounds of a diagram do not reach for the origin', (
+    tester,
+  ) async {
+    final c = DiagramController<String>(items: ['a'], idOf: (id) => id);
+    addTearDown(c.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Diagram(
+          controller: c,
+          nodeBuilder: (_, _) => const SizedBox(width: 100, height: 50),
+        ),
+      ),
+    );
+    for (final place in const [Offset(5000, 4000), Offset(-3000, -2000)]) {
+      c.moveNode('a', place);
+      await tester.pumpAndSettle();
+      expect(c.contentBounds, place & const Size(100, 50));
+    }
+  });
 }

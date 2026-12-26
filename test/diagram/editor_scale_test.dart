@@ -225,8 +225,8 @@ void main() {
     expect(find.text('b'), findsNothing);
     expect(c.visibleNodes.length, 3);
     expect(c.graph.nodeIds.length, 3);
-    expect(c.contentBounds.size.width, greaterThanOrEqualTo(790));
-    expect(c.contentBounds.size.height, greaterThanOrEqualTo(760));
+    expect(c.contentBounds.right, greaterThanOrEqualTo(790));
+    expect(c.contentBounds.bottom, greaterThanOrEqualTo(760));
     await tester.runAsync(() async {
       final exported = c.exportImage();
       await tester.pumpAndSettle();

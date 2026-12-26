@@ -598,7 +598,7 @@ abstract class GraphController<E> extends ChangeNotifier {
       diagnostics: result.diagnostics,
       groupBounds: result.groupBounds,
     );
-    updateContentBounds(_lastLayout!.bounds.expandToInclude(Rect.zero));
+    updateContentBounds(_lastLayout!.bounds);
   }
 
   // Editing
@@ -737,7 +737,7 @@ abstract class GraphController<E> extends ChangeNotifier {
         positions: {for (final n in visibleNodes) n.id: n.position},
         sizes: {for (final n in visibleNodes) n.id: n.requestedSize ?? n.size},
       );
-      updateContentBounds(_lastLayout!.bounds.expandToInclude(Rect.zero));
+      updateContentBounds(_lastLayout!.bounds);
       notifyListeners();
     });
   }

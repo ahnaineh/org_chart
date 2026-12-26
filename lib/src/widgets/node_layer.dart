@@ -298,17 +298,16 @@ class RenderGraphLayout<E> extends RenderBox
     return false;
   }
 
-  Rect _calculateContentBounds() {
-    var bounds = _paintBounds?.expandToInclude(Rect.zero) ?? Rect.zero;
-    for (final node in controller.visibleNodes) {
-      bounds = bounds.expandToInclude(node.bounds);
-      bounds = bounds.expandToInclude(node.renderBounds);
-    }
-    for (final group in controller.lastLayout?.groupBounds.values ?? <Rect>[]) {
-      bounds = bounds.expandToInclude(group);
-    }
-    return bounds;
-  }
+  Rect _calculateContentBounds() =>
+      [
+        ?_paintBounds,
+        for (final node in controller.visibleNodes) ...[
+          node.bounds,
+          node.renderBounds,
+        ],
+        ...?controller.lastLayout?.groupBounds.values,
+      ].fold<Rect?>(null, (a, b) => a?.expandToInclude(b) ?? b) ??
+      Rect.zero;
 
   Offset _paintOffset(Node<E> node) => SceneCoordinates(
     controller.contentBounds,
