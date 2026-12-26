@@ -38,7 +38,10 @@ void main() {
                   labels++;
                   return Text('label:${e.id}');
                 },
-                camera: DiagramCamera(controller: viewer),
+                camera: DiagramCamera(
+                  controller: viewer,
+                  limits: const ViewerLimits(),
+                ),
                 virtualization: virtualize ? const Virtualization() : null,
                 nodeSizeOf: (_) => const Size(100, 60),
               ),

@@ -41,6 +41,22 @@ Widget editorView(
   bar pans instead.
 - `DiagramInteraction.none()` makes a diagram read-only.
 
+## How far people can pan
+
+Part of the diagram's area always stays on screen, so that nobody loses it. For an open
+canvas, or one that stops at the edges, change the bounds of the camera:
+
+```dart
+import 'package:dgramz/dgramz.dart';
+
+const open = DiagramCamera(limits: ViewerLimits(bounds: ViewerBounds.none));
+const closed = DiagramCamera(
+  limits: ViewerLimits(bounds: ViewerBounds.contain()),
+);
+```
+
+Nodes can be placed anywhere in either case, also at negative positions.
+
 ## Palettes
 
 A palette is any widget with Flutter `Draggable`s. `onInsert` gets the data of

@@ -57,7 +57,10 @@ class _LargeChartExampleState extends State<LargeChartExample> {
               controller: controller,
               camera: DiagramCamera(
                 controller: camera,
-                limits: const ViewerLimits(minScale: .3),
+                limits: const ViewerLimits(
+                  minScale: .3,
+                  bounds: ViewerBounds.keepVisible(),
+                ),
               ),
               edgeStyle: const EdgeStyle(end: EdgeEnding.none),
               virtualization: const Virtualization(),

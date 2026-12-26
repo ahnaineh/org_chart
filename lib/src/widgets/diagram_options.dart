@@ -62,6 +62,9 @@ class DiagramInteraction {
 class DiagramCamera {
   /// Moves the camera from code. The diagram makes its own when this is null.
   final ViewerController? controller;
+
+  /// How far people can zoom and pan. By default, part of the area of the
+  /// diagram stays on screen; [ViewerBounds.none] removes that limit.
   final ViewerLimits limits;
   final ViewerGestures gestures;
 
@@ -70,7 +73,7 @@ class DiagramCamera {
 
   const DiagramCamera({
     this.controller,
-    this.limits = const ViewerLimits(),
+    this.limits = const ViewerLimits(bounds: ViewerBounds.keepVisible()),
     this.gestures = const ViewerGestures(),
     this.keyboard = const ViewerKeyboard(),
   });

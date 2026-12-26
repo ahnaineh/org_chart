@@ -167,4 +167,20 @@ void main() {
     final screen = tester.getRect(find.byType(Diagram<String>));
     expect(screen.contains(tester.getCenter(find.text('right'))), isTrue);
   });
+
+  testWidgets('the area of the diagram stays on screen', (tester) async {
+    await open(tester);
+    final screen = Offset.zero & camera.viewport!;
+    for (final far in const [Offset(9000, 9000), Offset(-9000, -9000)]) {
+      await camera.panBy(far, duration: Duration.zero);
+      await tester.pumpAndSettle();
+      final area = Rect.fromPoints(
+        camera.toViewport(controller.contentBounds.topLeft),
+        camera.toViewport(controller.contentBounds.bottomRight),
+      );
+      final visible = area.intersect(screen);
+      expect(visible.width, greaterThan(40));
+      expect(visible.height, greaterThan(40));
+    }
+  });
 }
