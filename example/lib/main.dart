@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'examples/family.dart';
+import 'examples/gantt_chart.dart';
 import 'examples/groups.dart';
 import 'examples/large_chart.dart';
 import 'examples/node_editor.dart';
 import 'examples/org_chart.dart';
 import 'examples/process.dart';
+import 'examples/sequence_diagram.dart';
 import 'examples/swimlanes.dart';
+import 'examples/treemap.dart';
 
 void main() => runApp(const Gallery());
 
@@ -35,6 +38,24 @@ final List<Example> examples = [
     hint: 'Drop a step in another lane to give it to someone else.',
     icon: Icons.view_stream_outlined,
     build: SwimlanesExample.new,
+  ),
+  (
+    title: 'Sequence diagram',
+    hint: 'Follow a request through the cache and the database.',
+    icon: Icons.swap_horiz,
+    build: SequenceExample.new,
+  ),
+  (
+    title: 'Gantt chart',
+    hint: 'Drag a task to move it or drag either end to resize it.',
+    icon: Icons.view_timeline_outlined,
+    build: GanttExample.new,
+  ),
+  (
+    title: 'Treemap',
+    hint: 'Tap a file type to see its share of the disk.',
+    icon: Icons.dashboard_outlined,
+    build: TreemapExample.new,
   ),
   (
     title: 'Family',

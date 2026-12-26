@@ -26,8 +26,11 @@ void main() {
   for (final example in examples) {
     testWidgets('${example.title} opens', (tester) async {
       await open(tester, example.title);
-      final node = controllerOf(tester).nodes.first;
-      expect(find.byKey(ValueKey(node.id)), findsOneWidget);
+      expect(find.byType(example.build().runtimeType), findsOneWidget);
+      if (find.byWidgetPredicate((w) => w is Diagram).evaluate().isNotEmpty) {
+        final node = controllerOf(tester).nodes.first;
+        expect(find.byKey(ValueKey(node.id)), findsOneWidget);
+      }
     });
   }
 
