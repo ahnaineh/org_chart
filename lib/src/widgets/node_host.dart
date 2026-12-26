@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import '../editing/diagram_tools.dart';
-import '../model/node.dart';
 import 'diagram_options.dart';
 import 'diagram_pointers.dart';
 import 'node_details.dart';
@@ -10,7 +9,7 @@ import 'node_details.dart';
 class NodeHost<E> extends StatelessWidget {
   final NodeDetails<E> details;
 
-  /// The size chosen by the user, if any.
+  /// A size chosen by the user or known in advance.
   final Size? size;
   final Widget Function(BuildContext context, NodeDetails<E> node) builder;
   final DiagramInteraction interaction;
@@ -97,16 +96,16 @@ class NodeHostCache<E> {
       _hosts.removeWhere((id, _) => !ids.contains(id));
 
   Widget host(
-    Node<E> node,
     NodeDetails<E> details,
+    Size? size,
     NodeHost<E> Function() create,
   ) {
-    final cached = _hosts[node.id];
+    final cached = _hosts[details.id];
     if (cached != null &&
-        cached.size == node.requestedSize &&
+        cached.size == size &&
         cached.details == details) {
       return cached;
     }
-    return _hosts[node.id] = create();
+    return _hosts[details.id] = create();
   }
 }

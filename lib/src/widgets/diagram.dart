@@ -14,10 +14,8 @@ import '../edges/edge_models.dart';
 import '../edges/edge_motion.dart';
 import '../edges/edge_scene_painter.dart';
 import '../edges/edge_stroke_plan.dart';
-import '../editing/diagram_actions.dart';
 import '../editing/diagram_editor.dart';
 import '../editing/diagram_tools.dart';
-import '../geometry/scene_index.dart';
 import '../labels/edge_labels.dart';
 import '../layout/layout.dart';
 import '../layout/layout_coordination.dart';
@@ -26,6 +24,7 @@ import '../scene/edge_scene.dart';
 import '../scene/scene_coordinates.dart';
 import '../scene/scene_geometry.dart';
 import '../scene/scene_settings.dart';
+import 'diagram_keys.dart';
 import 'diagram_options.dart';
 import 'diagram_pointers.dart';
 import 'edge_animator.dart';
@@ -60,7 +59,7 @@ class Diagram<E> extends StatefulWidget {
   final GraphController<E> controller;
   final Widget Function(BuildContext context, NodeDetails<E> node) nodeBuilder;
 
-  /// The size of an item's widget, when it is known without building it. Lets
+  /// Gives nodes a size that is known without building them, which lets
   /// [virtualization] skip nodes that were never on screen.
   final Size Function(E item)? nodeSizeOf;
 
@@ -157,7 +156,7 @@ class _DiagramState<E> extends State<Diagram<E>>
   late SceneGeometry<E> _geometry;
   late VisibilityTransition<E> _transition;
   late DiagramToolManager _tools;
-  late CustomInteractiveViewerController _camera;
+  late ViewerController _camera;
   late FocusNode _focus;
 
   /// Everything that changes the geometry without rebuilding this widget.
@@ -357,9 +356,11 @@ class _DiagramState<E> extends State<Diagram<E>>
   Offset get _canvasOrigin =>
       _coordinates.canvasOrigin - const Offset(_margin, _margin);
 
-  Rect _toCamera(Rect document) => _coordinates
-      .rectToCanvas(document)
-      .shift(_canvasOrigin + const Offset(_margin, _margin));
+  /// Between the coordinates of the document and those of the camera, either
+  /// way. They only differ when text runs from right to left.
+  Rect _mirrored(Rect rect) => Directionality.of(context) == TextDirection.rtl
+      ? Rect.fromLTRB(-rect.right, rect.top, -rect.left, rect.bottom)
+      : rect;
 
   Offset _toDocument(Offset global) {
     final layer = _nodeLayer.currentContext?.findRenderObject() as RenderBox?;
@@ -437,7 +438,7 @@ class _DiagramState<E> extends State<Diagram<E>>
   bool _cameraUpdatePending = false;
 
   void _attachCamera() {
-    _camera = widget.camera.controller ?? CustomInteractiveViewerController();
+    _camera = widget.camera.controller ?? ViewerController();
     _camera.addListener(_cameraMoved);
     _labelsVisible.value = _labelsShouldBeVisible;
   }
@@ -451,7 +452,7 @@ class _DiagramState<E> extends State<Diagram<E>>
       widget.virtualization != null && widget.virtualization!.viewport == null;
 
   bool get _labelsShouldBeVisible => widget.labels.visibility.visibleAt(
-    _camera.scale,
+    _camera.camera.scale,
     wasVisible: _labelsVisible.value,
   );
 
@@ -468,33 +469,17 @@ class _DiagramState<E> extends State<Diagram<E>>
         if (!mounted) return;
         _labelsVisible.value = _labelsShouldBeVisible;
         if (_followsCamera) {
-          final area = _cameraArea();
-          if (area != null &&
-              _culling.moveCamera(area, widget.virtualization!.cacheExtent)) {
+          final size = _camera.viewport;
+          if (size != null &&
+              _culling.moveCamera(
+                _mirrored(_camera.camera.visibleRect(size)),
+                widget.virtualization!.cacheExtent,
+              )) {
             setState(() {});
           }
         }
       })
       ..ensureVisualUpdate();
-  }
-
-  /// The part of the document that the camera shows.
-  Rect? _cameraArea() {
-    final view = context.findRenderObject() as RenderBox?;
-    final layer = _nodeLayer.currentContext?.findRenderObject() as RenderBox?;
-    if (view == null || !view.hasSize || layer == null || !layer.hasSize) {
-      return null;
-    }
-    final size = view.size;
-    return SceneIndex.pathBounds([
-      for (final corner in [
-        Offset.zero,
-        size.topRight(Offset.zero),
-        size.bottomLeft(Offset.zero),
-        size.bottomRight(Offset.zero),
-      ])
-        _toDocument(view.localToGlobal(corner)),
-    ], padding: 0);
   }
 
   /// The part of the document to build, or null for all of it.
@@ -524,18 +509,12 @@ class _DiagramState<E> extends State<Diagram<E>>
   void fit() {
     final view = context.size, content = _arrangedBounds;
     if (content.isEmpty || view == null || view.isEmpty) return;
-    final padding = math.min(20.0, view.shortestSide / 4);
-    final region = _toCamera(content).inflate(_margin);
-    _camera.zoomToRegion(
-      // A small diagram is centered at its own size rather than blown up.
-      Rect.fromCenter(
-        center: region.center,
-        width: math.max(region.width, view.width - 2 * padding),
-        height: math.max(region.height, view.height - 2 * padding),
-      ),
-      view,
-      padding: padding,
-      animate: _hasFitted && _animation.duration > Duration.zero,
+    _camera.show(
+      _mirrored(content).inflate(_margin),
+      padding: EdgeInsets.all(math.min(20, view.shortestSide / 4)),
+      // A small diagram is not blown up.
+      maxScale: 1,
+      duration: _hasFitted ? _animation.duration : Duration.zero,
     );
     _hasFitted = true;
   }
@@ -546,10 +525,9 @@ class _DiagramState<E> extends State<Diagram<E>>
     double? scale,
     required Duration duration,
     required Curve curve,
-  }) => _camera.centerOnRect(
-    _toCamera(rect),
+  }) => _camera.centerOn(
+    _mirrored(rect).center,
     scale: scale,
-    animate: duration > Duration.zero,
     duration: duration,
     curve: curve,
   );
@@ -663,56 +641,35 @@ class _DiagramState<E> extends State<Diagram<E>>
         child: Stack(clipBehavior: Clip.none, children: _buildLayers()),
       ),
     );
-    return Shortcuts(
-      shortcuts: {
-        const SingleActivator(LogicalKeyboardKey.escape):
-            const CancelDiagramToolIntent(),
-        for (final (control, meta) in const [(true, false), (false, true)]) ...{
-          SingleActivator(
-            LogicalKeyboardKey.keyZ,
-            control: control,
-            meta: meta,
-          ): const UndoDiagramIntent(),
-          SingleActivator(
-            LogicalKeyboardKey.keyZ,
-            control: control,
-            meta: meta,
-            shift: true,
-          ): const RedoDiagramIntent(),
+    final content = _mirrored(_arrangedBounds);
+    return DiagramKeys<E>(
+      controller: _controller,
+      editor: widget.editor,
+      interaction: widget.interaction,
+      tools: () => _tools,
+      onFit: fit,
+      onReveal: (node) =>
+          _camera.reveal(_mirrored(node.bounds), duration: _animation.duration),
+      child: CustomInteractiveViewer.builder(
+        controller: _camera,
+        content: content.isEmpty ? null : content,
+        limits: widget.camera.limits,
+        gestures: widget.camera.gestures,
+        keyboard: widget.camera.keyboard,
+        focusNode: _focus,
+        builder: (context, camera, viewport) {
+          final scene = SceneViewport(
+            camera: camera,
+            viewport: viewport,
+            sceneOrigin: () => _canvasOrigin,
+            onReveal: (area, duration, curve) =>
+                _camera.reveal(area, duration: duration, curve: curve),
+            child: canvas,
+          );
+          return widget.interaction.marqueeSelection
+              ? MarqueeSelector(onSelected: _selectArea, child: scene)
+              : scene;
         },
-        ...widget.interaction.shortcuts,
-      },
-      child: Actions(
-        actions: {
-          CancelDiagramToolIntent: CallbackAction<CancelDiagramToolIntent>(
-            onInvoke: (_) => _tools.cancel(),
-          ),
-          UndoDiagramIntent: CallbackAction<UndoDiagramIntent>(
-            onInvoke: (_) =>
-                _tools.isActive ? _tools.cancel() : _controller.undo(),
-          ),
-          RedoDiagramIntent: CallbackAction<RedoDiagramIntent>(
-            onInvoke: (_) => _tools.isActive ? null : _controller.redo(),
-          ),
-          ...widget.interaction.actions,
-        },
-        child: CustomInteractiveViewer.builder(
-          controller: _camera,
-          interactionConfig: widget.camera.interaction,
-          keyboardConfig: widget.camera.keyboard,
-          zoomConfig: widget.camera.zoom,
-          focusNode: _focus,
-          viewportBuilder: (context, viewport) {
-            final scene = SceneViewport(
-              viewport: viewport,
-              sceneOrigin: () => _canvasOrigin,
-              child: canvas,
-            );
-            return widget.interaction.marqueeSelection
-                ? MarqueeSelector(onSelected: _selectArea, child: scene)
-                : scene;
-          },
-        ),
       ),
     );
   }
@@ -911,6 +868,7 @@ class _DiagramState<E> extends State<Diagram<E>>
 
   Widget _buildNode(Node<E> node) {
     final id = node.id;
+    final size = node.requestedSize ?? widget.nodeSizeOf?.call(node.data);
     final details = NodeDetails<E>(
       id: id,
       data: node.data,
@@ -931,11 +889,11 @@ class _DiagramState<E> extends State<Diagram<E>>
       node: node,
       isBeingDragged: details.isDragged,
       child: _hosts.host(
-        node,
         details,
+        size,
         () => NodeHost(
           details: details,
-          size: node.requestedSize,
+          size: size,
           builder: widget.nodeBuilder,
           interaction: widget.interaction,
           pointers: _pointers,

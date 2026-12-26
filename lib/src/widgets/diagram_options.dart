@@ -28,7 +28,7 @@ class DiagramInteraction {
   /// The first tool that accepts a gesture handles it.
   final List<DiagramTool> tools;
 
-  /// Added to the built-in shortcuts for undo, redo and cancelling a gesture.
+  /// Added to the built-in shortcuts, or in place of them.
   final Map<ShortcutActivator, Intent> shortcuts;
   final Map<Type, Action<Intent>> actions;
   final void Function(ConnectionProblem problem)? onConnectionRejected;
@@ -61,16 +61,18 @@ class DiagramInteraction {
 @immutable
 class DiagramCamera {
   /// Moves the camera from code. The diagram makes its own when this is null.
-  final CustomInteractiveViewerController? controller;
-  final InteractionConfig interaction;
-  final KeyboardConfig keyboard;
-  final ZoomConfig zoom;
+  final ViewerController? controller;
+  final ViewerLimits limits;
+  final ViewerGestures gestures;
+
+  /// The arrow keys move the camera while no node is selected.
+  final ViewerKeyboard keyboard;
 
   const DiagramCamera({
     this.controller,
-    this.interaction = const InteractionConfig(),
-    this.keyboard = const KeyboardConfig(),
-    this.zoom = const ZoomConfig(),
+    this.limits = const ViewerLimits(),
+    this.gestures = const ViewerGestures(),
+    this.keyboard = const ViewerKeyboard(),
   });
 }
 

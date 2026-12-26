@@ -104,16 +104,16 @@ void main() {
     c.moveNode('a', const Offset(50, 50));
     c.moveNode('b', const Offset(150, 50));
     c.moveNode('c', const Offset(350, 50));
-    final editor = DiagramEditor(c);
-    editor.selectWithin(const Rect.fromLTWH(40, 40, 200, 60));
-    expect(c.selection, {'a', 'b'});
-    final clip = editor.copy();
     var serial = 0;
-    final pasted = editor.paste(
-      clip,
-      clone: (item, id) => id,
+    final editor = DiagramEditor(
+      c,
+      clone: (_, id) => id,
       newId: (id) => '$id-${serial++}',
     );
+    editor.selectWithin(const Rect.fromLTWH(40, 40, 200, 60));
+    expect(c.selection, {'a', 'b'});
+    editor.copy();
+    final pasted = editor.paste();
     expect(pasted, {'a-0', 'b-1'});
     expect(c.graph.edges.length, 2);
     c.undo();

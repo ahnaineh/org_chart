@@ -59,7 +59,7 @@ void main() {
       idOf: (s) => s,
       edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
     );
-    final viewer = CustomInteractiveViewerController();
+    final viewer = ViewerController();
     final router = _Router();
     addTearDown(c.dispose);
     addTearDown(viewer.dispose);
@@ -81,7 +81,7 @@ void main() {
           routing: RoutingOptions(router: router),
           camera: DiagramCamera(
             controller: viewer,
-            zoom: const ZoomConfig(minScale: .1),
+            limits: const ViewerLimits(minScale: .1),
           ),
           nodeSizeOf: (_) => const Size(100, 60),
         ),
@@ -89,11 +89,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     Future<void> scale(double target) async {
-      final ratio = target / viewer.scale;
-      await viewer.zoom(
-        factor: ratio >= 1 ? ratio - 1 : -(1 / ratio - 1),
-        animate: false,
-      );
+      await viewer.zoomTo(target, duration: Duration.zero);
       await tester.pumpAndSettle();
     }
 

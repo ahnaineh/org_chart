@@ -17,30 +17,26 @@ Widget editorView(
   DiagramEditor<String> editor,
 ) => ListenableBuilder(
   listenable: editor,
-  builder: (context, _) => DiagramEditorShortcuts(
+  builder: (context, _) => Diagram(
+    controller: controller,
     editor: editor,
-    clone: (item, id) => id,
-    newId: (id) => '$id copy ${DateTime.now().microsecondsSinceEpoch}',
-    child: Diagram(
-      controller: controller,
-      editor: editor,
-      interaction: DiagramInteraction(
-        resizeNodes: true,
-        showPorts: true,
-        marqueeSelection: true,
-        editableEdgeId: editor.selectedEdges.firstOrNull,
-        onConnectionRejected: (problem) => debugPrint(problem.message),
-      ),
-      nodeBuilder: (context, node) => Card(child: Text(node.data)),
+    interaction: DiagramInteraction(
+      resizeNodes: true,
+      showPorts: true,
+      marqueeSelection: true,
+      editableEdgeId: editor.selectedEdges.firstOrNull,
+      onConnectionRejected: (problem) => debugPrint(problem.message),
     ),
+    nodeBuilder: (context, node) => Card(child: Text(node.data)),
   ),
 );
 ```
 
 - A `DiagramEditor` adds selecting edges, grouping, copying and pasting. Create
-  it next to the controller, and dispose it first.
-- `DiagramEditorShortcuts` binds the usual keys: Ctrl+A, C, X and V, Delete, and
-  the arrow keys.
+  it next to the controller, and dispose it first. To paste, it has to know how
+  to copy an item: `DiagramEditor(controller, clone: (item, id) => ...)`.
+- With an editor, Ctrl+A, C, X and V, Delete and the arrow keys edit the
+  selection. Without one, the arrow keys go from node to node.
 - `marqueeSelection` selects by dragging over the background. Holding the space
   bar pans instead.
 - `DiagramInteraction.none()` makes a diagram read-only.

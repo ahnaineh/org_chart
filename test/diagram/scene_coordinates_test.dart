@@ -141,7 +141,7 @@ void main() {
           edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
           orientation: GraphOrientation.leftToRight,
         );
-        final viewer = CustomInteractiveViewerController();
+        final viewer = ViewerController();
         addTearDown(controller.dispose);
         addTearDown(viewer.dispose);
         controller.moveNode('a', const Offset(30, 40));

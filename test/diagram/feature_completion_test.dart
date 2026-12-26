@@ -61,11 +61,15 @@ void main() {
         DiagramGroup(id: 'outer', members: ['b']),
       ],
     );
-    final editor = DiagramEditor(c);
+    final editor = DiagramEditor(
+      c,
+      clone: (_, id) => id,
+      newId: (id) => 'copy:$id',
+    );
     c.select(['a']);
     c.select(['b'], add: true);
-    final clipboard = editor.copy();
-    editor.paste(clipboard, clone: (item, id) => id, newId: (id) => 'copy:$id');
+    editor.copy();
+    editor.paste();
     final inner = c.graph.groups.firstWhere((g) => g.id == 'copy:inner');
     expect(inner.parentId, 'copy:outer');
     expect(inner.members, {'copy:a'});

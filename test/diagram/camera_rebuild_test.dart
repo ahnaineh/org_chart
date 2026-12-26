@@ -12,7 +12,7 @@ void main() {
           idOf: (s) => s,
           edges: const [DiagramEdge(id: 'ab', source: 'a', target: 'b')],
         );
-        final viewer = CustomInteractiveViewerController();
+        final viewer = ViewerController();
         addTearDown(c.dispose);
         addTearDown(viewer.dispose);
         var nodes = 0, labels = 0;
@@ -51,7 +51,7 @@ void main() {
           find.byKey(const ValueKey('node:a')),
         );
         for (var i = 0; i < 3; i++) {
-          await viewer.pan(const Offset(5, 0), animate: false);
+          await viewer.panBy(const Offset(5, 0), duration: Duration.zero);
           await tester.pumpAndSettle();
         }
         expect(
@@ -69,11 +69,11 @@ void main() {
           reason: 'Camera-only changes must not rebuild label content',
         );
         if (virtualize) {
-          await viewer.pan(const Offset(-3000, 0), animate: false);
+          await viewer.panBy(const Offset(-3000, 0), duration: Duration.zero);
           await tester.pumpAndSettle();
           expect(find.byKey(const ValueKey('node:a')), findsNothing);
           expect(find.text('label:ab'), findsNothing);
-          await viewer.pan(const Offset(3000, 0), animate: false);
+          await viewer.panBy(const Offset(3000, 0), duration: Duration.zero);
           await tester.pumpAndSettle();
           expect(find.byKey(const ValueKey('node:a')), findsOneWidget);
           expect(find.text('label:ab'), findsOneWidget);

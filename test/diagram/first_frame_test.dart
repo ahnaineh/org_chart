@@ -18,7 +18,7 @@ void main() {
         home: Diagram(
           controller: controller,
           virtualization: const Virtualization(),
-          camera: const DiagramCamera(zoom: ZoomConfig(minScale: .5)),
+          camera: const DiagramCamera(limits: ViewerLimits(minScale: .5)),
           nodeSizeOf: (_) => const Size(120, 44),
           nodeBuilder: (context, node) {
             built.add(node.data);

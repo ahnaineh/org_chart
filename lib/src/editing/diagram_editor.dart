@@ -4,13 +4,22 @@ import '../controller/diagram_controller.dart';
 import '../model/graph.dart';
 import '../edges/edge_models.dart';
 
-/// An application-independent editing session. Topology and geometry changes
-/// use the controller's transaction history; edge selection is presentation state.
+/// Edits a diagram: selects edges, copies and pastes, and changes groups. Every
+/// change can be undone with the [controller].
+///
+/// Given to a `Diagram`, it also handles the usual keys: Ctrl+A, C, X and V,
+/// Delete, and the arrow keys.
 class DiagramEditor<E> extends ChangeNotifier {
   final DiagramController<E> controller;
+
+  /// Copies an item under a new id. Without it, nothing can be pasted.
+  final E Function(E item, String id)? clone;
+
+  /// Makes up an id for the copy of a node, edge or group.
+  final String Function(String id)? newId;
   final Set<String> _edges = {};
   Set<String> get selectedEdges => Set.unmodifiable(_edges);
-  DiagramEditor(this.controller) {
+  DiagramEditor(this.controller, {this.clone, this.newId}) {
     controller.addListener(_changed);
   }
   void _changed() {
@@ -166,7 +175,19 @@ class DiagramEditor<E> extends ChangeNotifier {
     orElse: () => throw ArgumentError('Unknown group $id'),
   );
 
-  DiagramFragment<E> copy() {
+  DiagramFragment<E>? _clipboard;
+  bool get canPaste => clone != null && _clipboard != null;
+
+  /// Copies the selected nodes, and the edges and groups among them.
+  DiagramFragment<E> copy() => _clipboard = _copySelection();
+
+  DiagramFragment<E> cut() {
+    final fragment = copy();
+    deleteSelection();
+    return fragment;
+  }
+
+  DiagramFragment<E> _copySelection() {
     final ids = <String>{
       for (final id in controller.selection)
         if (controller.graph.nodeIds.contains(id))
@@ -202,14 +223,37 @@ class DiagramEditor<E> extends ChangeNotifier {
     );
   }
 
-  /// [clone] must copy application data and assign the supplied stable ID.
-  /// ID allocation and validation happen before the atomic paste transaction.
-  Set<String> paste(
-    DiagramFragment<E> fragment, {
-    required E Function(E, String) clone,
-    required String Function(String) newId,
+  /// Adds copies of [fragment], or else of what was copied last, and selects
+  /// them. Returns their ids.
+  Set<String> paste({
+    DiagramFragment<E>? fragment,
     Offset offset = const Offset(24, 24),
   }) {
+    fragment ??= _clipboard;
+    final clone = this.clone;
+    if (fragment == null) throw StateError('Nothing was copied.');
+    if (clone == null) throw StateError('The editor has no clone function.');
+    return _paste(fragment, clone, newId ?? _unusedId, offset);
+  }
+
+  String _unusedId(String id) {
+    final graph = controller.graph;
+    for (var i = 2; ; i++) {
+      final next = '$id $i';
+      if (!graph.nodeIds.contains(next) &&
+          graph.edgeById(next) == null &&
+          graph.groups.every((group) => group.id != next)) {
+        return next;
+      }
+    }
+  }
+
+  Set<String> _paste(
+    DiagramFragment<E> fragment,
+    E Function(E item, String id) clone,
+    String Function(String id) newId,
+    Offset offset,
+  ) {
     final ids = {
       for (final item in fragment.items)
         controller.idOf(item): newId(controller.idOf(item)),
@@ -221,7 +265,7 @@ class DiagramEditor<E> extends ChangeNotifier {
     for (var i = 0; i < items.length; i++) {
       if (controller.idOf(items[i]) !=
           ids[controller.idOf(fragment.items[i])]) {
-        throw ArgumentError('Clone did not assign requested ID');
+        throw StateError('clone has to give the copy its new id.');
       }
     }
     final groupIds = {
@@ -276,6 +320,7 @@ class DiagramEditor<E> extends ChangeNotifier {
   }
 }
 
+/// Nodes that were copied, with the edges and groups among them.
 class DiagramFragment<E> {
   final List<E> items;
   final List<DiagramEdge> edges;

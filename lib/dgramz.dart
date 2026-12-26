@@ -5,12 +5,7 @@
 library;
 
 export 'package:custom_interactive_viewer/custom_interactive_viewer.dart'
-    show
-        CustomInteractiveViewerController,
-        InteractionConfig,
-        KeyboardConfig,
-        ScrollMode,
-        ZoomConfig;
+    hide CustomInteractiveViewer;
 
 // Widget
 export 'src/charts/gantt_chart.dart';
@@ -74,4 +69,3 @@ export 'src/editing/connection_policy.dart';
 export 'src/editing/diagram_actions.dart';
 export 'src/editing/diagram_editor.dart';
 export 'src/editing/diagram_tools.dart' hide DiagramToolManager;
-export 'src/editing/editor_shortcuts.dart';

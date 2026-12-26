@@ -181,7 +181,7 @@ void main() {
     });
 
     testWidgets('Interactive viewer integration', (WidgetTester tester) async {
-      final viewerController = CustomInteractiveViewerController();
+      final viewerController = ViewerController();
 
       await tester.pumpWidget(
         MaterialApp(

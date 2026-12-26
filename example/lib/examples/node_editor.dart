@@ -90,7 +90,11 @@ class _NodeEditorExampleState extends State<NodeEditorExample> {
     spacing: 40,
     levelSpacing: 90,
   );
-  late final editor = DiagramEditor(controller);
+  late final editor = DiagramEditor(
+    controller,
+    clone: (node, id) => CalculationNode(id, node.operation, node.value),
+    newId: _newId,
+  );
   bool _marquee = false;
   int _serial = 0;
 
@@ -162,37 +166,32 @@ class _NodeEditorExampleState extends State<NodeEditorExample> {
           onSelected: (value) => setState(() => _marquee = value),
         ),
       ],
-      child: DiagramEditorShortcuts(
+      child: Diagram(
+        controller: controller,
         editor: editor,
-        clone: (node, id) => CalculationNode(id, node.operation, node.value),
-        newId: _newId,
-        child: Diagram(
-          controller: controller,
-          editor: editor,
-          edgeStyle: const EdgeStyle(width: 2, end: EdgeEnding.none),
-          routing: const RoutingOptions(router: CurvedEdgeRouter()),
-          interaction: DiagramInteraction(
-            showPorts: true,
-            marqueeSelection: _marquee,
-            editableEdgeId: editor.selectedEdges.firstOrNull,
-            tools: [
-              const ReconnectEdgeTool(),
-              const EdgeWaypointTool(),
-              const ConnectNodesTool(),
-              AlignmentMoveTool(),
-              const SelectNodeTool(),
-            ],
-            onConnectionRejected: (problem) => ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(problem.message))),
-          ),
-          nodeBuilder: (context, node) => _CalculationCard(
-            node: node,
-            result: _evaluate(node.id),
-            onChanged: (value) => controller.upsertItem(
-              CalculationNode(node.id, node.data.operation, value),
-              relayout: false,
-            ),
+        edgeStyle: const EdgeStyle(width: 2, end: EdgeEnding.none),
+        routing: const RoutingOptions(router: CurvedEdgeRouter()),
+        interaction: DiagramInteraction(
+          showPorts: true,
+          marqueeSelection: _marquee,
+          editableEdgeId: editor.selectedEdges.firstOrNull,
+          tools: [
+            const ReconnectEdgeTool(),
+            const EdgeWaypointTool(),
+            const ConnectNodesTool(),
+            AlignmentMoveTool(),
+            const SelectNodeTool(),
+          ],
+          onConnectionRejected: (problem) => ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(problem.message))),
+        ),
+        nodeBuilder: (context, node) => _CalculationCard(
+          node: node,
+          result: _evaluate(node.id),
+          onChanged: (value) => controller.upsertItem(
+            CalculationNode(node.id, node.data.operation, value),
+            relayout: false,
           ),
         ),
       ),
